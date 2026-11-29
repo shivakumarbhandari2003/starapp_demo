@@ -4572,6 +4572,7 @@ if __name__ == "__main__":
         me = self.current_user
         reports = store.get_direct_reports(me.id)
         ids = [u.id for u in reports]
+        store.rehome_goals(ids)                                                 # goals written under an earlier manager follow the current one
         if self.reportee_id not in ids:
             self.reportee_id = ids[0] if ids else ""
         cid = store.get_effective_read_cycle_id()
@@ -4724,6 +4725,8 @@ if __name__ == "__main__":
         if not goal:
             self.set_flash("That goal was not found.", "error")
             return
+        if store.rehome_goals([goal["cosmonaut_id"]]):                          # the owner's reporting manager changed since the goal was written
+            goal = store.get_goal(raw_id) or goal
         is_owner = goal["cosmonaut_id"] == user.id
         is_manager = goal["manager_id"] == user.id
         if action == "open_goal_proof_modal":

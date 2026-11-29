@@ -98,7 +98,7 @@ Snapshot of the committed `data/starapp.db` (git `HEAD` = `ccc3156`; it drifts a
 | `js/api.js` | REST client `window.StarAppAPI` |
 | `js/starapp_bundle.js` | **generated** offline Pyodide bundle (31 modules + the embedded DB as base64; `scripts/pack_py.py`) — don't hand-edit; rebuild from a clean `data/starapp.db` |
 | `css/` | design tokens (incl. the `--type-*` rem scale) + liquid-glass styles; versioned `?v=N` in `index.html`/`sw.js` (now 148 / SW cache v105) |
-| `tests/` | 488 tests; always via `tests/run_tests.py` (goals: `test_cosmonaut_set_goals.py`, catalog: `test_contribution_catalog.py`, dashboard / points / ranking: `test_dashboard_and_points.py`) |
+| `tests/` | 495 tests; always via `tests/run_tests.py` (goals: `test_cosmonaut_set_goals.py`, catalog: `test_contribution_catalog.py`, dashboard / points / ranking: `test_dashboard_and_points.py`) |
 | `scripts/` | `pack_py.py`, `seed_previous_cycle.py`, `clear_*.py`, `verify_e2e_workflow.py`, **`e2e_guardian_logic.py`**, **`e2e_guardian_browser.py`** (+ `_miniws.py`, a stdlib websocket client for Chrome DevTools), **`e2e_full_lifecycle.py`** (whole cycle→badge→earn→revoke flow on a temp DB copy) |
 | `ER diagram/`, `Star Registry Schema.html` | standalone schema viewers |
 | `data/starapp.db` | **the** database (tracked) |

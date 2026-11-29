@@ -88,3 +88,5 @@ SELECT cosmonaut_id, COUNT(*) FROM badge_timelines WHERE status='completed' AND 
 -- the reviewer's recommendation vs the Guardian's decision per attempt
 SELECT submission_id, assessor_role, decision, total_marks FROM assessment_marksheets ORDER BY submission_id, assessor_role;
 ```
+
+> **Reporting-manager mapping (checked 2026-11-29).** `users.reporting_manager_id` is the source of truth; `reporting_manager_name` / `reporting_manager_band` and the `employee_reporting` rows are copies kept in step by `store.set_reporting_manager`. 35 of 38 users have a manager, one band above (B6 -> `guardian_1`); `guardian_1`, `admin` and the demo `cosmo_1` have none. Current B2 -> B3 mapping: Rohan Deshmukh and Meera Nair -> Vikram Rao; Aditya Kulkarni, Nisha Menon, Karthik Subramanian and Pooja Joshi -> **Tanvi Shah**. `cosmonaut_goals.manager_id` is a copy of the owner's manager, re-pointed at every start-up and whenever a manager acts (see LOGICS L); the seed (`starapp/mapping_data.py`) carries the same mapping.

@@ -14,7 +14,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # Windows: copy .env.example .env   (then edit; .env is gitignored)
-python tests/run_tests.py       # expect: Ran 488 tests ... OK   (~80 s)
+python tests/run_tests.py       # expect: Ran 495 tests ... OK   (~80 s)
 python serve.py                 # http://127.0.0.1:8000   (docs: /docs, health: /api/health)
 ```
 
@@ -54,7 +54,7 @@ Open `http://127.0.0.1:8000`. With `STARAPP_DEMO_MODE=true` (default) the login 
 ## 5. Testing
 
 ```bash
-python tests/run_tests.py                      # full suite (488 tests, isolated DB copy, ~100 s)  ← the only supported entry point
+python tests/run_tests.py                      # full suite (495 tests, isolated DB copy, ~100 s)  ← the only supported entry point
 python scripts/e2e_full_lifecycle.py           # 57 checks: whole cycle → badge → map → project → marks → Guardian decisions (re-attempt + revoke) → earned → mapping completed; temp DB copy, no server/Chrome
 python scripts/e2e_mobile_layout.py              # phone sweep (needs Chrome): no overflow on any page, hamburger drawer works (SW/SH env = viewport)
 python scripts/e2e_guardian_logic.py           # 113 checks (controller + SQLite file re-reads; temp DB copy)
@@ -66,7 +66,7 @@ python tests/test_backend_fullstack.py         # fast backend smoke (only on a t
 * Regression home for Stage 1/2: `tests/test_scale_and_security_regressions.py` (~115 tests: cascade safety, indexes/memo, lazy payloads, pagination, dispatch security, REST RBAC, workflow rules, UI polish).
 * After the run: `git status data/` must be empty (`pack_py.py` and the runner can dirty it: restore with `git checkout data/starapp.db`).
 * The three `scripts/e2e_*.py` scripts copy the DB to a temp folder themselves (never touch the real one); the browser one starts uvicorn on port 8133 and Chrome on 9371. `e2e_full_lifecycle.py` creates a cycle with `auto_close_previous=True` (an active cycle must be closed first) and also times every action (all < 400 ms, median render < 40 ms) and counts SQL statements.
-* Verified 2026-11-29: 488 tests OK · e2e logic 113 / browser 160 / lifecycle 57, 0 failed · DB integrity `ok`, 41 tables, 0 FK violations.
+* Verified 2026-11-29: 495 tests OK · e2e logic 113 / browser 160 / lifecycle 57, 0 failed · DB integrity `ok`, 41 tables, 0 FK violations.
 
 ## 6. After changing code
 

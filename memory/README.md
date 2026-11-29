@@ -3,7 +3,7 @@
 > **Audience:** any developer or AI assistant (Claude Code, Cursor, Copilot, ChatGPT, Gemini …) opening this repository on a new machine.
 > **Purpose:** give you the *entire* project context — what it is, how it is built, the business rules, the logic, what was already done,
 > what is left — without having to re-read 35,000 lines of code.
-> **Last verified:** 2026-11-29 · branch `main` · **488 automated tests passing** (~80 s) + **330 end-to-end checks** (113 logic/DB + 160 real-browser + **57 full-lifecycle**, `scripts/e2e_*.py`) · DB integrity `ok`, 41 tables + 1 view, 0 FK violations · asset `?v=148`, service-worker cache `starapp-runtime-cache-v105`.
+> **Last verified:** 2026-11-29 · branch `main` · **495 automated tests passing** (~80 s) + **330 end-to-end checks** (113 logic/DB + 160 real-browser + **57 full-lifecycle**, `scripts/e2e_*.py`) · DB integrity `ok`, 41 tables + 1 view, 0 FK violations · asset `?v=148`, service-worker cache `starapp-runtime-cache-v105`.
 
 ## 0. 60-second summary
 
@@ -70,7 +70,7 @@ The old long-form Stage-1 log, `AGENTS.md` and `docs/` were deleted from the rep
 
 | What | Command | Covers |
 |:---|:---|:---|
-| Unit / feature suite | `python tests/run_tests.py` | 488 tests on an isolated DB copy (~100 s) |
+| Unit / feature suite | `python tests/run_tests.py` | 495 tests on an isolated DB copy (~100 s) |
 | Guardian logic + DB end-to-end | `python scripts/e2e_guardian_logic.py` | 113 checks: every Guardian page renders; approval filters/search; mapping → 24 h requests → accept / expire / resend; calendar (3/5/7/Manual); detail page; Map + save; allotment cards; read-only Timeline; Edit Badge (cosmonauts, reviewer groups, dates, tamper-proof); publish; **reviewer badge review (card → structured page → edit → real badge → Guardian sees it → approve; 48-hour window ends -> badge kept as it is, read-only)**; submission → reviewer marks → Guardian final (retake + approve); Assessment Dashboard; every write re-read from the SQLite **file**; reload-from-DB; integrity + FK check |
 | Full lifecycle end-to-end | `python scripts/e2e_full_lifecycle.py` | 57 checks on a throw-away DB copy (no server, no Chrome): cycle creation (`auto_close_previous=True`, because an active cycle must be closed first) → badge create → reviewer approve → publish → mapping (2 cosmonauts) → project sent → submissions → reviewer marks → Guardian decisions (one re-attempt loop, one **revoke**) → both earn → mapping `completed` → marksheet UI → persistence (separate sqlite connection + a fresh process) → integrity / FK / orphan checks → timing (every action < 400 ms, median render < 40 ms) and SQL-statement counts |
 | Phone layout sweep | `python scripts/e2e_mobile_layout.py` | live server + headless Chrome in mobile emulation (390 x 844; env `SW`/`SH`): every Guardian / Cosmonaut / Reviewer page + project, assessment and review pages -> no horizontal overflow, hamburger drawer opens / closes (page tap, backdrop), 0 JS errors; screenshots go to a temp folder |

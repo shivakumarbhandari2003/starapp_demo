@@ -170,7 +170,7 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "id": "m_b2_3", "band": "B2", "name": "Aditya Kulkarni", "age": 32, "role": "AI Engineer",
         "learning_track": "AI Engineer", "track_code": "AIE", "username": "aditya.kulkarni",
         "avatar": "AK", "email": "aditya.kulkarni@starapp.io", "password": "123456789",
-        "reporting_manager": "Vikram Rao (B3)", "reporting_manager_id": "m_b3_1", "reporting_manager_name": "Vikram Rao", "reporting_manager_band": "B3",
+        "reporting_manager": "Tanvi Shah (B3)", "reporting_manager_id": "m_b3_6", "reporting_manager_name": "Tanvi Shah", "reporting_manager_band": "B3",
         "direct_reports": ["m_b1_4", "m_b1_5", "m_b1_6"],
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
@@ -178,21 +178,21 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "id": "m_b2_4", "band": "B2", "name": "Nisha Menon", "age": 30, "role": "AI Engineer",
         "learning_track": "AI Engineer", "track_code": "AIE", "username": "nisha.menon",
         "avatar": "NM", "email": "nisha.menon@starapp.io", "password": "123456789",
-        "reporting_manager": "Arjun Malhotra (B3)", "reporting_manager_id": "m_b3_3", "reporting_manager_name": "Arjun Malhotra", "reporting_manager_band": "B3",
+        "reporting_manager": "Tanvi Shah (B3)", "reporting_manager_id": "m_b3_6", "reporting_manager_name": "Tanvi Shah", "reporting_manager_band": "B3",
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
     {
         "id": "m_b2_5", "band": "B2", "name": "Karthik Subramanian", "age": 33, "role": "Systems Engineer",
         "learning_track": "Systems Engineer", "track_code": "SE", "username": "karthik.subramanian",
         "avatar": "KS", "email": "karthik.subramanian@starapp.io", "password": "123456789",
-        "reporting_manager": "Arjun Malhotra (B3)", "reporting_manager_id": "m_b3_3", "reporting_manager_name": "Arjun Malhotra", "reporting_manager_band": "B3",
+        "reporting_manager": "Tanvi Shah (B3)", "reporting_manager_id": "m_b3_6", "reporting_manager_name": "Tanvi Shah", "reporting_manager_band": "B3",
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
     {
         "id": "m_b2_6", "band": "B2", "name": "Pooja Joshi", "age": 28, "role": "Systems Engineer",
         "learning_track": "Systems Engineer", "track_code": "SE", "username": "pooja.joshi",
         "avatar": "PJ", "email": "pooja.joshi@starapp.io", "password": "123456789",
-        "reporting_manager": "Arjun Malhotra (B3)", "reporting_manager_id": "m_b3_3", "reporting_manager_name": "Arjun Malhotra", "reporting_manager_band": "B3",
+        "reporting_manager": "Tanvi Shah (B3)", "reporting_manager_id": "m_b3_6", "reporting_manager_name": "Tanvi Shah", "reporting_manager_band": "B3",
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
 
@@ -202,7 +202,7 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "learning_track": "Solutions Designer", "track_code": "SD", "username": "vikram.rao",
         "avatar": "VR", "email": "vikram.rao@starapp.io", "password": "123456789",
         "reporting_manager": "Rajiv Menon (B4)", "reporting_manager_id": "m_b4_1", "reporting_manager_name": "Rajiv Menon", "reporting_manager_band": "B4",
-        "direct_reports": ["m_b2_1", "m_b2_2", "m_b2_3"],
+        "direct_reports": ["m_b2_1", "m_b2_2"],
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
     {
@@ -217,7 +217,6 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "learning_track": "AI Engineer", "track_code": "AIE", "username": "arjun.malhotra",
         "avatar": "AM", "email": "arjun.malhotra@starapp.io", "password": "123456789",
         "reporting_manager": "Rajiv Menon (B4)", "reporting_manager_id": "m_b4_1", "reporting_manager_name": "Rajiv Menon", "reporting_manager_band": "B4",
-        "direct_reports": ["m_b2_4", "m_b2_5", "m_b2_6"],
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
     {
@@ -239,6 +238,7 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "learning_track": "Systems Engineer", "track_code": "SE", "username": "tanvi.shah",
         "avatar": "TS", "email": "tanvi.shah@starapp.io", "password": "123456789",
         "reporting_manager": "Pranav Sethi (B4)", "reporting_manager_id": "m_b4_3", "reporting_manager_name": "Pranav Sethi", "reporting_manager_band": "B4",
+        "direct_reports": ["m_b2_3", "m_b2_4", "m_b2_5", "m_b2_6"],
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
 

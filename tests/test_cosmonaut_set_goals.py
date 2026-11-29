@@ -409,7 +409,7 @@ class TestDirectReportsAtScale(GoalCase):
         super().setUp()
         self.people = [u for u in store.get_all_users() if u.id.startswith("m_b") and u.id != MGR][:40]
         for u in self.people:
-            u.reporting_manager_id = MGR                                          # in memory only (the next reset_to_seed reloads the DB)
+            store.set_reporting_manager(u.id, MGR)                                # everywhere it is stored (the next reset_to_seed reloads the seed)
 
     def cards(self, c):
         c.render()
@@ -565,6 +565,107 @@ class TestStorage(GoalCase):
         self.assertEqual(conn.execute("SELECT status FROM cosmonaut_goals WHERE id = 'g2'").fetchone()[0], "in_review")
         self.assertEqual(rows["g1"][1], store.resolve_goal_manager("m_b1_1"))
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name = 'cosmonaut_goals_legacy'").fetchone()[0], 0)
+
+
+class TestReportingManagerMapping(GoalCase):
+    """Everybody is mapped to a real reporting manager, the goals follow that mapping LIVE (a change made after the goal was written - or behind the
+    server's back - still sends it to the right manager's Direct Reports), and the seed matches the committed mapping."""
+
+    def test_every_person_is_mapped_consistently(self):
+        conn = store.db.conn
+        users = {r[0]: r for r in conn.execute("SELECT id, band, reporting_manager_id, reporting_manager_name, reporting_manager_band FROM users")}
+        order = {"B1": 1, "B2": 2, "B3": 3, "B4": 4, "B5": 5, "B6": 6}
+        for uid, (_i, band, mid, mname, mband) in users.items():
+            if uid in ("guardian_1", "admin", "cosmo_1"):
+                continue
+            self.assertTrue(mid and mid in users and mid != uid, uid)                                          # has a real manager
+            self.assertEqual((mname, mband), tuple(conn.execute("SELECT name, band FROM users WHERE id = ?", (mid,)).fetchone()), uid)   # denormalised copy
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM employee_reporting WHERE employee_id = ? AND manager_id = ?", (uid, mid)).fetchone(), uid)
+            self.assertTrue(mid == "guardian_1" or order[users[mid][1]] == order[band] + 1, f"{uid} -> {mid}")   # one band above (B6 -> the CEO)
+        stale = conn.execute("SELECT COUNT(*) FROM employee_reporting e LEFT JOIN users u ON u.id = e.employee_id WHERE COALESCE(u.reporting_manager_id, '') != e.manager_id").fetchone()[0]
+        self.assertEqual(stale, 0)                                                                              # no stale hierarchy rows
+
+    def test_the_seed_lists_agree_with_each_other(self):
+        from starapp.mapping_data import DUMMY_MEMBERS
+        by_id = {m["id"]: m for m in DUMMY_MEMBERS}
+        for m in DUMMY_MEMBERS:
+            for rep in m.get("direct_reports", []):
+                self.assertEqual(by_id[rep]["reporting_manager_id"], m["id"], rep)
+            if m.get("reporting_manager_id") in by_id:
+                self.assertIn(m["id"], by_id[m["reporting_manager_id"]].get("direct_reports", []), m["id"])
+        for uid in ("m_b2_3", "m_b2_4", "m_b2_5", "m_b2_6"):
+            self.assertEqual(store.get_user_by_id(uid).reporting_manager_id, "m_b3_6")                          # Tanvi Shah
+        self.assertEqual({u.id for u in store.get_direct_reports("m_b3_6")}, {"m_b2_3", "m_b2_4", "m_b2_5", "m_b2_6"})
+
+    def test_a_manager_change_behind_the_servers_back_still_routes_new_goals(self):
+        me = _login(ME)                                                                # the user cache is loaded: it still says "reports to m_b2_1"
+        store.db.conn.execute("UPDATE users SET reporting_manager_id = ? WHERE id = ?", (OTHER_MGR, ME))
+        store.db.conn.commit()
+        g = _add(me, "learning", "Routed to the new manager")
+        self.assertEqual(g["manager_id"], OTHER_MGR)
+        new_mgr, old_mgr = _login(OTHER_MGR), _login(MGR)
+        new_mgr.handle_event("nav_cosmonaut", "c_reportees")
+        new_mgr.handle_event("select_reportee", ME)
+        new_mgr.render()
+        self.assertIn("Routed to the new manager", new_mgr.last_rendered_regions["mainContentHtml"])
+        old_mgr.handle_event("nav_cosmonaut", "c_reportees")
+        old_mgr.render()
+        self.assertNotIn("Routed to the new manager", old_mgr.last_rendered_regions["mainContentHtml"])
+
+    def test_goals_written_under_the_old_manager_follow_the_move(self):
+        me, old = _login(ME), _login(MGR)
+        a, b = _add(me, "learning", "Already approved"), _add(me, "earning", "Still waiting")
+        _approve(old, a["id"])
+        self.assertTrue(store.set_reporting_manager(ME, OTHER_MGR))
+        self.assertEqual({store.get_goal(a["id"])["manager_id"], store.get_goal(b["id"])["manager_id"]}, {OTHER_MGR})
+        _approve(old, b["id"])                                                         # the previous manager can no longer decide
+        self.assertEqual(_status(b["id"]), "pending")
+        new = _login(OTHER_MGR)
+        _approve(new, b["id"])
+        self.assertEqual(_status(b["id"]), "approved")
+        _complete(me, a["id"], "done")
+        new.handle_event("accept_cosmonaut_goal", a["id"])
+        self.assertEqual(_status(a["id"]), "accepted")
+        self.assertEqual(store.manager_goal_counts(OTHER_MGR).get(ME, {}).get("accepted"), 1)
+        self.assertEqual(store.count_manager_attention(MGR), 0)
+
+    def test_stale_goal_copies_are_healed_when_the_manager_opens_direct_reports(self):
+        """Goals stamped with the Guardian (the person had no manager when they were written) reach the real manager once the mapping exists."""
+        me = _login("m_b2_5")                                                          # reports to Tanvi Shah in the committed mapping
+        g = _add(me, "learning", "Written before the mapping")
+        store.db.conn.execute("UPDATE cosmonaut_goals SET manager_id = 'guardian_1', status = 'approved' WHERE id = ?", (g["id"],))
+        store.db.conn.commit()
+        tanvi = _login("m_b3_6")
+        tanvi.handle_event("nav_cosmonaut", "c_reportees")
+        tanvi.handle_event("select_reportee", "m_b2_5")
+        tanvi.render()
+        self.assertEqual(store.get_goal(g["id"])["manager_id"], "m_b3_6")
+        self.assertIn("Written before the mapping", tanvi.last_rendered_regions["mainContentHtml"])
+        _complete(me, g["id"], "done")
+        self.assertEqual(_status(g["id"]), "in_review")                                # goes to Tanvi, not auto-accepted
+        self.assertEqual(store.count_manager_attention("m_b3_6"), 1)
+
+    def test_start_up_re_homes_every_goal(self):
+        g = _add(_login(ME), "learning", "Moved at start-up")
+        store.db.conn.execute("UPDATE cosmonaut_goals SET manager_id = ? WHERE id = ?", (OTHER_MGR, g["id"]))
+        store.db.conn.commit()
+        store.db._goals_rehome()                                                       # runs on every start-up, right after the goals schema check
+        self.assertEqual(store.get_goal(g["id"])["manager_id"], MGR)
+
+    def test_set_reporting_manager_updates_everything_it_is_stored_in(self):
+        self.assertFalse(store.set_reporting_manager(ME, ME))                          # nobody reports to themselves
+        self.assertFalse(store.set_reporting_manager(ME, "nobody"))
+        self.assertFalse(store.set_reporting_manager("nobody", MGR))
+        self.assertTrue(store.set_reporting_manager(ME, OTHER_MGR))
+        row = store.db.conn.execute("SELECT reporting_manager_id, reporting_manager_name, reporting_manager_band FROM users WHERE id = ?", (ME,)).fetchone()
+        self.assertEqual(tuple(row), (OTHER_MGR, store.get_user_by_id(OTHER_MGR).name, "B2"))
+        self.assertEqual([r[0] for r in store.db.conn.execute("SELECT manager_id FROM employee_reporting WHERE employee_id = ?", (ME,))], [OTHER_MGR])
+        self.assertEqual(store.get_user_by_id(ME).reporting_manager_id, OTHER_MGR)
+        self.assertIn(ME, {u.id for u in store.get_direct_reports(OTHER_MGR)})
+        self.assertNotIn(ME, {u.id for u in store.get_direct_reports(MGR)})
+        g = _add(_login(ME), "learning", "Goal with a cleared manager")
+        self.assertTrue(store.set_reporting_manager(ME, ""))                           # nobody above: the goal settles itself
+        self.assertEqual((store.get_goal(g["id"])["manager_id"], _status(g["id"])), ("guardian_1", "approved"))
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ UPSERT writer; index in `PERFORMANCE_INDEXES` if filtered on; seed data; `memory
 Edit the single enforcement point listed in `RULES_AND_CRITERIA.md`, update the rule table there, adjust tests, add a change-log entry.
 
 ### After a workflow change (assessment / mapping / earning / revoke)
-1. `python tests/run_tests.py` (488 OK).
+1. `python tests/run_tests.py` (495 OK).
 2. `python scripts/e2e_full_lifecycle.py` → 57 checks, 0 failed (drives cycle → badge → map → project → marks → Guardian decisions incl. a re-attempt loop and a revoke → both earn → mapping `completed`; also checks persistence, integrity, timing).
 3. `python scripts/e2e_guardian_logic.py` (113) and, for UI, `python scripts/e2e_guardian_browser.py` (114, needs Chrome).
 4. `git checkout data/starapp.db`, then `python scripts/pack_py.py` if `starapp/` changed, then `git status data/` is empty.
@@ -78,7 +78,7 @@ Then run `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian
 
 ## 4. Pre-commit checklist
 
-- [ ] `python tests/run_tests.py` → OK (note the count; 488 on 2026-11-29)
+- [ ] `python tests/run_tests.py` → OK (note the count; 495 on 2026-11-29)
 - [ ] `git checkout data/starapp.db` (running the app / e2e scripts dirties the tracked binary), **then** `python scripts/pack_py.py` if `starapp/` changed (the bundle embeds the DB, so build it from the clean one)
 - [ ] `?v=` bumped in `index.html` + `sw.js` (+ SW cache name, + asserts in `tests/test_backend_fullstack.py` and `tests/test_ui_remediation.py`) if `css/` or `js/` changed — now `v=148` / `starapp-runtime-cache-v105`
 - [ ] `python scripts/e2e_full_lifecycle.py`, `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian_browser.py` → 0 failed (after workflow/UI changes)
@@ -116,6 +116,6 @@ Then run `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian
 * Reviewer must be in a strictly higher band; B6 badges have no peer reviewers (Guardian oversees).
 * Flow: create → approve → map → **reviewer accepts within 24 h (else the request expires and counts as declined; Guardian can resend)** → allot (Edit Badge: cosmonauts + reviewer + dates) → publish (72 h for the reviewer to send the project) → project page → submit deliverables → reviewer assesses from the *Assessment* button on Badge Review (unlocks after the submission) and recommends (Give Badge / Re-attempt / Reject; marks lock per attempt) → Guardian decides → badge earned (gold) / re-attempt / reject (the loop restarts with a new attempt); the decision is locked and revocable only by the Guardian; the mapping becomes `completed` only when all mapped cosmonauts have earned.
 * Cycle score: cosmo (marks 70 % + completion 30 %) and reviewer execution blended 80/20; tiers 90/80/70/1; promotion at ≥ 85 with ≥ 1 badge.
-* 488 tests + 330 end-to-end checks (113 logic + 160 browser + 57 lifecycle) + the phone sweep (0 problems); `data/starapp.db` = 41 tables + 1 view; 38 users (36 cadets, 2 guardians).
+* 495 tests + 330 end-to-end checks (113 logic + 160 browser + 57 lifecycle) + the phone sweep (0 problems); `data/starapp.db` = 41 tables + 1 view; 38 users (36 cadets, 2 guardians).
 * Goals: Learning / Earning = 10 pts each, Contribution = catalog points; the manager approves; one Dashboard (`c_insights`) for every cosmonaut, none for the Guardian.
 * `g_cosmonauts` is a legacy view id with no renderer and no sidebar link (empty page if routed to) - not a regression; ignore or remove.

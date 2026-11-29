@@ -1660,29 +1660,80 @@ class DataStore:
         cols = [d[0] for d in cur.description]
         return [dict(zip(cols, r)) for r in cur.fetchall()]
 
+    # The reporting manager is read LIVE from the users table (never from the in-memory user cache and never from a goal's stored copy): a manager change made
+    # anywhere (a script, an admin, another process) takes effect on the next goal action, and `rehome_goals` re-points the stored `manager_id` copies.
+    _LIVE_MANAGER_SQL = ("COALESCE((SELECT u.reporting_manager_id FROM users u JOIN users m ON m.id = u.reporting_manager_id "
+                         "WHERE u.id = cosmonaut_goals.cosmonaut_id AND u.reporting_manager_id != u.id), 'guardian_1')")
+
     def resolve_goal_manager(self, cosmonaut_id: str) -> str:
         """Who approves and evaluates this person's goals: their reporting manager; the Guardian when they have none (or it is not a valid user)."""
-        u = self.get_user_by_id(cosmonaut_id)
-        mid = (getattr(u, "reporting_manager_id", "") or "") if u else ""
-        if mid and mid != cosmonaut_id and self.get_user_by_id(mid):
-            return mid
-        return "guardian_1"
+        row = self.db.conn.execute(
+            "SELECT u.reporting_manager_id FROM users u JOIN users m ON m.id = u.reporting_manager_id WHERE u.id = ? AND u.reporting_manager_id != u.id", (cosmonaut_id,)).fetchone()
+        return row[0] if row and row[0] else "guardian_1"
 
     def is_auto_managed(self, cosmonaut_id: str) -> bool:
         """True when nobody sits above this person but the Guardian (B6 / no reporting manager): their goals approve and pay themselves."""
         return self.resolve_goal_manager(cosmonaut_id) == "guardian_1"
 
     def get_direct_reports(self, manager_id: str) -> List[Any]:
-        """People whose goals this manager handles: everyone reporting to them; for the Guardian also anyone with no manager (fallback approver)."""
-        out = []
-        for u in self.get_all_users():
-            if u.id == manager_id:
-                continue
-            if getattr(u, "reporting_manager_id", "") == manager_id:
-                out.append(u)
-            elif manager_id == "guardian_1" and not getattr(u, "reporting_manager_id", "") and getattr(u, "role", "") == "cosmonaut":
-                out.append(u)
+        """People whose goals this manager handles: everyone reporting to them (live); for the Guardian also anyone with no manager (fallback approver)."""
+        if not manager_id:
+            return []
+        ids = [r[0] for r in self.db.conn.execute(
+            "SELECT id FROM users WHERE reporting_manager_id = ? AND id != ? AND status = 'active'", (manager_id, manager_id)).fetchall()]
+        if manager_id == "guardian_1":
+            ids += [r[0] for r in self.db.conn.execute(
+                "SELECT id FROM users WHERE COALESCE(reporting_manager_id, '') = '' AND primary_role = 'cosmonaut' AND id != ? AND status = 'active'", (manager_id,)).fetchall()]
+        out = [u for u in (self.get_user_by_id(i) for i in dict.fromkeys(ids)) if u]
         return sorted(out, key=lambda x: (str(getattr(x, "band", "")), x.name))
+
+    def rehome_goals(self, cosmonaut_ids: Optional[List[str]] = None) -> int:
+        """Point every goal's stored `manager_id` at the owner's CURRENT reporting manager (all cycles, all statuses, so the new manager sees the whole history
+        and the counts / points / sidebar badge follow). Returns how many goals moved; goals that now belong to the Guardian settle themselves."""
+        where = f"manager_id != {self._LIVE_MANAGER_SQL}"
+        params: tuple = ()
+        if cosmonaut_ids is not None:
+            ids = list(dict.fromkeys(str(i) for i in cosmonaut_ids if i))
+            if not ids:
+                return 0
+            where = f"cosmonaut_id IN ({', '.join('?' for _ in ids)}) AND " + where
+            params = tuple(ids)
+        try:
+            with self.db.conn:
+                moved = self.db.conn.execute(f"UPDATE cosmonaut_goals SET manager_id = {self._LIVE_MANAGER_SQL} WHERE {where}", params).rowcount
+        except Exception as e:
+            self._write_failed("re-homing goals", e)
+            return 0
+        if moved:
+            self.db._goals_settle_top_level()
+            self.mark_dirty()
+        return moved
+
+    def set_reporting_manager(self, user_id: str, manager_id: str) -> bool:
+        """Change who a person reports to, everywhere it is stored (users + its denormalised name / band, the employee_reporting hierarchy, the cached user)
+        and hand their goals to the new manager. An empty `manager_id` clears it. Returns False for an unknown person / manager or a self-report."""
+        u = self.get_user_by_id(user_id)
+        m = self.get_user_by_id(manager_id) if manager_id else None
+        if not u or (manager_id and (not m or manager_id == user_id)):
+            return False
+        name, band = (m.name, str(getattr(m, "band", "") or "")) if m else (None, None)
+        try:
+            with self.db.conn:
+                self.db.conn.execute("UPDATE users SET reporting_manager_id = ?, reporting_manager_name = ?, reporting_manager_band = ? WHERE id = ?",
+                                     (manager_id or None, name, band, user_id))
+                self.db.conn.execute("DELETE FROM employee_reporting WHERE employee_id = ?", (user_id,))
+                if m:
+                    self.db.conn.execute("INSERT INTO employee_reporting (manager_id, employee_id, manager_band, employee_band) VALUES (?, ?, ?, ?) "
+                                         "ON CONFLICT(manager_id, employee_id) DO NOTHING", (manager_id, user_id, band, str(getattr(u, "band", "") or "")))
+        except Exception as e:
+            self._write_failed("changing the reporting manager", e)
+            return False
+        u.reporting_manager_id = manager_id or ""
+        u.reporting_manager_name = name or ""
+        u.reporting_manager_band = band or ""
+        self.rehome_goals([user_id])
+        self.mark_dirty()
+        return True
 
     def get_goals(self, cosmonaut_id: str, cycle_id: Optional[str] = None) -> List[Dict[str, Any]]:
         cid = self.get_effective_read_cycle_id(cycle_id)
@@ -1902,6 +1953,7 @@ class DataStore:
 
     def count_manager_attention(self, manager_id: str) -> int:
         """Goals waiting for this manager right now (to approve + to evaluate), in the active cycle: the sidebar badge."""
+        self.rehome_goals([u.id for u in self.get_direct_reports(manager_id)])
         return self.db.conn.execute(
             "SELECT COUNT(*) FROM cosmonaut_goals WHERE manager_id = ? AND cycle_id = ? AND status IN ('pending', 'in_review')",
             (manager_id, self.get_active_cycle_id())).fetchone()[0]

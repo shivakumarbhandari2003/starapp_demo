@@ -717,6 +717,15 @@ class DatabaseManager:
                     "VALUES (?, ?, ?, ?, 1, ?, 'system', ?, ?)", (f"cc_{n:03d}", criteria, name, points, n, now, now))
         self.conn.commit()
 
+    def _goals_rehome(self):
+        """A goal's stored manager follows the owner's CURRENT reporting manager (it can change after the goal was written): re-point any stale copies."""
+        try:
+            live = ("COALESCE((SELECT u.reporting_manager_id FROM users u JOIN users m ON m.id = u.reporting_manager_id WHERE u.id = cosmonaut_goals.cosmonaut_id AND u.reporting_manager_id != u.id), 'guardian_1')")
+            self.conn.execute(f"UPDATE cosmonaut_goals SET manager_id = {live} WHERE manager_id != {live}")
+            self.conn.commit()
+        except Exception:
+            pass
+
     def _goals_settle_top_level(self):
         """The Guardian is the top of the organisation: nobody approves for them and the Guardian has no Direct Reports page. Goals of people whose manager is
         the Guardian (B6, or nobody above them) approve themselves and pay when completed. Settles any such goal left waiting by an earlier version."""
@@ -751,6 +760,7 @@ class DatabaseManager:
             pass
         self._ensure_goals_schema()
         self._goals_send_completed_to_manager()
+        self._goals_rehome()
         self._goals_settle_top_level()
 
         # Schema migration for users table if existing table lacks enterprise columns
