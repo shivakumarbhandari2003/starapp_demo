@@ -1,5 +1,6 @@
 """Per-section Points pill, the Cosmonaut Dashboard, and the Guardian's contribution ranking (highest points first, with the categories)."""
 import json
+import re
 import unittest
 
 from starapp.app import StarAppController
@@ -103,10 +104,21 @@ class TestGuardianContributionRanking(unittest.TestCase):
         h = g.last_rendered_regions["mainContentHtml"]
         body = h.split("<tbody>")[1]
         order = [body.index(n) for n in ("Ananya Iyer", "Aarav Sharma", "Diya Chatterjee")]
-        self.assertEqual(order, sorted(order))                                                      # top of the table = most points
-        for part in ("Points by category", 'class="cc-cat"', "Sales Enablement", "Cost Deduction", 'cc-points">15<', 'cc-rank is-top">1<', 'cc-rank is-top">3<'):
+        self.assertEqual(order, sorted(order))                                                      # inside a band: most points first
+        bands_in_order = re.findall(r'class="cc-band">(B\d)<', body)
+        self.assertEqual(bands_in_order, sorted(bands_in_order))                                    # the table runs B1 -> B6
+        for part in ("Criteria stars", "cc-cr", "Sales Enablement", "Cost Deduction", "Outcome Driven Capacity Enablement", 'cc-points">15<', 'cc-rank is-top">1<', 'cc-rank is-top">3<'):
             self.assertIn(part, h, part)
-        self.assertIn("No points yet", h)                                                            # people without points stay at the bottom, unranked
+        self.assertIn("/ 5 stars", h)                                                                # a B1's Contribution target
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual([x["criteria"] for x in by_id["m_b1_1"]["selected"]], ["Outcome Driven Capacity Enablement"])      # only what Aarav picked
+        self.assertEqual(len(by_id["m_b1_2"]["selected"]), 3)
+        self.assertEqual(by_id["m_b1_4"]["selected"] if "m_b1_4" in by_id else [], [])                                         # nothing picked: no lines
+        self.assertIn("No contribution goals selected", h)
+        self.assertNotIn("goals completed", h)                                                       # no per-criteria goal counts, no bars
+        self.assertNotIn("cc-cr-bar", h)
+        self.assertIn("/ 8 stars", h)                                                                # completed stars / selected stars
+        self.assertIn("+10 extra", h)                                                                # 15 points against the target of 5 reads 5 / 5 + 10 extra
         g.handle_event("set_contribution_filter", json.dumps({"band": "B1", "q": ""}))
         g.render()
         self.assertNotIn('class="cc-band">B2<', g.last_rendered_regions["mainContentHtml"])

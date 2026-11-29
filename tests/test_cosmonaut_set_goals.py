@@ -668,5 +668,18 @@ class TestReportingManagerMapping(GoalCase):
         self.assertEqual((store.get_goal(g["id"])["manager_id"], _status(g["id"])), ("guardian_1", "approved"))
 
 
+
+class TestAuditTrailBackfill(GoalCase):
+    def test_a_goal_written_before_the_trail_existed_gets_its_created_event_once(self):
+        g = _add(_login(ME), "learning", "Old goal")
+        store.db.conn.execute("DELETE FROM cosmonaut_goal_events WHERE goal_id = ?", (g["id"],))
+        store.db.conn.commit()
+        store.db._goals_backfill_created_events()
+        store.db._goals_backfill_created_events()                                      # idempotent
+        evs = store.db.conn.execute("SELECT event, actor_id, at FROM cosmonaut_goal_events WHERE goal_id = ?", (g["id"],)).fetchall()
+        self.assertEqual([(e[0], e[1]) for e in evs], [("created", ME)])
+        self.assertEqual(evs[0][2], store.get_goal(g["id"])["created_at"])             # stamped with the goal's own creation time
+
+
 if __name__ == "__main__":
     unittest.main()

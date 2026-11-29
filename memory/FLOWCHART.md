@@ -177,7 +177,7 @@ flowchart LR
 
 **Deadline extension**: `pending → approved | rejected` (guardian only).
 
-**Cycle (`performance_cycles.status`)**: `active` / `evaluating` / `closed`. `activate_cycle` makes exactly one cycle active and closes any other `active`/`evaluating` cycle (sets `closed_at`), and enrolls every active user in it. `finalize_and_close_cycle` finalizes appraisals, closes the cycle and notifies people. Closed cycles are read-only (only `_CYCLE_READONLY_SAFE_ACTIONS` run).
+**Cycle (`performance_cycles.status`)**: `upcoming` (saved, not started; Guardian's *Start cycle* -> `active`, with a warning if the previous cycle has not ended) / `active` / `evaluating` / `closed`. `activate_cycle` makes exactly one cycle active and closes any other `active`/`evaluating` cycle (sets `closed_at`), and enrolls every active user in it. `finalize_and_close_cycle` finalizes appraisals, closes the cycle and notifies people. Closed cycles are read-only (only `_CYCLE_READONLY_SAFE_ACTIONS` run).
 **Appraisal (`cycle_performance_appraisals.status`)**: calculated → `finalized`.
 
 ## 4. Request/dispatch sequence

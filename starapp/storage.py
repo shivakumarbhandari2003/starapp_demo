@@ -475,6 +475,7 @@ class DataStore:
         self.db.migrate_from_dict(seed_data)
         exported = self.db.export_to_dict(include_blobs=False)
         self.load_from_dict(exported)
+        self.db.sync_star_events()
         if self.get_cycle("cycle_0") and not self.get_cycle_appraisals("cycle_0"):
             from starapp.cycles import calculate_and_save_cycle_appraisals
             with self.cycle_scope("cycle_0"):
@@ -1735,6 +1736,62 @@ class DataStore:
         self.mark_dirty()
         return True
 
+    def sync_star_events(self, cycle_id: Optional[str] = None) -> Tuple[int, int]:
+        """Re-derives the extra-stars ledger from the review history (see Database.sync_star_events). Cheap: two selects and a diff."""
+        try:
+            added, removed = self.db.sync_star_events(cycle_id)
+        except Exception as e:
+            self._write_failed("updating the extra stars", e)
+            return 0, 0
+        if added or removed:
+            self.mark_dirty()
+        return added, removed
+
+    def extra_stars_by_user(self, cycle_id: Optional[str] = None, user_ids: Optional[List[str]] = None) -> Dict[str, Dict[str, int]]:
+        """{user_id: {stars, badge_reviews, project_reviews}} for a cycle, from the ledger in ONE grouped query."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        sql = ("SELECT user_id, SUM(stars), SUM(kind = 'badge_review'), SUM(kind = 'project_review') FROM star_events WHERE cycle_id = ?")
+        args: list = [cid]
+        if user_ids is not None:
+            ids = list(dict.fromkeys(str(i) for i in user_ids if i))
+            if not ids:
+                return {}
+            sql += f" AND user_id IN ({', '.join('?' for _ in ids)})"
+            args += ids
+        out: Dict[str, Dict[str, int]] = {}
+        for uid, stars, br, pr in self.db.conn.execute(sql + " GROUP BY user_id", args).fetchall():
+            out[uid] = {"stars": int(stars or 0), "badge_reviews": int(br or 0), "project_reviews": int(pr or 0)}
+        return out
+
+    def get_star_events(self, user_id: str, cycle_id: Optional[str] = None, limit: int = 8) -> List[Dict[str, Any]]:
+        """The latest extra-star events of one person in a cycle (newest first) for the dashboard."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        return self._goal_rows("SELECT kind, badge_id, cosmonaut_id, stars, earned_at FROM star_events WHERE user_id = ? AND cycle_id = ? ORDER BY earned_at DESC, id LIMIT ?", (user_id, cid, int(limit)))
+
+    def get_kra_weightages(self) -> Dict[str, Dict[str, int]]:
+        """{band: {learning, earning, contribution}} - the percentage of a cycle's 100 stars each KRA is worth for that band."""
+        try:
+            rows = self.db.conn.execute("SELECT band, learning_pct, earning_pct, contribution_pct FROM kra_weightages ORDER BY band").fetchall()
+        except Exception:
+            rows = []
+        return {r[0]: {"learning": int(r[1]), "earning": int(r[2]), "contribution": int(r[3])} for r in rows}
+
+    def goal_points_by_user(self, cycle_id: Optional[str] = None, user_ids: Optional[List[str]] = None) -> Dict[str, Dict[str, int]]:
+        """{cosmonaut_id: {category: points}} of ACCEPTED goals in a cycle, in one query (the cycle performance table uses it for every candidate)."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        out: Dict[str, Dict[str, int]] = {}
+        sql = "SELECT cosmonaut_id, category, COALESCE(SUM(points), 0) FROM cosmonaut_goals WHERE cycle_id = ? AND status = 'accepted'"
+        args: list = [cid]
+        if user_ids is not None:
+            ids = list(dict.fromkeys(str(i) for i in user_ids if i))
+            if not ids:
+                return {}
+            sql += f" AND cosmonaut_id IN ({', '.join('?' for _ in ids)})"
+            args += ids
+        for uid, cat, pts in self.db.conn.execute(sql + " GROUP BY cosmonaut_id, category", args).fetchall():
+            out.setdefault(uid, {})[cat] = int(pts or 0)
+        return out
+
     def get_goals(self, cosmonaut_id: str, cycle_id: Optional[str] = None) -> List[Dict[str, Any]]:
         cid = self.get_effective_read_cycle_id(cycle_id)
         return self._goal_rows(
@@ -1788,6 +1845,12 @@ class DataStore:
                 "SELECT cosmonaut_id, criteria, SUM(points) FROM cosmonaut_goals WHERE category = 'contribution' AND cycle_id = ? AND status = 'accepted' AND criteria != '' "
                 "GROUP BY cosmonaut_id, criteria ORDER BY 3 DESC", (cid,)).fetchall():
             cats.setdefault(cosmo, []).append({"criteria": criteria, "points": pts})
+        picked: Dict[str, List[Dict[str, Any]]] = {}
+        for cosmo, criteria, sel_pts, done_pts, n_goals, n_done in self.db.conn.execute(
+                "SELECT cosmonaut_id, criteria, COALESCE(SUM(point_value), 0), COALESCE(SUM(CASE WHEN status = 'accepted' THEN points ELSE 0 END), 0), COUNT(*), "
+                "COALESCE(SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END), 0) FROM cosmonaut_goals WHERE category = 'contribution' AND cycle_id = ? AND criteria != '' "
+                "GROUP BY cosmonaut_id, criteria", (cid,)).fetchall():
+            picked.setdefault(cosmo, []).append({"criteria": criteria, "selected_points": int(sel_pts), "completed_points": int(done_pts), "goals": int(n_goals), "completed_goals": int(n_done)})
         rows = []
         for u in self.get_all_users():
             if getattr(u, "role", "") != "cosmonaut":
@@ -1795,7 +1858,7 @@ class DataStore:
             taken, done = stats.get(u.id, (0, 0))
             by_cat = cats.get(u.id, [])
             rows.append({"id": u.id, "name": u.name, "band": str(getattr(u, "band", "") or ""), "taken": taken, "completed": done,
-                         "points": sum(x["points"] for x in by_cat), "categories": by_cat})
+                         "points": sum(x["points"] for x in by_cat), "categories": by_cat, "selected": picked.get(u.id, [])})
         return sorted(rows, key=lambda r: (-r["points"], -r["completed"], -r["taken"], r["band"], r["name"].lower()))
 
     def add_contribution_option(self, criteria: str, name: str, points: int, created_by: str) -> Optional[Dict[str, Any]]:
@@ -2865,6 +2928,7 @@ class DataStore:
             reviewer_name = u.name if u else "Reviewer"
         ok, msg = self.db.approve_badge(badge_id, reviewer_id, reviewer_name, notes)
         if ok:
+            self.sync_star_events()
             b = self.get_badge(badge_id)
             if b:
                 b.workflow_status = "approved"
@@ -2878,6 +2942,7 @@ class DataStore:
             reviewer_name = u.name if u else "Reviewer"
         ok, msg = self.db.return_badge(badge_id, reviewer_id, reviewer_name, notes)
         if ok:
+            self.sync_star_events()
             b = self.get_badge(badge_id)
             if b:
                 b.workflow_status = "returned"

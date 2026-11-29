@@ -419,6 +419,7 @@ div[style*="min-width:300px"] {
   .app-sidebar .sidebar-nav { padding: 12px; }
   .app-sidebar .nav-link { height: 46px; font-size: 0.9375rem; }
   .app-sidebar .nav-link span { opacity: 1 !important; transform: none !important; pointer-events: auto; }
+  .app-sidebar .sidebar-brand-name { opacity: 1 !important; }
   .app-sidebar .nav-badge { opacity: 1; }
   .app-sidebar .lg-sidebar-profile { display: flex; }
   .app-sidebar .sidebar-nav-bottom { flex-direction: row; gap: 8px; }

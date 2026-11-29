@@ -530,6 +530,40 @@ CREATE INDEX IF NOT EXISTS idx_cycle_appraisals_cycle ON cycle_performance_appra
 # DATABASE MANAGER
 # ==============================================================================
 
+STAR_BADGE_REVIEW = 5        # a reviewer completes the review of a badge (approve or return)
+STAR_PROJECT_REVIEW = 3      # a reviewer's project review ends with the cosmonaut earning the badge (per cosmonaut)
+
+STAR_DDL = """
+CREATE TABLE IF NOT EXISTS star_events (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    cycle_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('badge_review', 'project_review')),
+    badge_id TEXT NOT NULL DEFAULT '',
+    cosmonaut_id TEXT NOT NULL DEFAULT '',
+    source_id TEXT NOT NULL DEFAULT '',
+    stars INTEGER NOT NULL CHECK (stars > 0),
+    earned_at TEXT NOT NULL DEFAULT '',
+    UNIQUE (kind, user_id, badge_id, cosmonaut_id, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_star_events_user_cycle ON star_events(user_id, cycle_id);
+CREATE INDEX IF NOT EXISTS idx_star_events_cycle_kind ON star_events(cycle_id, kind);
+"""
+
+KRA_DDL = """
+CREATE TABLE IF NOT EXISTS kra_weightages (
+    band TEXT PRIMARY KEY,
+    learning_pct INTEGER NOT NULL,
+    earning_pct INTEGER NOT NULL,
+    contribution_pct INTEGER NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT '',
+    CHECK (learning_pct >= 0 AND earning_pct >= 0 AND contribution_pct >= 0 AND learning_pct + earning_pct + contribution_pct = 100)
+);
+"""
+
+# How a cycle's 100 stars are split between the three KRAs, per band (Guardian-approved table).
+KRA_SEED = (("B1", 65, 30, 5), ("B2", 40, 50, 10), ("B3", 40, 50, 10), ("B4", 10, 70, 20), ("B5", 10, 70, 20), ("B6", 0, 70, 30))
+
 GOALS_DDL = """
 -- Set Goals: a cosmonaut's goals for a cycle. Life cycle: pending (sent to the reporting manager) -> approved | rejected (reason; the cosmonaut edits
 -- and resubmits -> pending) -> completed (note / file proof) -> in_review (the whole set submitted to the manager) -> accepted (+points) | returned (reason; redo).
@@ -693,6 +727,7 @@ class DatabaseManager:
         self.conn.execute("UPDATE cosmonaut_goals SET criteria = detail WHERE catalog_id != '' AND criteria = '' AND detail != ''")
         self.conn.commit()
         self._seed_contribution_catalog()
+        self._ensure_kra_weightages()
         if legacy:
             old_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(cosmonaut_goals_legacy)").fetchall()}
             keep = [c for c in ("id", "cosmonaut_id", "category", "title", "detail", "target_date", "created_at", "updated_at", "completed_at",
@@ -704,6 +739,62 @@ class DatabaseManager:
                 "FROM cosmonaut_goals_legacy")
             self.conn.execute("DROP TABLE cosmonaut_goals_legacy")
             self.conn.commit()
+
+    def _ensure_star_events(self):
+        """The extra-stars ledger (badge reviews and project reviews). Created here and rebuilt from the review history on every start (idempotent)."""
+        self.conn.executescript(STAR_DDL)
+        try:
+            self.sync_star_events()
+        except sqlite3.OperationalError:
+            pass                                                   # an old database whose review tables are still being migrated: the next sync (any decision / start-up) fills it
+
+    def sync_star_events(self, cycle_id: Optional[str] = None) -> Tuple[int, int]:
+        """Brings the `star_events` ledger in line with the review history, in one pass, and returns (added, removed).
+        * badge_review: +5 stars to the reviewer for every badge review they completed (an assignment `approved` or `returned`), once per assignment;
+        * project_review: +3 stars to the reviewer for every cosmonaut whose badge they assessed and who EARNED it (the submission is `approved`), once per
+          (reviewer, cosmonaut, badge) - re-attempts never add more, and a revoked decision removes the stars again.
+        Existing rows keep the stars they were written with; only missing rows are inserted and rows that no longer hold are deleted."""
+        import hashlib
+        cyc = " AND cycle_id = ?" if cycle_id else ""
+        args = (cycle_id,) if cycle_id else ()
+        known = {r[0] for r in self.conn.execute("SELECT id FROM users").fetchall()}
+        desired: Dict[Tuple[str, str, str, str, str], Tuple[str, str, int, str]] = {}
+        for aid, reviewer, badge, decided, cid in self.conn.execute(
+                "SELECT id, reviewer_id, badge_id, COALESCE(decided_at, ''), cycle_id FROM badge_reviewer_assignments "
+                f"WHERE status IN ('approved', 'returned') AND COALESCE(reviewer_id, '') != ''{cyc}", args).fetchall():
+            if reviewer in known:
+                desired[("badge_review", reviewer, badge, "", aid)] = (cid, "", STAR_BADGE_REVIEW, decided)
+        scyc = " AND s.cycle_id = ?" if cycle_id else ""
+        for reviewer, cosmo, badge, cid, at in self.conn.execute(
+                "SELECT m.reviewer_id, s.cosmonaut_id, s.badge_id, s.cycle_id, MAX(COALESCE(m.reviewed_at, s.submitted_at, '')) FROM project_submissions s "
+                "JOIN assessment_marksheets m ON m.submission_id = s.id WHERE s.status = 'approved' AND m.assessor_role = 'reviewer' "
+                f"AND COALESCE(m.reviewer_id, '') != ''{scyc} GROUP BY m.reviewer_id, s.cosmonaut_id, s.badge_id, s.cycle_id", args).fetchall():
+            if reviewer in known:
+                desired[("project_review", reviewer, badge, cosmo, "")] = (cid, "", STAR_PROJECT_REVIEW, at or "")
+        have = {(r[1], r[2], r[3], r[4], r[5]): r[0] for r in self.conn.execute(
+            f"SELECT id, kind, user_id, badge_id, cosmonaut_id, source_id FROM star_events WHERE 1 = 1{cyc}", args).fetchall()}
+        added = removed = 0
+        with self.conn:
+            for key in set(have) - set(desired):
+                self.conn.execute("DELETE FROM star_events WHERE id = ?", (have[key],))
+                removed += 1
+            for key in set(desired) - set(have):
+                kind, user, badge, cosmo, source = key
+                cid, _unused, stars, at = desired[key]
+                eid = "se_" + hashlib.sha1("|".join(key).encode("utf-8")).hexdigest()[:20]
+                self.conn.execute("INSERT OR IGNORE INTO star_events (id, user_id, cycle_id, kind, badge_id, cosmonaut_id, source_id, stars, earned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                  (eid, user, cid, kind, badge, cosmo, source, stars, at))
+                added += 1
+        return added, removed
+
+    def _ensure_kra_weightages(self):
+        """Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars). Reference data: INSERT OR IGNORE, never overwritten."""
+        self.conn.executescript(KRA_DDL)
+        now = current_iso_timestamp()
+        for band, learning, earning, contribution in KRA_SEED:
+            self.conn.execute("INSERT OR IGNORE INTO kra_weightages (band, learning_pct, earning_pct, contribution_pct, updated_at) VALUES (?, ?, ?, ?, ?)",
+                              (band, learning, earning, contribution, now))
+        self.conn.commit()
 
     def _seed_contribution_catalog(self):
         """The predefined contribution goals (criteria, name, points). INSERT OR IGNORE: nothing the Guardian changed or added is ever overwritten."""
@@ -722,6 +813,18 @@ class DatabaseManager:
         try:
             live = ("COALESCE((SELECT u.reporting_manager_id FROM users u JOIN users m ON m.id = u.reporting_manager_id WHERE u.id = cosmonaut_goals.cosmonaut_id AND u.reporting_manager_id != u.id), 'guardian_1')")
             self.conn.execute(f"UPDATE cosmonaut_goals SET manager_id = {live} WHERE manager_id != {live}")
+            self.conn.commit()
+        except Exception:
+            pass
+
+    def _goals_backfill_created_events(self):
+        """The audit trail starts with a `created` event for every goal. A goal written before the trail existed gets that one event (at its own creation time), so the
+        history is complete; goals that already have it are untouched (idempotent)."""
+        try:
+            self.conn.execute(
+                "INSERT INTO cosmonaut_goal_events (id, goal_id, cosmonaut_id, cycle_id, event, actor_id, note, at) "
+                "SELECT 'ge_bf_' || g.id, g.id, g.cosmonaut_id, g.cycle_id, 'created', g.cosmonaut_id, '', g.created_at FROM cosmonaut_goals g "
+                "WHERE NOT EXISTS (SELECT 1 FROM cosmonaut_goal_events e WHERE e.goal_id = g.id AND e.event = 'created')")
             self.conn.commit()
         except Exception:
             pass
@@ -762,6 +865,8 @@ class DatabaseManager:
         self._goals_send_completed_to_manager()
         self._goals_rehome()
         self._goals_settle_top_level()
+        self._goals_backfill_created_events()
+        self._ensure_star_events()
 
         # Schema migration for users table if existing table lacks enterprise columns
         try:
@@ -969,7 +1074,7 @@ class DatabaseManager:
         with self.conn:
             self.conn.execute("PRAGMA foreign_keys = OFF;")
             tables = [
-                "cosmonaut_goal_events", "cosmonaut_goals", "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
+                "star_events", "cosmonaut_goal_events", "cosmonaut_goals", "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
                 "badge_review_events", "badge_reviewer_assignments", "badge_powers",
                 "badge_capabilities", "badge_skills", "badge_prerequisites", "badge_timelines",
                 "assessment_marksheets", "project_submissions", "deadline_extensions",

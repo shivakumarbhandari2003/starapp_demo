@@ -1,6 +1,6 @@
 # Logics — how the important mechanisms work (and why)
 
-Each entry: **what / how / why / where**. Use it to avoid re-inventing (or accidentally undoing) the optimisations from Stage 1 and 2. State as of 2026-11-29 (asset `?v=148`, 488 tests).
+Each entry: **what / how / why / where**. Use it to avoid re-inventing (or accidentally undoing) the optimisations from Stage 1 and 2. State as of 2026-11-29 (asset `?v=199`, 488 tests).
 Full "previous → new → reason" history: [WORK_DONE_AND_STATUS.md §6](WORK_DONE_AND_STATUS.md#6-change-log-append-here).
 
 ## A. Data layer & caching
@@ -197,3 +197,11 @@ All user-visible times are IST (UTC+5:30), storage stays UTC ISO. `views_common.
 **Dashboard look and cost.** Liquid-glass but **flat**: every pale surface is `rgba(246, 250, 255, 0.86)`, no `backdrop-filter`, no large gradients (RULES 7c; colour ramps only on small icon chips and meter fills), no hover lift, no glow on tiles / chips / cards (owner removed them). Six-tile rows are 6 / 3 / 2 columns (`.db-kpis.is-6`, breakpoints 1180 / 560 px). Charts are inline SVG + CSS; nothing is loaded from a CDN.
 
 **Mobile.** `< 900 px` the sidebar becomes a hamburger drawer (`initMobileMenu`, `css/responsive.css` section 11); it closes after navigation and on backdrop tap. `scripts/e2e_mobile_layout.py` asserts no horizontal overflow on every page (including `c_goals`, `c_reportees`, `c_insights`).
+
+## M. Star metrics on the Guardian cycles page (2026-11-29)
+
+`cycles.compute_star_metrics(cycle_id, rows, store)` takes the candidate rows already computed for the cycle (`badges_earned`, `band_code`) and ONE bulk query `store.goal_points_by_user(cycle_id)` (accepted goals grouped by person and category), so the table costs two small queries for the whole cohort, never one per candidate. `views_guardian._star_cell` draws a cell: `actual / target stars`, percentage and the bar (`.sm-bar`, `linear-gradient(90deg, #ef4444, #facc15, #22c55e)`) with a pin at `pct%` (`.sm-pin`). The Contribution column is deliberately an empty gap (`is-gap`). Only the current page (25 rows) is rendered; the band dropdown and the name search filter the rows first. `render_cycle_metrics_modal(weights)` groups consecutive bands with the same split into one column (B2-B3, B4-B5) and prints each metric's stars (and badges / goals / points) for that group; the dialog is only that table (no intro, legend or notes).
+
+## N. Extra stars ledger and the Dashboard star panel (2026-11-29)
+
+`Database.sync_star_events(cycle_id=None)` builds the set of events that SHOULD exist from the review history (two selects), compares it with `star_events` and inserts the missing / deletes the stale rows in one transaction, returning `(added, removed)`; calling it twice changes nothing. Triggers: start-up (`create_tables`), `reset_to_seed`, `store.approve_badge / return_badge`, and `handle_event` after any action in `_STAR_SYNC_ACTIONS` (final decision, award, revoke). Reads: `store.extra_stars_by_user(cycle, user_ids)` is one grouped query; `store.get_star_events(user, cycle, n)` feeds the Dashboard list. `cycles.compute_star_metrics` merges the three sources (badges, accepted Earning goals, the ledger) for the candidate rows in two bulk queries; the Guardian table and the cosmonaut Dashboard both call it and draw with `starapp/star_ui.py` (`star_cell` = stars line + gauge, `extra_stars_cell`).

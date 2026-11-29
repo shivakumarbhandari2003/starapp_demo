@@ -5,7 +5,9 @@ Implements the 7 core workspaces for training managers and mentors.
 
 import datetime
 import json
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
+
+from starapp.star_ui import star_cell as _star_cell, extra_stars_cell as _extra_stars_cell
 from starapp.pagination import page_slice
 from starapp.models import User, Badge, ProjectSubmission, AssessmentMarksheet, LearningMaterial, DeadlineExtension, Announcement, ActivityEvent
 from starapp.views_common import (
@@ -218,8 +220,14 @@ def render_guardian_sidebar(
     )
     header_cls = "sidebar-header" if show_band else "sidebar-header is-empty"
 
+    brand_html = ("" if hidden else
+                  '<div class="sidebar-brand" aria-label="StarApp"><span class="sidebar-brand-ico"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">'
+                  '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg></span>'
+                  '<span class="sidebar-brand-name">StarApp</span></div>')
+
     return f"""
     <aside id="starapp-shell-sidebar"{sidebar_hidden_attr} data-portal-role="guardian" data-user-id="{escape(current_user.id)}" data-pillar-mode="{'pillars' if is_pillar_home else 'learning'}">
+        {brand_html}
         <div class="{header_cls}">
             {band_chip_html}
             <button type="button" class="sidebar-collapse-btn" style="display:none;" onclick="window.StarAppBridge.toggleSidebar()" aria-hidden="true"></button>
@@ -6653,12 +6661,56 @@ def _candidate_role_sublabel(row: Dict[str, Any]) -> str:
     return role.title()
 
 
+def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]]) -> str:
+    """The Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars) with the stars each one asks for."""
+    bands = sorted(weights)
+    groups: List[Tuple[str, Dict[str, int]]] = []
+    for b in bands:                                           # consecutive bands with the same split share a column: B2-B3, B4-B5
+        if groups and groups[-1][1] == weights[b]:
+            groups[-1] = (groups[-1][0] + [b], weights[b])
+        else:
+            groups.append(([b], weights[b]))
+    heads = "".join("<th>" + (g[0][0] if len(g[0]) == 1 else g[0][0] + "&ndash;" + g[0][-1]) + "</th>" for g in groups)
+
+    def cell(w: Dict[str, int], kra: str) -> str:
+        pct = w.get(kra, 0)
+        if not pct:
+            return '<td class="mt-na"><b>&mdash;</b></td>'
+        n = pct / 10
+        unit = lambda word: word if n == 1 else word + "s"                      # noqa: E731
+        sub = {"learning": f"{pct} stars &middot; {n:g} {unit('badge')}", "earning": f"{pct} stars &middot; {n:g} {unit('goal')}", "contribution": f"{pct} point{'s' if pct != 1 else ''}"}[kra]
+        return f'<td><b>{pct}%</b><span>{sub}</span></td>'
+
+    rows = "".join(f'<tr><th scope="row">{label}</th>{"".join(cell(g[1], kra) for g in groups)}</tr>'
+                   for label, kra in (("Earning", "earning"), ("Contribution", "contribution"), ("Learning", "learning")))
+    return f"""
+    <div class="mt-wrap">
+        <div class="mt-table-wrap">
+            <table class="mt-table">
+                <thead><tr><th>KRA</th>{heads}</tr></thead>
+                <tbody>{rows}</tbody>
+            </table>
+        </div>
+        <div class="mt-table-wrap">
+            <table class="mt-table mt-extra">
+                <thead><tr><th>Extra stars</th><th>Stars</th></tr></thead>
+                <tbody>
+                    <tr><th scope="row">Badge review completed</th><td><b>5</b><span>per badge reviewed</span></td></tr>
+                    <tr><th scope="row">Project review, badge earned</th><td><b>3</b><span>per cosmonaut</span></td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    """
+
+
 def render_guardian_cycles_view(
     cycles: List[Any],
     selected_cycle: Any,
     candidate_rows: List[Dict[str, Any]],
     band_filter: str = "all",
-    role_filter: str = "all"
+    query: str = "",
+    star_metrics: Optional[Dict[str, Dict[str, Any]]] = None
 ) -> str:
     """Renders Guardian Cycle Manager and Dual-Role Candidate Performance."""
     c_id = getattr(selected_cycle, "id", "cycle_1")
@@ -6674,9 +6726,6 @@ def render_guardian_cycles_view(
     check_icon = get_icon("check", 15)
     plus_icon = get_icon("plus", 15)
     arrow_icon = get_icon("arrow_right", 14)
-    users_icon = get_icon("users", 16)
-    award_icon = get_icon("award", 16)
-    clipboard_icon = get_icon("clipboard", 16)
 
     # Status pill for hero heading
     if c_status == "active":
@@ -6686,46 +6735,11 @@ def render_guardian_cycles_view(
     else:
         hero_status_pill = '<span style="display:inline-flex; align-items:center; gap:6px; padding:4px 12px; border-radius:999px; font-size:0.78125rem; font-weight:700; background:rgba(157,183,213,0.28); color:var(--frost-navy); border:1px solid rgba(7,22,41,0.25);">Archived</span>'
 
-    # Apply band / role activity filters
-    filtered = []
-    for r in candidate_rows:
-        if band_filter and band_filter != "all" and r.get("band_code") != band_filter:
-            continue
-        if role_filter == "cosmonaut_active" and not r.get("cosmo_has_activity"):
-            continue
-        if role_filter == "reviewer_active" and not r.get("reviewer_has_activity"):
-            continue
-        if role_filter == "dual_active" and not (r.get("cosmo_has_activity") and r.get("reviewer_has_activity")):
-            continue
-        filtered.append(r)
-
-    # Compute executive KPIs on the current filtered scope
-    scope_rows = filtered
-    active_scope = [r for r in scope_rows if r.get("cosmo_has_activity") or r.get("reviewer_has_activity")]
-    dual_count = sum(1 for r in active_scope if r.get("cosmo_has_activity") and r.get("reviewer_has_activity"))
-    engaged_pct = round((len(active_scope) / len(scope_rows)) * 100) if scope_rows else 0
-
-    total_assigned = sum(r.get("badges_assigned", 0) for r in scope_rows)
-    total_earned = sum(r.get("badges_earned", 0) for r in scope_rows)
-    attainment_pct = round((total_earned / total_assigned) * 100) if total_assigned > 0 else 0
-    total_first_pass = sum(r.get("first_attempt_passes", 0) for r in scope_rows)
-
-    cosmo_scored = [r for r in scope_rows if r.get("cosmo_has_activity") and r.get("avg_marks", 0) > 0]
-    avg_marks_50 = round(sum(r.get("avg_marks", 0) for r in cosmo_scored) / len(cosmo_scored), 1) if cosmo_scored else 0.0
-
-    total_sub_graded = sum(r.get("submissions_graded", 0) for r in scope_rows)
-    total_rev_actions = total_sub_graded + sum(r.get("badge_reviews_completed", 0) for r in scope_rows)
-
-    avg_composite = round(sum(r.get("composite_score", 0.0) for r in active_scope) / len(active_scope), 1) if active_scope else 0.0
-    avg_hike = round(sum(r.get("approved_hike_pct", 0.0) for r in active_scope) / len(active_scope), 1) if active_scope else 0.0
-    promo_count = sum(1 for r in scope_rows if r.get("recommended_promotion_band"))
-
-    top_tier_count = sum(
-        1 for r in active_scope
-        if "outstanding" in (r.get("performance_tier") or "").lower()
-        or "exceeds" in (r.get("performance_tier") or "").lower()
-        or "strong" in (r.get("performance_tier") or "").lower()
-    )
+    # Apply the band filter and the name search
+    needle = " ".join((query or "").lower().split())
+    filtered = [r for r in candidate_rows
+                if (not band_filter or band_filter == "all" or r.get("band_code") == band_filter)
+                and (not needle or needle in str(r.get("name", "")).lower())]
 
     # Action bar based on cycle state (clean SVG icons, no casual symbols)
     if is_closed:
@@ -6773,11 +6787,21 @@ def render_guardian_cycles_view(
             st_pill = '<span class="status-pill status-active" style="font-size:0.6875rem; padding:2px 9px;">Active</span>'
         elif cyc_status == "evaluating":
             st_pill = '<span class="status-pill status-pending" style="font-size:0.6875rem; padding:2px 9px;">Evaluating</span>'
+        elif cyc_status == "upcoming":
+            st_pill = '<span class="cy-pill-upcoming">Not started</span>'
         else:
             st_pill = '<span style="font-size:0.6875rem; font-weight:700; color:var(--frost-navy); background:rgba(157,183,213,0.28); padding:2px 9px; border-radius:999px;">Archived</span>'
 
         cyc_window = _fmt_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
-        if cyc_status != "active":
+        if cyc_status == "upcoming":
+            foot_action = f"""
+            <button type="button" class="btn-metal cy-start-btn"
+                    onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction('activate_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}'}}));"
+                    title="Start this cycle">
+                {get_icon("rocket", 13)}<span>Start cycle</span>
+            </button>
+            """
+        elif cyc_status != "active":
             foot_action = f"""
             <button type="button" class="btn-secondary btn-sm"
                     style="height:26px; padding:0 10px; font-size:0.71875rem; font-weight:700; border-color:rgba(5,150,105,0.45); color:#047857;"
@@ -6793,7 +6817,7 @@ def render_guardian_cycles_view(
 
         cycle_cards_html.append(f"""
         <div class="{item_cls}" data-cycle-status="{escape(cyc_status)}"
-             onclick="window.StarAppBridge.dispatchAction('select_cycle', '{escape(cyc.id)}')">
+             {"" if cyc_status == "upcoming" else f"onclick=\"window.StarAppBridge.dispatchAction('select_cycle', '{escape(cyc.id)}')\""}>
             <div class="cycle-item-head">
                 <span class="cycle-item-name" title="{escape(cyc.name)}">{escape(cyc.name)}</span>
                 {st_pill}
@@ -6815,66 +6839,28 @@ def render_guardian_cycles_view(
         </div>
         """
 
-    # Candidate rows table (4 clean columns; click row to inspect/appraise details)
-    # PERFORMANCE: only the current page (25 rows) is rendered; KPIs above still use the full cohort.
-    page_rows, cycles_pager_html = page_slice(f"g_cycles:{c_id}:{band_filter}:{role_filter}", filtered, 25)
+    # Candidate rows: name + Learning / Earning / Contribution on the red -> yellow -> green bar + total stars (click a row for the appraisal popup)
+    # PERFORMANCE: only the current page (25 rows) is rendered.
+    page_rows, cycles_pager_html = page_slice(f"g_cycles:{c_id}:{band_filter}:{needle}", filtered, 25)
+    star_metrics = star_metrics or {}
     table_rows = []
     for r in page_rows:
         uid = r["user_id"]
+        sm = star_metrics.get(uid) or {}
         sub_label = _candidate_role_sublabel(r)
-
-        if r.get("cosmo_has_activity"):
-            comp_pct = max(0.0, min(100.0, float(r.get("cosmo_completion_pct", 0) or 0)))
-            c_cell = f"""
-            <div class="cycle-metric-block">
-                <div class="cycle-metric-top">
-                    <span>{r["badges_earned"]} / {r["badges_assigned"]} Badges</span>
-                    <span style="color:var(--frost-navy); font-family:var(--font-family-mono);">{r["avg_marks"]}/50</span>
-                </div>
-                <div class="cycle-meter-track">
-                    <div class="cycle-meter-fill emerald" style="width:{comp_pct:.0f}%;"></div>
-                </div>
-                <div class="cycle-metric-meta">Score {r["cosmo_score"]}% &middot; {r["first_attempt_passes"]} 1st-pass</div>
-            </div>
-            """
-        else:
-            c_cell = '<span style="font-size:0.84375rem; color:var(--frost-navy); font-weight:700;">No tasks assigned</span>'
-
-        if r.get("reviewer_has_activity"):
-            rev_pct = max(0.0, min(100.0, float(r.get("reviewer_score", 0) or 0)))
-            r_cell = f"""
-            <div class="cycle-metric-block">
-                <div class="cycle-metric-top">
-                    <span>{r["submissions_graded"]}/{r["submissions_assigned_to_review"]} Graded</span>
-                    <span style="color:#0E7490; font-family:var(--font-family-mono);">{r["reviewer_score"]}%</span>
-                </div>
-                <div class="cycle-meter-track">
-                    <div class="cycle-meter-fill teal" style="width:{rev_pct:.0f}%;"></div>
-                </div>
-                <div class="cycle-metric-meta">{r["badge_reviews_completed"]}/{r["badge_reviews_assigned"]} Proposals &middot; {r["projects_released"]} Projects</div>
-            </div>
-            """
-        else:
-            r_cell = '<span style="font-size:0.84375rem; color:var(--frost-navy); font-weight:700;">No reviews assigned</span>'
-
         table_rows.append(f"""
         <tr onclick="window.StarAppBridge.dispatchAction('view_cycle_candidate_detail', JSON.stringify({{cycle_id:'{escape(c_id)}', user_id:'{escape(uid)}'}}))"
             title="Click to inspect {escape(r['name'])}">
             <td>
                 <div class="cycle-candidate-cell">
-                    <div style="font-weight:800; color:var(--frost-navy); font-size:0.96875rem; line-height:1.25;">{escape(r["name"])}</div>
-                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                        <span class="cycle-band-chip">{escape(r["band_code"])}</span>
-                        <span style="font-size:0.84375rem; font-weight:700; color:var(--frost-navy);">{escape(sub_label)}</span>
-                    </div>
+                    <div class="sm-name">{escape(r["name"])}</div>
+                    <div class="sm-sub"><span class="cycle-band-chip">{escape(r["band_code"])}</span><span>{escape(sub_label)}</span></div>
                 </div>
             </td>
-            <td>{c_cell}</td>
-            <td>{r_cell}</td>
-            <td style="text-align:center;">
-                <div class="cycle-score-val">{r["composite_score"]:.1f}</div>
-                <div style="margin-top:5px;">{_tier_pill_html(r["performance_tier"])}</div>
-            </td>
+            <td>{_star_cell(sm.get("learning"), "Learning")}</td>
+            <td>{_star_cell(sm.get("earning"), "Earning")}</td>
+            <td>{_star_cell(sm.get("contribution"), "Contribution")}</td>
+            <td>{_extra_stars_cell(sm.get("extra"))}</td>
         </tr>
         """)
 
@@ -6883,12 +6869,8 @@ def render_guardian_cycles_view(
         for b in ["all", "B1", "B2", "B3", "B4", "B5", "B6"]
     ).replace("Band all", "All Bands")
 
-    role_opts = "".join([
-        f'<option value="all"{" selected" if role_filter == "all" else ""}>All Candidates ({len(candidate_rows)})</option>',
-        f'<option value="cosmonaut_active"{" selected" if role_filter == "cosmonaut_active" else ""}>Active Cosmonauts</option>',
-        f'<option value="reviewer_active"{" selected" if role_filter == "reviewer_active" else ""}>Active Reviewers</option>',
-        f'<option value="dual_active"{" selected" if role_filter == "dual_active" else ""}>Dual-Role Active</option>',
-    ])
+    clear_btn = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'filter_cycle_performance\', JSON.stringify({{band_filter:\'{escape(band_filter)}\', q:\'\'}}))">'
+                 f'{get_icon("x", 14)}</button>') if needle else ""
 
     return f"""
     <div>
@@ -6916,30 +6898,6 @@ def render_guardian_cycles_view(
             </div>
         </div>
 
-        <!-- Executive Summary KPIs -->
-        <div class="cycle-kpi-grid">
-            <div class="liquid-glass-card cycle-kpi-card">
-                <div class="cycle-kpi-label"><span>Cohort Engagement</span>{users_icon}</div>
-                <div class="cycle-kpi-val">{len(active_scope)} <span style="font-size:1.05rem; font-weight:700; color:var(--frost-navy);">/ {len(scope_rows)}</span></div>
-                <div class="cycle-kpi-sub">{engaged_pct}% active &middot; {dual_count} dual-role</div>
-            </div>
-            <div class="liquid-glass-card cycle-kpi-card">
-                <div class="cycle-kpi-label"><span>Badge Attainment</span>{award_icon}</div>
-                <div class="cycle-kpi-val" style="color:#047857;">{total_earned} <span style="font-size:1.05rem; font-weight:700; color:var(--frost-navy);">/ {total_assigned}</span></div>
-                <div class="cycle-kpi-sub">{attainment_pct}% earned &middot; {total_first_pass} 1st-pass</div>
-            </div>
-            <div class="liquid-glass-card cycle-kpi-card">
-                <div class="cycle-kpi-label"><span>Assessment Quality</span>{clipboard_icon}</div>
-                <div class="cycle-kpi-val" style="color:#0E7490;">{avg_marks_50:.1f} <span style="font-size:1.05rem; font-weight:700; color:var(--frost-navy);">/ 50</span></div>
-                <div class="cycle-kpi-sub">{total_rev_actions} reviewer actions &middot; {top_tier_count} top tier</div>
-            </div>
-            <div class="liquid-glass-card cycle-kpi-card">
-                <div class="cycle-kpi-label"><span>Composite &amp; Hike</span>{analytics_icon}</div>
-                <div class="cycle-kpi-val" style="color:var(--frost-navy);">{avg_composite:.1f} <span style="font-size:1.05rem; font-weight:800; color:#047857;">(+{avg_hike:.1f}%)</span></div>
-                <div class="cycle-kpi-sub">{promo_count} promotion-ready</div>
-            </div>
-        </div>
-
         <!-- Candidate Dual-Role Performance Table -->
         <div class="liquid-glass-card" style="padding:22px 24px;">
             <div class="cycle-table-header">
@@ -6947,16 +6905,16 @@ def render_guardian_cycles_view(
                 <div class="cycle-filter-row">
                     <div class="liquid-select-wrapper cycle-filter-select-wrap">
                         <select class="liquid-glass-control liquid-glass-select" aria-label="Filter by Band"
-                                onchange="window.StarAppBridge.dispatchAction('filter_cycle_performance', JSON.stringify({{band_filter:this.value, role_filter:'{escape(role_filter)}'}}))">
+                                onchange="window.StarAppBridge.dispatchAction('filter_cycle_performance', JSON.stringify({{band_filter:this.value, q:'{escape(needle)}'}}))">
                             {band_opts}
                         </select>
                     </div>
-                    <div class="liquid-select-wrapper cycle-filter-select-wrap">
-                        <select class="liquid-glass-control liquid-glass-select" aria-label="Filter by Role Activity"
-                                onchange="window.StarAppBridge.dispatchAction('filter_cycle_performance', JSON.stringify({{band_filter:'{escape(band_filter)}', role_filter:this.value}}))">
-                            {role_opts}
-                        </select>
-                    </div>
+                    <button type="button" class="btn-secondary cycle-metrics-btn" onclick="window.StarAppBridge.dispatchAction('open_cycle_metrics_modal', '{{}}')">{get_icon("analytics", 15)}<span>Metrics</span></button>
+                    <form class="dr-search cycle-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('filter_cycle_performance', JSON.stringify({{band_filter:'{escape(band_filter)}', q:this.elements['q'].value}}));">
+                        <span class="dr-search-ico">{get_icon("search", 15)}</span>
+                        <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(needle)}" placeholder="Search by name" aria-label="Search candidates" autocomplete="off">
+                        {clear_btn}
+                    </form>
                 </div>
             </div>
 
@@ -6965,13 +6923,14 @@ def render_guardian_cycles_view(
                     <thead>
                         <tr>
                             <th>Candidate</th>
-                            <th>Learner Progress</th>
-                            <th>Reviewer Activity</th>
-                            <th style="text-align:center;">Composite &amp; Tier</th>
+                            <th>Learning</th>
+                            <th>Earning</th>
+                            <th>Contribution</th>
+                            <th>Extra stars</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {"".join(table_rows) if table_rows else '<tr><td colspan="4" style="padding:28px; text-align:center; font-size:0.875rem; font-weight:700; color:var(--frost-navy);">No candidates matched the selected filter.</td></tr>'}
+                        {"".join(table_rows) if table_rows else '<tr><td colspan="5" style="padding:28px; text-align:center; font-size:0.875rem; font-weight:700; color:var(--frost-navy);">No candidates matched the selected filter.</td></tr>'}
                     </tbody>
                 </table>
             </div>
@@ -6981,110 +6940,84 @@ def render_guardian_cycles_view(
     """
 
 
-def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional[Any]) -> str:
-    """Clean Liquid-Glass modal with interactive From/To calendar range picker."""
+def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional[Any] = None) -> str:
+    """New cycle: only a name, an id and the two dates (each opens the glass calendar). Saving does NOT start it - it is started later from the cycles page."""
     from starapp.models import add_six_months_iso
     import datetime
 
     next_num = len(existing_cycles) + 1
     default_start = datetime.date.today().isoformat()
-    if active_cycle and getattr(active_cycle, "end_date", ""):
+    latest_end = max([str(getattr(c, "end_date", "") or "")[:10] for c in existing_cycles] or [""])
+    if latest_end:
         try:
-            prev_end = datetime.date.fromisoformat(active_cycle.end_date[:10])
-            default_start = (prev_end + datetime.timedelta(days=1)).isoformat()
+            default_start = max(default_start, (datetime.date.fromisoformat(latest_end) + datetime.timedelta(days=1)).isoformat())
         except Exception:
             pass
     default_end = add_six_months_iso(default_start, 6)
-    default_name = f"Cycle {next_num}"
-    default_code = f"C{next_num}-{default_start[:4]}"
+    cal = get_icon("calendar", 16)
 
-    def _pretty_dt(iso: str) -> str:
-        try:
-            return datetime.date.fromisoformat(iso[:10]).strftime("%b %d, %Y")
-        except Exception:
-            return iso
-
-    active_warn = ""
-    auto_close_checkbox = ""
-    if active_cycle and getattr(active_cycle, "status", "") in ("active", "evaluating"):
-        active_warn = f"""
-        <div style="display:flex; align-items:center; gap:10px; padding:9px 13px; border-radius:var(--radius-sm); background:rgba(245,158,11,0.10); border:1px solid rgba(217,119,6,0.35); margin-bottom:14px; font-size:0.75rem; color:#92400E;">
-            {get_icon("alert_triangle", 15, "flex-shrink:0;")}
-            <span><strong>{escape(active_cycle.name)}</strong> is active and will be finalized when this cycle launches.</span>
-        </div>
-        """
-        auto_close_checkbox = f"""
-        <label style="display:flex; align-items:center; gap:8px; font-size:0.75rem; font-weight:600; color:var(--frost-navy); cursor:pointer; margin-top:10px;">
-            <input type="checkbox" id="new-cycle-auto-close" checked>
-            <span>Close {escape(active_cycle.name)} and activate immediately</span>
-        </label>
-        """
-
-    clone_opts = '<option value="">Start Fresh (No badges cloned)</option>'
-    for cyc in existing_cycles:
-        clone_opts += f'<option value="{escape(cyc.id)}">Clone drafts from: {escape(cyc.name)}</option>'
-
-    cal_icon = get_icon("calendar", 14)
+    def _date(field_id: str, value: str, extra: str) -> str:
+        # the value lives in a hidden input (ISO); the visible button opens the shared glass calendar (bridge.js openDatePicker)
+        return (f'<span class="gd-field"><input type="hidden" id="{field_id}" value="{escape(value)}">'
+                f'<button type="button" class="gd-btn cy-date-btn" data-gd-input="{field_id}" {extra} onclick="window.StarAppBridge.openDatePicker(this)" aria-label="Choose a date">'
+                f'<span class="gd-label">{escape(_fmt_nice_date(value))}</span>{cal}</button></span>')
 
     return f"""
-    <div>
-        {active_warn}
-        <form onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('create_six_month_cycle', JSON.stringify({{name:document.getElementById('new-cycle-name').value, code:document.getElementById('new-cycle-code').value, start_date:document.getElementById('new-cycle-start').value, end_date:document.getElementById('new-cycle-end').value, clone_badges_from_cycle_id:document.getElementById('new-cycle-clone').value, auto_close_previous:(document.getElementById('new-cycle-auto-close') ? document.getElementById('new-cycle-auto-close').checked : true), set_as_active:(document.getElementById('new-cycle-auto-close') ? document.getElementById('new-cycle-auto-close').checked : true), notes:document.getElementById('new-cycle-notes').value}}));">
-            <div class="cycle-modal-grid">
-                <div class="cycle-modal-panel">
-                    <div style="display:grid; grid-template-columns:1.6fr 1fr; gap:10px; margin-bottom:12px;">
-                        <div class="liquid-form-group">
-                            <label class="liquid-form-label" for="new-cycle-name">Cycle Name</label>
-                            <input type="text" id="new-cycle-name" class="liquid-glass-control" style="height:40px;" value="{escape(default_name)}" required>
-                        </div>
-                        <div class="liquid-form-group">
-                            <label class="liquid-form-label" for="new-cycle-code">Code</label>
-                            <input type="text" id="new-cycle-code" class="liquid-glass-control" style="height:40px; font-family:var(--font-family-mono);" value="{escape(default_code)}">
-                        </div>
-                    </div>
-
-                    <div class="cycle-range-pills">
-                        <button type="button" id="cycle-trigger-start" class="cycle-date-trigger is-editing"
-                                onclick="window.StarAppBridge.cycleCalSetTarget('start')">
-                            <span class="cycle-date-trigger-kicker">From Date</span>
-                            <span id="cycle-start-display" class="cycle-date-trigger-val">{escape(_pretty_dt(default_start))}</span>
-                        </button>
-                        <button type="button" id="cycle-trigger-end" class="cycle-date-trigger"
-                                onclick="window.StarAppBridge.cycleCalSetTarget('end')">
-                            <span class="cycle-date-trigger-kicker">To Date</span>
-                            <span id="cycle-end-display" class="cycle-date-trigger-val">{escape(_pretty_dt(default_end))}</span>
-                        </button>
-                        <input type="hidden" id="new-cycle-start" value="{escape(default_start)}">
-                        <input type="hidden" id="new-cycle-end" value="{escape(default_end)}">
-                    </div>
-
-                    <div class="liquid-form-group" style="margin-bottom:12px;">
-                        <label class="liquid-form-label" for="new-cycle-clone">Curriculum Setup</label>
-                        <div class="liquid-select-wrapper">
-                            <select id="new-cycle-clone" class="liquid-glass-control liquid-glass-select" style="height:40px;">{clone_opts}</select>
-                        </div>
-                    </div>
-
-                    <div class="liquid-form-group">
-                        <label class="liquid-form-label" for="new-cycle-notes">Focus Goals</label>
-                        <input type="text" id="new-cycle-notes" class="liquid-glass-control" style="height:40px;" placeholder="Optional cycle objectives">
-                    </div>
-
-                    {auto_close_checkbox}
-                </div>
-
-                <div>
-                    <div id="lg-cycle-calendar-mount"></div>
-                </div>
+    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('save_cycle', JSON.stringify({{name:document.getElementById('new-cycle-name').value, code:document.getElementById('new-cycle-code').value, start_date:document.getElementById('new-cycle-start').value, end_date:document.getElementById('new-cycle-end').value}}));">
+        <div class="cy-new-row">
+            <div class="liquid-form-group cy-new-name">
+                <label class="liquid-form-label" for="new-cycle-name">Cycle name</label>
+                <input type="text" id="new-cycle-name" class="liquid-glass-control" maxlength="80" value="{escape(f"Cycle {next_num}")}" required>
             </div>
-
-            <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:16px; padding-top:14px; border-top:1px solid var(--icy-steel-30);">
-                <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
-                <button type="submit" class="btn-metal" style="font-weight:700; padding:0 20px;">
-                    {cal_icon}<span>Launch Cycle</span>
-                </button>
+            <div class="liquid-form-group cy-new-id">
+                <label class="liquid-form-label" for="new-cycle-code">Cycle id</label>
+                <input type="text" id="new-cycle-code" class="liquid-glass-control cy-mono" maxlength="24" value="{escape(f"C{next_num}-{default_start[:4]}")}" required>
             </div>
-        </form>
+        </div>
+        <div class="cy-new-row">
+            <div class="liquid-form-group">
+                <span class="liquid-form-label">Start date</span>
+                {_date("new-cycle-start", default_start, 'data-gd-pair="new-cycle-end"')}
+            </div>
+            <div class="liquid-form-group">
+                <span class="liquid-form-label">End date</span>
+                {_date("new-cycle-end", default_end, 'data-gd-min="new-cycle-start"')}
+            </div>
+        </div>
+        <p class="cy-new-note">Saving does not start the cycle. Start it from the cycles page whenever you are ready.</p>
+        <div class="cy-new-foot">
+            <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
+            <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save cycle</span></button>
+        </div>
+    </form>
+    """
+
+
+def render_cycle_start_confirm_modal(target: Any, running: List[Any], today_iso: str) -> str:
+    """Warning shown when a cycle is started before the cycle that is still running has ended."""
+    import datetime
+    rows = []
+    for c in running:
+        end_iso = str(getattr(c, "end_date", "") or "")[:10]
+        try:
+            left = (datetime.date.fromisoformat(end_iso) - datetime.date.fromisoformat(today_iso)).days + 1
+            left_txt = f"{left} day{'s' if left != 1 else ''} left"
+        except Exception:
+            left_txt = "still running"
+        rows.append(f'<li><b>{escape(c.name)}</b> ends on <b>{escape(_fmt_nice_date(end_iso))}</b> <span class="cy-warn-left">{left_txt}</span></li>')
+    names = " and ".join(f"'{escape(c.name)}'" for c in running)
+    return f"""
+    <div class="cy-warn">
+        <div class="rc-note is-warn">
+            <strong>The previous cycle has not ended</strong>
+            <span>You are starting <b>{escape(target.name)}</b> before the running cycle is over.</span>
+        </div>
+        <ul class="cy-warn-list">{"".join(rows)}</ul>
+        <p class="cy-warn-text">If you start now, {names} will be <b>finalized and closed</b> straight away: its appraisals are calculated and locked, and cosmonauts move to <b>{escape(target.name)}</b>.</p>
+        <div class="cy-new-foot">
+            <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
+            <button type="button" class="btn-metal cy-start-anyway" onclick="window.StarAppBridge.dispatchAction('activate_cycle', JSON.stringify({{cycle_id:'{escape(target.id)}', confirmed:true}}))">{get_icon("rocket", 15)}<span>Start anyway</span></button>
+        </div>
     </div>
     """
 
@@ -7092,122 +7025,80 @@ def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional
 def render_cycle_candidate_detail_modal(
     row: Dict[str, Any],
     cycle: Any,
-    is_closed: bool = False
+    is_closed: bool = False,
+    stars: Optional[Dict[str, Any]] = None,
+    events: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
-    """Detailed dual-role candidate scorecard & appraisal override modal (Cosmonaut + Reviewer + Hike)."""
-    c_id = getattr(cycle, "id", "cycle_1")
-    uid = row["user_id"]
-    rubric = row.get("rubric_avgs", {})
-    promo_opts = ['<option value="">Retain Current Band (' + escape(row["band_code"]) + ')</option>']
-    for b in ["B1", "B2", "B3", "B4", "B5", "B6"]:
-        sel = " selected" if row.get("recommended_promotion_band") == b else ""
-        promo_opts.append(f'<option value="{b}"{sel}>Promote to Band {b}</option>')
+    """One person's cycle stars and nothing else: Learning, Earning and Contribution against the band's targets (stars above a target are shown as
+    "target / target + N extra"), then the badge review stars and the project review stars with what earned them."""
+    events = events or []
+    if not stars:
+        return '<div class="cd"><div class="db-evs is-none">No star data for this cycle.</div></div>'
+    weights = {k: stars[k].get("target", 0) for k in ("learning", "earning", "contribution")}
 
-    readonly_attr = " disabled" if is_closed else ""
-    save_btn = "" if is_closed else f"""
-        <button type="submit" class="btn-metal" style="font-weight:800; padding:8px 20px;">
-            Save Appraisal Adjustment &rarr;
-        </button>
-    """
+    def metric(title: str, icon: str, key: str) -> str:
+        w = weights[key]
+        return (f'<div class="db-st"><div class="db-st-head"><span class="db-st-ico">{get_icon(icon, 16)}</span><span class="db-st-name">{title}</span>'
+                f'<em>{f"{w}%" if w else "&ndash;"}</em></div>{_star_cell(stars[key], title)}</div>')
 
-    sub_desc = _candidate_role_sublabel(row)
-    award_icon = get_icon("award", 14)
-    clip_icon = get_icon("clipboard", 14)
+    def review_card(title: str, icon: str, hint: str, count: int, unit: str, per: int, kind: str) -> str:
+        items = [e for e in events if e["kind"] == kind]
 
+        def item(e: Dict[str, Any]) -> str:
+            name = escape(e.get("badge_title") or e["badge"])
+            if kind == "badge_review":
+                chips = '<span class="gl-chip is-good">Badge reviewed</span>'
+            else:
+                chips = f'<span class="gl-chip is-good">{escape(e["who"] or "A cosmonaut")} earned the badge</span>'
+            when = f'<span class="gl-chip">{get_icon("calendar", 12)} {escape(e["at"])}</span>' if e.get("at") else ""
+            return (f'<div class="asm-tree-cosmo-branch is-accepted"><span class="asm-elbow" aria-hidden="true"></span><div class="cg-card">'
+                    f'<div class="gl-item-main"><div class="gl-item-title">{name}</div><div class="gl-chips">{chips}{when}</div></div>'
+                    f'<div class="cg-side"><span class="cg-pts is-earned">+{e["stars"]} <small>stars</small></span></div></div></div>')
+
+        tree = (f'<div class="cd-tree"><div class="rv-tree is-flat"><div class="asm-tree-cosmo-list cg-tree">{"".join(item(e) for e in items)}</div></div></div>'
+                if items else '<div class="db-evs is-none">Nothing yet.</div>')
+        return (f'<section class="cd-sec"><div class="cd-sec-head"><span class="cd-sec-ico">{get_icon(icon, 16)}</span><h4>{title}</h4><span class="cd-sec-hint">{hint}</span></div>'
+                f'<div class="cd-sec-body"><div class="cd-rs-top"><span class="cd-rs-ico">{get_icon("star", 20)}</span><div class="cd-rs-num"><b>{count * per}</b><span>stars</span></div>'
+                f'<em class="cd-rs-count">{count} {unit}{"" if count == 1 else "s"}</em></div>{tree}</div></section>')
+
+    ex = stars.get("extra", {})
     return f"""
-    <div>
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--icy-steel-30); margin-bottom:16px;">
-            <div style="display:flex; align-items:center; gap:10px;">
-                <div class="user-avatar" style="width:40px; height:40px; font-size:0.8125rem;">{escape(row["avatar"])}</div>
-                <div>
-                    <h3 style="margin:0; font-size:1.2rem; font-weight:800; color:var(--frost-navy);">{escape(row["name"])}</h3>
-                    <div style="font-size:0.75rem; color:var(--frost-navy-50);">Band {escape(row["band_code"])} &bull; {escape(sub_desc)} &bull; Cycle: <strong>{escape(getattr(cycle, "name", c_id))}</strong></div>
-                </div>
-            </div>
-            <div style="text-align:right;">
-                <div style="font-family:var(--font-family-mono); font-size:1.5rem; font-weight:900; color:var(--deep-frozen-midnight);">{row["composite_score"]:.1f} / 100</div>
-                {_tier_pill_html(row["performance_tier"])}
-            </div>
+    <div class="cd">
+        <div class="cd-head">
+            <div class="cd-id"><h3>{escape(row["name"])}</h3>
+                <div class="cd-chips"><span class="cd-chip is-band">{escape(row["band_code"])}</span><span class="cd-chip">{escape(getattr(cycle, "name", ""))}</span></div></div>
         </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:16px;">
-            <!-- Role 1: As Cosmonaut -->
-            <div style="padding:14px 16px; border-radius:var(--radius-md); background:rgba(234,244,255,0.55); border:1px solid var(--icy-steel-50);">
-                <div style="display:flex; align-items:center; gap:6px; font-size:0.71875rem; font-weight:800; text-transform:uppercase; color:var(--deep-frozen-midnight); margin-bottom:8px;">{award_icon}<span>Performance as Cosmonaut</span></div>
-                <div style="font-size:0.8125rem; color:var(--frost-navy); line-height:1.7;">
-                    <div>Badges Earned: <strong>{row["badges_earned"]} / {row["badges_assigned"]}</strong> ({row["cosmo_completion_pct"]}%)</div>
-                    <div>Average Assessment: <strong>{row["avg_marks"]} / 50</strong> ({row["avg_percentage"]}%)</div>
-                    <div>First-Attempt Passes: <strong>{row["first_attempt_passes"]}</strong> &bull; Attempts: {row["total_attempts"]}</div>
-                    <div>Extensions Requested: <strong>{row["extensions_count"]}</strong></div>
-                    <div style="margin-top:6px; font-size:0.71875rem; color:var(--frost-navy-50);">
-                        Rubric Avg &mdash; Bus: <strong>{rubric.get("business", 0)}</strong> | Arch: <strong>{rubric.get("architecture", 0)}</strong> | Tech: <strong>{rubric.get("technical", 0)}</strong> | Pres: <strong>{rubric.get("presentation", 0)}</strong> | Q&amp;A: <strong>{rubric.get("qa", 0)}</strong>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Role 2: As Reviewer -->
-            <div style="padding:14px 16px; border-radius:var(--radius-md); background:rgba(240,253,250,0.75); border:1px solid rgba(13,148,136,0.3);">
-                <div style="display:flex; align-items:center; gap:6px; font-size:0.71875rem; font-weight:800; text-transform:uppercase; color:#0F766E; margin-bottom:8px;">{clip_icon}<span>Performance as Reviewer</span></div>
-                <div style="font-size:0.8125rem; color:var(--frost-navy); line-height:1.7;">
-                    <div>Badge Proposals Reviewed: <strong>{row["badge_reviews_completed"]} / {row["badge_reviews_assigned"]}</strong></div>
-                    <div>Cohort Mapping Invites Accepted: <strong>{row["mapping_invitations_accepted"]} / {row["mapping_invitations_total"]}</strong></div>
-                    <div>Projects Authored / Released: <strong>{row["projects_released"]} / {row["projects_created"]}</strong></div>
-                    <div>Cadet Deliverables Graded: <strong>{row["submissions_graded"]} / {row["submissions_assigned_to_review"]}</strong></div>
-                    <div>Avg Marks Awarded by Reviewer: <strong>{row["reviewer_avg_marks_given"]} / 50</strong></div>
-                </div>
-            </div>
+        <div class="cd-three">{metric("Learning", "book", "learning")}{metric("Earning", "dollar", "earning")}{metric("Contribution", "users", "contribution")}</div>
+        <div class="cd-two">
+            {review_card("Badge review stars", "award", "5 stars per badge review", int(ex.get("badge_reviews", 0)), "badge review", 5, "badge_review")}
+            {review_card("Project review stars", "clipboard", "3 stars per cosmonaut who earned the badge", int(ex.get("project_reviews", 0)), "project", 3, "project_review")}
         </div>
-
-        <form onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('update_cycle_appraisal', JSON.stringify({{cycle_id:'{escape(c_id)}', user_id:'{escape(uid)}', base_salary:parseFloat(document.getElementById('app-base-sal').value||0), approved_hike_pct:parseFloat(document.getElementById('app-hike-pct').value||0), bonus_amount:parseFloat(document.getElementById('app-bonus').value||0), recommended_promotion_band:document.getElementById('app-promo-band').value, guardian_remarks:document.getElementById('app-remarks').value}}));"
-              style="padding:16px; border-radius:var(--radius-md); background:#fff; border:1.5px solid var(--icy-steel-30);">
-            <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy); margin-bottom:10px;">Cycle Appraisal, Optional Compensation &amp; Promotion Decision</div>
-            <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:12px;">
-                <div>
-                    <label style="font-size:0.6875rem; font-weight:700; display:block; margin-bottom:3px;">Approved Hike % (Rec: {row["recommended_hike_pct"]:.1f}%)</label>
-                    <input type="number" step="0.5" min="0" max="100" id="app-hike-pct" class="form-control" value="{row["approved_hike_pct"]:.1f}"{readonly_attr}>
-                </div>
-                <div>
-                    <label style="font-size:0.6875rem; font-weight:700; display:block; margin-bottom:3px;">Base Salary (Optional)</label>
-                    <input type="number" step="100" min="0" id="app-base-sal" class="form-control" value="{row["base_salary"]:.0f}"{readonly_attr}>
-                </div>
-                <div>
-                    <label style="font-size:0.6875rem; font-weight:700; display:block; margin-bottom:3px;">Cycle Bonus (Optional)</label>
-                    <input type="number" step="100" min="0" id="app-bonus" class="form-control" value="{row["bonus_amount"]:.0f}"{readonly_attr}>
-                </div>
-                <div>
-                    <label style="font-size:0.6875rem; font-weight:700; display:block; margin-bottom:3px;">Promotion Band</label>
-                    <select id="app-promo-band" class="form-select"{readonly_attr}>{"".join(promo_opts)}</select>
-                </div>
-            </div>
-            <div style="margin-bottom:12px;">
-                <label style="font-size:0.6875rem; font-weight:700; display:block; margin-bottom:3px;">Guardian End-of-Cycle Appraisal Remarks</label>
-                <textarea id="app-remarks" rows="2" class="form-control" placeholder="Summarize performance as Cosmonaut and Reviewer..." {readonly_attr}>{escape(row.get("guardian_remarks", ""))}</textarea>
-            </div>
-            <div style="display:flex; justify-content:flex-end; gap:8px;">
-                <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Close</button>
-                {save_btn}
-            </div>
-        </form>
     </div>
     """
 
 
-def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "all", query: str = "", limit: int = 25) -> str:
+def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "all", query: str = "", limit: int = 25,
+                                      targets: Optional[Dict[str, int]] = None, criteria: Optional[List[str]] = None) -> str:
     """
-    Guardian > Contribution: everybody who sets goals, in every band, ranked by contribution points (highest first): rank, band, name, contributions taken,
-    completed (approved by their manager), the points earned and the categories those points came from. Filter by band, search by name; 25 rows at a time.
+    Guardian > Contribution: everybody who sets goals, band by band from B1 to B6 (inside a band the most points first): rank in the band, band, name,
+    contributions taken, completed (approved by their manager), the points earned and, for EVERY criteria, the stars gained out of the band's
+    Contribution target (B1 5, B2-B3 10, B4-B5 20, B6 30). Filter by band, search by name; 25 rows at a time.
     """
     bands = ["B1", "B2", "B3", "B4", "B5", "B6"]
+    targets = targets or {}
+    criteria = list(criteria or [])
+    for r in rows:                                            # a criteria that has points but is no longer in the catalog still gets its line
+        for x in r["categories"]:
+            if x["criteria"] not in criteria:
+                criteria.append(x["criteria"])
     ranked = []
-    for r in rows:                                            # rows come sorted by points; ties share a rank, people without points are unranked
-        rank = 1 + sum(1 for x in rows if x["points"] > r["points"]) if r["points"] else 0
+    for r in rows:                                            # rank inside the person's own band; ties share a rank, people without points are unranked
+        rank = 1 + sum(1 for x in rows if x["band"] == r["band"] and x["points"] > r["points"]) if r["points"] else 0
         ranked.append({**r, "rank": rank})
+    ranked.sort(key=lambda r: (bands.index(r["band"]) if r["band"] in bands else 99, -r["points"], -r["completed"], r["name"].lower()))
     q = (query or "").strip().lower()
     matches = [r for r in ranked if (band == "all" or r["band"] == band) and (not q or q in f"{r['name']} {r['band']}".lower())]
     shown = matches[:max(1, limit)]
-    taken = sum(r["taken"] for r in matches)
-    done = sum(r["completed"] for r in matches)
-    pts = sum(r["points"] for r in matches)
 
     def chip(label: str, value: str, n: int) -> str:
         on = (band == value) or (value == "all" and band == "all")
@@ -7218,10 +7109,27 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
     clear = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'set_contribution_filter\', JSON.stringify({{band:\'{band}\', q:\'\'}}))">'
              f'{get_icon("x", 14)}</button>') if query else ""
 
+    palette = ["#7c3aed", "#2563eb", "#10b981", "#f59e0b", "#dc2626", "#0891b2"]
+
     def cats(r: Dict[str, Any]) -> str:
-        if not r["categories"]:
-            return '<span class="cc-none">No points yet</span>'
-        return "".join(f'<span class="cc-cat"><span>{escape(x["criteria"])}</span><b>{x["points"]}</b></span>' for x in r["categories"])
+        """The metric: total stars against the band's target, then one line per criteria with the stars gained from it and its share of the target."""
+        target = int(targets.get(r["band"], 0) or 0)
+        got = {x["criteria"]: int(x["points"]) for x in r["categories"]}
+        total = sum(got.values())
+        shown_total, extra = (min(total, target), max(0, total - target)) if target else (total, 0)
+        more = f'<i class="sm-over">+{extra} extra</i>' if extra else ""
+        pct_pill = f'<em class="cc-crit-pct">{min(100, round(total * 100 / target))}%</em>' if target else ""
+        head = (f'<div class="cc-crit-head"><div class="cc-crit-total"><b>{shown_total}</b><span>/ {target} stars</span>{more}</div>{pct_pill}</div>' if target
+                else f'<div class="cc-crit-head"><div class="cc-crit-total"><b>{total}</b><span>points</span></div></div>')
+        chosen = {x["criteria"]: x for x in r.get("selected", [])}
+        order = [c for c in criteria if c in chosen] + [c for c in chosen if c not in criteria]
+        lines = "".join(
+            f'<div class="cc-cr"><span class="cc-cr-dot" style="background:{palette[criteria.index(c) % len(palette)] if c in criteria else palette[0]}"></span>'
+            f'<span class="cc-cr-nm" title="{escape(c)}">{escape(c)}</span>'
+            f'<span class="cc-cr-val"><b>{chosen[c]["completed_points"]}</b><span>/ {chosen[c]["selected_points"]} stars</span></span></div>' for c in order)
+        if not lines:
+            lines = '<div class="cc-cr-none">No contribution goals selected</div>'
+        return f'<div class="cc-crit">{head}<div class="cc-crit-list">{lines}</div></div>'
 
     body = "".join(f"""
                 <tr>
@@ -7231,7 +7139,7 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
                     <td class="cc-num">{r['taken']}</td>
                     <td class="cc-num{' is-done' if r['completed'] else ''}">{r['completed']}</td>
                     <td class="cc-num cc-points">{r['points']}</td>
-                    <td><div class="cc-cats">{cats(r)}</div></td>
+                    <td>{cats(r)}</td>
                 </tr>""" for r in shown)
     if not shown:
         body = '<tr><td colspan="7" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
@@ -7241,25 +7149,19 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
     <div class="cc-page">
         <h2 class="cc-title">Contribution</h2>
         <div class="cc-toolbar">
-            <div class="cc-stats">
-                <span class="cc-stat"><b>{len(matches)}</b> people</span>
-                <span class="cc-stat"><b>{taken}</b> contributions taken</span>
-                <span class="cc-stat is-good"><b>{done}</b> completed</span>
-                <span class="cc-stat is-amber"><b>{pts}</b> points</span>
-            </div>
-            <button type="button" class="btn-metal cc-saved-btn" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_contribution_saved')">{get_icon("folder", 15)}<span>Saved Contributions</span></button>
-        </div>
-        <div class="cc-filter">
             <div class="dr-chips">{chips}</div>
-            <form class="dr-search cc-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('set_contribution_filter', JSON.stringify({{band:'{band}', q:this.elements['q'].value}}));">
-                <span class="dr-search-ico">{get_icon("search", 15)}</span>
-                <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search by name" aria-label="Search people" autocomplete="off">
-                {clear}
-            </form>
+            <div class="cc-tools">
+                <form class="dr-search cc-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('set_contribution_filter', JSON.stringify({{band:'{band}', q:this.elements['q'].value}}));">
+                    <span class="dr-search-ico">{get_icon("search", 15)}</span>
+                    <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search by name" aria-label="Search people" autocomplete="off">
+                    {clear}
+                </form>
+                <button type="button" class="btn-metal cc-saved-btn" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_contribution_saved')">{get_icon("folder", 15)}<span>Saved Contributions</span></button>
+            </div>
         </div>
         <div class="cc-table-wrap">
             <table class="cc-table">
-                <thead><tr><th class="cc-num">#</th><th>Band</th><th>Name</th><th class="cc-num">Contributions taken</th><th class="cc-num">Completed</th><th class="cc-num">Points</th><th>Points by category</th></tr></thead>
+                <thead><tr><th class="cc-num">#</th><th>Band</th><th>Name</th><th class="cc-num">Contributions taken</th><th class="cc-num">Completed</th><th class="cc-num">Points</th><th>Criteria stars</th></tr></thead>
                 <tbody>{body}</tbody>
             </table>
         </div>
@@ -7330,51 +7232,85 @@ def render_contribution_option_modal(opt: Optional[Dict[str, Any]], criteria: Li
     """
 
 
-def render_guardian_pillar_placeholder(
-    pillar_name: str,
-    selected_cycle: Optional[Any]
-) -> str:
-    """Renders a clean blank/future-ready Guardian pillar view (Earning / Contribution) inheriting the Global Cycle Filter."""
-    c_name = getattr(selected_cycle, "name", "Active Cycle") if selected_cycle else "Active Cycle"
-    c_code = getattr(selected_cycle, "code", "CYCLE") if selected_cycle else "CYCLE"
-    c_start = getattr(selected_cycle, "start_date", "") if selected_cycle else ""
-    c_end = getattr(selected_cycle, "end_date", "") if selected_cycle else ""
-    c_status = (getattr(selected_cycle, "status", "active") or "active").upper() if selected_cycle else "ACTIVE"
+def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any = None) -> str:
+    """
+    Guardian > Earning: a calculator, nothing is stored. Pick a person (everybody in every band, from the database), then a month of the selected cycle (the
+    cycle's own six months, from its dates), type the Earning value and the Salary / month and press Calculate: the result box shows the person, the month and
+    Earning / Salary per month. The dropdown choices come from the database; the calculation itself runs in the browser (`StarAppBridge.earningCalculate`).
+    """
+    import calendar
+    import datetime
 
-    p_lower = pillar_name.lower()
-    desc = (
-        f"Future Earning workflows (compensation tiers, stipends, salary hike approvals, and rewards) for {c_name} will appear here."
-        if p_lower == "earning"
-        else f"Future Contribution workflows (mentorship credits, peer reviews, knowledge sharing, and community impact) for {c_name} will appear here."
-    )
+    people = people or []
+    bands = ["B1", "B2", "B3", "B4", "B5", "B6"]
+    names = [str(getattr(u, "name", "")) for u in people]
+    opts = []
+    for b in bands:
+        group = sorted((u for u in people if str(getattr(u, "band", "")) == b), key=lambda u: str(u.name).lower())
+        if not group:
+            continue
+        items = "".join(
+            f'<option value="{escape(u.id)}" data-name="{escape(u.name)}" data-band="{escape(b)}">'
+            f'{escape(u.name)}{(" (" + escape(u.id) + ")") if names.count(u.name) > 1 else ""}</option>' for u in group)
+        opts.append(f'<optgroup label="Band {b}">{items}</optgroup>')
+
+    months = []
+    try:
+        start = datetime.date.fromisoformat(str(getattr(cycle, "start_date", ""))[:10])
+        end = datetime.date.fromisoformat(str(getattr(cycle, "end_date", ""))[:10])
+        y, m = start.year, start.month
+        while (y, m) <= (end.year, end.month) and len(months) < 6:
+            months.append((f"{y}-{m:02d}", f"{calendar.month_name[m]} {y}"))
+            m += 1
+            if m > 12:
+                y, m = y + 1, 1
+    except Exception:
+        months = []
+    month_opts = "".join(f'<option value="{v}">{escape(label)}</option>' for v, label in months)
+    cycle_name = escape(str(getattr(cycle, "name", "") or ""))
 
     return f"""
-    <div id="guardian-pillar-{escape(p_lower)}" style="max-width:1100px; margin:0 auto; padding:8px 4px 32px 4px;">
-        <div class="liquid-glass-card" style="padding:20px 24px; margin-bottom:20px; border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.92); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
-            <div>
-                <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
-                    <span style="font-family:var(--font-family-mono); font-size:0.6875rem; font-weight:800; background:var(--deep-frozen-midnight); color:#fff; padding:2px 8px; border-radius:var(--radius-xs);">{escape(c_code)}</span>
-                    <span style="font-size:0.6875rem; font-weight:800; color:#047857; background:rgba(16,185,129,0.12); padding:2px 8px; border-radius:999px;">Global Filter &bull; {escape(c_status)}</span>
+    <h2 class="cc-title">Earning</h2>
+    <div class="ea" id="earning-calc">
+        <section class="ea-card" aria-label="Earning calculator">
+            <div class="ea-grid">
+                <div class="liquid-form-group">
+                    <label class="liquid-form-label" for="ea-person">Person</label>
+                    <div class="liquid-select-wrapper">
+                        <select id="ea-person" class="liquid-glass-control liquid-glass-select" required onchange="window.StarAppBridge.earningPersonChanged(this)">
+                            <option value="">Select a person</option>{"".join(opts)}
+                        </select>
+                    </div>
                 </div>
-                <h2 style="font-size:1.5rem; font-weight:800; color:var(--frost-navy); margin:0;">{escape(pillar_name)}</h2>
-                <p style="font-size:0.78125rem; color:var(--frost-navy-50); margin:4px 0 0 0;">Scoped globally to <strong>{escape(c_name)}</strong> ({escape(c_start)} &rarr; {escape(c_end)}).</p>
+                <div class="liquid-form-group ea-month-group" id="ea-month-group">
+                    <label class="liquid-form-label" for="ea-month">Month <em>{cycle_name}</em></label>
+                    <div class="liquid-select-wrapper">
+                        <select id="ea-month" class="liquid-glass-control liquid-glass-select" oninput="window.StarAppBridge.earningClear()">
+                            <option value="">Select a month</option>{month_opts}
+                        </select>
+                    </div>
+                </div>
+                <div class="liquid-form-group">
+                    <label class="liquid-form-label" for="ea-earning">Earning</label>
+                    <input id="ea-earning" class="liquid-glass-control" type="text" inputmode="decimal" autocomplete="off" placeholder="Enter the earning value" oninput="window.StarAppBridge.earningClear()">
+                </div>
+                <div class="liquid-form-group">
+                    <label class="liquid-form-label" for="ea-salary">Salary / month</label>
+                    <input id="ea-salary" class="liquid-glass-control" type="text" inputmode="decimal" autocomplete="off" placeholder="Enter the salary per month" oninput="window.StarAppBridge.earningClear()">
+                </div>
             </div>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                <button type="button" class="btn-secondary" style="font-weight:700;"
-                        onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_cycles')">
-                    Switch Cycle
-                </button>
-                <button type="button" class="btn-metal" style="font-weight:800;"
-                        onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_learning')">
-                    Go to Learning &rarr;
-                </button>
+            <div class="ea-actions">
+                <p class="ea-error" id="ea-error" role="alert" hidden></p>
+                <button type="button" class="btn-metal ea-calc" onclick="window.StarAppBridge.earningCalculate()">{get_icon("analytics", 16)}<span>Calculate</span></button>
             </div>
-        </div>
-
-        <div class="liquid-glass-card" style="padding:56px 28px; text-align:center; border:1.5px dashed var(--icy-steel-50); background:rgba(255,255,255,0.72);">
-            <div style="font-size:1.15rem; font-weight:800; color:var(--frost-navy); margin-bottom:8px;">{escape(pillar_name)} Module &mdash; Ready for Cycle-Scoped Implementation</div>
-            <p style="font-size:0.8125rem; color:var(--frost-navy-50); max-width:560px; margin:0 auto;">{escape(desc)}</p>
-        </div>
+        </section>
+        <section class="ea-result" id="ea-result" aria-live="polite" hidden>
+            <div class="ea-res-head"><span class="ea-res-avatar" id="ea-res-avatar"></span><div class="ea-res-id"><b id="ea-res-name"></b><span id="ea-res-band"></span></div></div>
+            <dl class="ea-res-rows">
+                <div><dt>{get_icon("calendar", 15)}<span>Month</span></dt><dd id="ea-res-month"></dd></div>
+            </dl>
+            <div class="ea-res-out"><span>Earning &divide; Salary / month</span><b id="ea-res-value"></b></div>
+        </section>
     </div>
     """
 

@@ -573,6 +573,7 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
         return False, f"Cycle '{cycle_id}' not found.", None
 
     existing = store.get_all_cycles()
+    closed_now: List[PerformanceCycle] = []
     for oc in existing:
         if oc.id != target.id and getattr(oc, "status", "") in ("active", "evaluating"):
             ok_close, err_close = finalize_and_close_cycle(oc.id, store, actor_id=actor_id)
@@ -580,10 +581,18 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
                 oc.status = "closed"
                 oc.closed_at = current_iso_timestamp()
                 store.save_cycle(oc)
+            closed_now.append(oc)
 
+    was_upcoming = getattr(target, "status", "") == UPCOMING
     target.status = "active"
     target.closed_at = ""
     store.save_cycle(target)
+
+    if was_upcoming and not store.get_cycle_enrollments(target.id):
+        # first start of a saved cycle: carry the finalized salaries / promoted bands over from the cycle that came before it
+        earlier = closed_now or sorted((c for c in store.get_all_cycles() if c.id != target.id and getattr(c, "status", "") == "closed"),
+                                       key=lambda c: (getattr(c, "end_date", ""), getattr(c, "created_at", "")), reverse=True)
+        _enroll_members(store, target, earlier[0] if earlier else None)
 
     # Ensure all active users are enrolled in the activated cycle
     existing_enr_uids = {e.user_id for e in store.get_cycle_enrollments(target.id)}
@@ -614,6 +623,100 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
         cycle_id=target.id,
     )
     return True, f"'{target.name}' is now the Active cycle for all Cosmonauts & Reviewers.", target
+
+
+def _enroll_members(store: Any, new_cycle: PerformanceCycle, prev_cycle: Optional[PerformanceCycle]) -> int:
+    """Enrols the same people (same user ids) in `new_cycle`, carrying over the finalized salary and any promoted band from `prev_cycle`. Returns how many."""
+    prev_appraisals = {}
+    prev_enrollments = {}
+    if prev_cycle:
+        prev_appraisals = {a.cosmonaut_id: a for a in store.get_cycle_appraisals(prev_cycle.id)}
+        prev_enrollments = {e.user_id: e for e in store.get_cycle_enrollments(prev_cycle.id)}
+
+    now_iso = current_iso_timestamp()
+    enrolled_count = 0
+    for u in store.get_all_users():
+        prev_enr = prev_enrollments.get(u.id)
+        prev_app = prev_appraisals.get(u.id)
+
+        eff_band = getattr(u, "band", "B1") or "B1"
+        eff_salary = prev_enr.base_salary if prev_enr else 0.0
+        if prev_app:
+            if prev_app.new_salary > 0:
+                eff_salary = prev_app.new_salary
+            elif prev_app.base_salary > 0:
+                eff_salary = prev_app.base_salary
+            if prev_app.recommended_promotion_band and prev_app.recommended_promotion_band in BAND_CODES:
+                eff_band = prev_app.recommended_promotion_band
+                # Also sync user's active band in SQLite users & membership if promoted
+                u.band = eff_band
+                store.save_user_band_update(u.id, eff_band)
+
+        enr = CycleEnrollment(
+            id=f"enr_{new_cycle.id}_{u.id}",
+            cycle_id=new_cycle.id,
+            user_id=u.id,
+            cycle_role=getattr(u, "role", "cosmonaut") or "cosmonaut",
+            band_code=eff_band,
+            track_code=getattr(prev_enr, "track_code", "") or "SD",
+            base_salary=eff_salary,
+            reporting_manager_id=getattr(u, "reporting_manager_id", "") or "",
+            status="active",
+            enrolled_at=now_iso,
+        )
+        store.save_cycle_enrollment(enr)
+        enrolled_count += 1
+    return enrolled_count
+
+
+UPCOMING = "upcoming"           # saved but not started: invisible to cosmonauts, no data, no enrolment until the Guardian starts it
+
+
+def _valid_iso(value: str) -> bool:
+    try:
+        datetime.date.fromisoformat(value)
+        return True
+    except Exception:
+        return False
+
+
+def schedule_cycle(store: Any, name: str, code: str, start_date: str, end_date: str, created_by: str = "guardian_1") -> Tuple[bool, str, Optional[PerformanceCycle]]:
+    """Saves a new cycle WITHOUT starting it (status `upcoming`): just a name, an id (code) and a start / end date. The Guardian starts it later with
+    `activate_cycle`; nothing is enrolled and no other cycle changes until then."""
+    name = " ".join((name or "").split())[:80]
+    code = " ".join((code or "").split())[:24]
+    start_clean = (start_date or "").strip()[:10]
+    end_clean = (end_date or "").strip()[:10]
+    if not name:
+        return False, "Give the cycle a name.", None
+    if not code:
+        return False, "Give the cycle an id (for example C2-2027).", None
+    if not (_valid_iso(start_clean) and _valid_iso(end_clean)):
+        return False, "Choose both the start date and the end date.", None
+    if end_clean <= start_clean:
+        return False, "The end date must be after the start date.", None
+    existing = store.get_all_cycles()
+    if any((c.code or "").strip().lower() == code.lower() for c in existing):
+        return False, f"A cycle with the id '{code}' already exists. Use a different id.", None
+    if any((c.name or "").strip().lower() == name.lower() for c in existing):
+        return False, f"A cycle named '{name}' already exists. Use a different name.", None
+    latest = max(existing, key=lambda c: (getattr(c, "start_date", ""), getattr(c, "created_at", ""))) if existing else None
+    cyc = PerformanceCycle(
+        id=f"cycle_{len(existing) + 1}_{int(datetime.datetime.now().timestamp())}",
+        code=code, name=name, start_date=start_clean, end_date=end_clean, status=UPCOMING,
+        created_by=created_by, created_at=current_iso_timestamp(), closed_at="", cloned_from_cycle_id="",
+        hike_policy=(latest.hike_policy if latest and getattr(latest, "hike_policy", None) else dict(DEFAULT_HIKE_POLICY)), notes="",
+    )
+    store.save_cycle(cyc)
+    store.add_activity(event_type="cycle_scheduled", actor_id=created_by, actor_name="Guardian", cosmonaut_id="", badge_id="",
+                       summary=f"Saved cycle '{cyc.name}' ({cyc.start_date} -> {cyc.end_date}); not started yet.", cycle_id=cyc.id)
+    return True, f"Cycle '{cyc.name}' saved. Start it from the cycles page whenever you are ready.", cyc
+
+
+def cycles_still_running(store: Any, target_id: str, today_iso: str) -> List[PerformanceCycle]:
+    """Open (active / evaluating) cycles other than `target_id` whose end date has not passed yet: starting the target now would cut them short."""
+    return [c for c in store.get_all_cycles()
+            if c.id != target_id and getattr(c, "status", "") in ("active", "evaluating") and (getattr(c, "end_date", "") or "")[:10] >= today_iso]
 
 
 def create_new_six_month_cycle(
@@ -679,46 +782,7 @@ def create_new_six_month_cycle(
     )
     store.save_cycle(new_cycle)
 
-    # Carry forward all the same people (same user IDs), updating band/salary if finalized in prior cycle
-    prev_appraisals = {}
-    prev_enrollments = {}
-    if prev_cycle:
-        prev_appraisals = {a.cosmonaut_id: a for a in store.get_cycle_appraisals(prev_cycle.id)}
-        prev_enrollments = {e.user_id: e for e in store.get_cycle_enrollments(prev_cycle.id)}
-
-    now_iso = current_iso_timestamp()
-    enrolled_count = 0
-    for u in store.get_all_users():
-        prev_enr = prev_enrollments.get(u.id)
-        prev_app = prev_appraisals.get(u.id)
-
-        eff_band = getattr(u, "band", "B1") or "B1"
-        eff_salary = prev_enr.base_salary if prev_enr else 0.0
-        if prev_app:
-            if prev_app.new_salary > 0:
-                eff_salary = prev_app.new_salary
-            elif prev_app.base_salary > 0:
-                eff_salary = prev_app.base_salary
-            if prev_app.recommended_promotion_band and prev_app.recommended_promotion_band in BAND_CODES:
-                eff_band = prev_app.recommended_promotion_band
-                # Also sync user's active band in SQLite users & membership if promoted
-                u.band = eff_band
-                store.save_user_band_update(u.id, eff_band)
-
-        enr = CycleEnrollment(
-            id=f"enr_{new_cycle.id}_{u.id}",
-            cycle_id=new_cycle.id,
-            user_id=u.id,
-            cycle_role=getattr(u, "role", "cosmonaut") or "cosmonaut",
-            band_code=eff_band,
-            track_code=getattr(prev_enr, "track_code", "") or "SD",
-            base_salary=eff_salary,
-            reporting_manager_id=getattr(u, "reporting_manager_id", "") or "",
-            status="active",
-            enrolled_at=now_iso,
-        )
-        store.save_cycle_enrollment(enr)
-        enrolled_count += 1
+    enrolled_count = _enroll_members(store, new_cycle, prev_cycle)
 
     # Optional: clone badge definitions cleanly as unpublished draft badges if requested
     cloned_count = 0
@@ -767,3 +831,39 @@ def create_new_six_month_cycle(
     if cloned_count:
         msg += f" and {cloned_count} cloned badge drafts"
     return True, msg + ".", new_cycle
+
+
+# ------------------------------------------------------------------------------------------------------------------------------
+# Star metrics: a cycle is worth 100 stars, split between Learning / Earning / Contribution by the person's band (table `kra_weightages`)
+# ------------------------------------------------------------------------------------------------------------------------------
+STARS_PER_BADGE = 10
+
+
+def _star_metric(actual: Optional[int], target: int) -> Dict[str, Any]:
+    """One KRA: stars earned, stars needed (= the band's percentage of 100) and where that puts the person on the red -> green bar (capped at 100)."""
+    if not target:
+        return {"actual": actual, "target": 0, "pct": None, "over": False}
+    if actual is None:
+        return {"actual": None, "target": target, "pct": None, "over": False}
+    return {"actual": actual, "target": target, "pct": min(100, int(round(actual * 100 / target))), "over": actual > target}
+
+
+def compute_star_metrics(cycle_id: str, rows: List[Dict[str, Any]], store: Any) -> Dict[str, Dict[str, Any]]:
+    """{user_id: {band, learning, earning, contribution, extra}} for the candidate rows of one cycle.
+    Learning = badges earned x 10 stars; Earning = 0 for now (nothing is built for it yet); Contribution = the points of the cycle's accepted Contribution goals
+    (each pays its catalog points) against the band's target.
+    Extra = the stars from the review ledger (5 per badge review, 3 per cosmonaut whose project review ended with the badge earned): no target, a bonus."""
+    weights = store.get_kra_weightages()
+    ids = [r["user_id"] for r in rows]
+    goal_points = store.goal_points_by_user(cycle_id, ids if len(ids) < 50 else None)
+    extras = store.extra_stars_by_user(cycle_id, ids if len(ids) < 50 else None)
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        uid = r["user_id"]
+        w = weights.get(r.get("band_code", ""), {"learning": 0, "earning": 0, "contribution": 0})
+        out[uid] = {"band": r.get("band_code", ""),
+                    "learning": _star_metric(int(r.get("badges_earned", 0) or 0) * STARS_PER_BADGE, w["learning"]),
+                    "earning": _star_metric(0, w["earning"]),                      # nothing counts towards Earning yet: always 0 against the band's target
+                    "contribution": _star_metric(int(goal_points.get(uid, {}).get("contribution", 0)), w["contribution"]),
+                    "extra": extras.get(uid, {"stars": 0, "badge_reviews": 0, "project_reviews": 0})}
+    return out

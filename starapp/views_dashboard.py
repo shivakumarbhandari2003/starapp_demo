@@ -7,6 +7,7 @@ import math
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
+from starapp.star_ui import stars_tiles_html
 from starapp.views_common import (
     get_icon, is_reviewer_band, reviewer_recommendation_key,
 )
@@ -70,6 +71,9 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
     final_scores = [x["pct"] for x in scores if x["final"]]
     first_attempt_passes = sum(1 for a in guardian_asms if (a.decision or "").lower() in ("approve", "approved") and a.attempt_number == 1)
 
+    # the cycle's stars against the band's targets (Learning, Earning, Contribution gap) and the extra stars earned by reviewing
+    from starapp.cycles import compute_star_metrics
+    stars = compute_star_metrics(cid, [{"user_id": uid, "band_code": getattr(user, "band", "B1"), "badges_earned": states["earned"]}], store)[uid]
     summary = store.goal_summary(uid)
     breakdown = store.goal_breakdown(uid)
     rank = store.goal_points_rank(uid)
@@ -77,7 +81,7 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
     data: Dict[str, Any] = {
         "user": user, "cycle": cycle, "allocated": len(badge_ids), "states": states, "scores": scores, "attempts": len(subs),
         "avg_score": round(sum(final_scores) / len(final_scores), 1) if final_scores else None, "first_attempt": first_attempt_passes,
-        "goals": summary, "breakdown": breakdown, "rank": rank,
+        "goals": summary, "breakdown": breakdown, "rank": rank, "stars": stars,
     }
 
     # as a reviewer
@@ -127,16 +131,11 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
 # ------------------------------------------------------------------------------------------------------------------------------------------
 # drawing helpers
 # ------------------------------------------------------------------------------------------------------------------------------------------
-def _kpi(icon: str, label: str, value: str, sub: str = "", tone: str = "", pct: Any = None) -> str:
-    """A glass KPI tile: label + icon chip on top, the big value, a sub-line and (when the number is a share of something) a progress meter."""
-    meter = ""
-    if pct is not None:
-        p = max(0, min(100, int(round(pct))))
-        meter = f'<div class="db-kpi-meter" role="img" aria-label="{p}%"><span style="width:{p}%"></span></div>'
+def _kpi(icon: str, label: str, value: str, tone: str = "") -> str:
+    """A glass KPI tile: the icon chip, the title and the big value (nothing else)."""
     return (f'<div class="db-kpi{" is-" + tone if tone else ""}">'
             f'<div class="db-kpi-top"><span class="db-kpi-lbl">{escape(label)}</span><span class="db-kpi-ico">{get_icon(icon, 18)}</span></div>'
-            f'<div class="db-kpi-val">{value}</div>'
-            f'{f"<div class='db-kpi-sub'>{sub}</div>" if sub else ""}{meter}</div>')
+            f'<div class="db-kpi-val">{value}</div></div>')
 
 
 def _panel(title: str, icon: str, body: str, cls: str = "", hint: str = "") -> str:
@@ -227,6 +226,11 @@ def _empty(text: str) -> str:
 # ------------------------------------------------------------------------------------------------------------------------------------------
 # page
 # ------------------------------------------------------------------------------------------------------------------------------------------
+def _stars_panel(d: Dict[str, Any]) -> str:
+    """Cycle stars: Learning, Earning and Contribution against the band's targets on the red -> yellow -> green gauge, and the Extra stars from reviewing."""
+    return _panel("Cycle stars", "star", stars_tiles_html(d["stars"]), "is-full")
+
+
 def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
     user = d["user"]
     cyc = d["cycle"]
@@ -247,12 +251,12 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
 
     avg = f"{d['avg_score']:g}%" if d["avg_score"] is not None else "&ndash;"
     kpis = "".join([
-        _kpi("layers", "Badges allocated", str(d["allocated"]), f"{d['attempts']} attempt{'s' if d['attempts'] != 1 else ''} submitted", "blue"),
-        _kpi("award", "Badges earned", str(st["earned"]), f"{_pct(st['earned'], d['allocated'])}% of allocated", "green", _pct(st["earned"], d["allocated"])),
-        _kpi("analytics", "Average score", avg, "Guardian-approved evaluations", "violet", d["avg_score"] if d["avg_score"] is not None else 0),
-        _kpi("star", "Goal points", f"{g['points']}<small> / {g['possible']}</small>", f"{g['accepted']} of {g['total']} goals completed", "amber", _pct(g["points"], g["possible"])),
-        _kpi("target", "First-try passes", str(d["first_attempt"]), "badges earned on the first try", "cyan", _pct(d["first_attempt"], d["allocated"])),
-        _kpi("clock", "In review", str(st["in_review"]), f"{st['reattempt']} to re-attempt", "orange" if st["in_review"] else "slate"),
+        _kpi("layers", "Badges allocated", str(d["allocated"]), "blue"),
+        _kpi("award", "Badges earned", str(st["earned"]), "green"),
+        _kpi("analytics", "Average score", avg, "violet"),
+        _kpi("star", "Goal points", f"{g['points']}<small> / {g['possible']}</small>", "amber"),
+        _kpi("target", "First-try passes", str(d["first_attempt"]), "cyan"),
+        _kpi("clock", "In review", str(st["in_review"]), "orange" if st["in_review"] else "slate"),
     ])
 
     # badge journey
@@ -310,6 +314,7 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
 
     sections = [
         f'<div class="db-kpis is-6">{kpis}</div>',
+        f'<div class="db-grid is-one">{_stars_panel(d)}</div>',
         f'<div class="db-grid">{_panel("Badge journey", "award", journey)}{_panel("Score by badge", "analytics", scores)}</div>',
         f'<div class="db-grid is-one">{goals_panel}</div>',
         f'<div class="db-grid is-one">{crit_panel}</div>',
@@ -327,12 +332,12 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
                       f'<div class="db-stack">{rec_stack}</div></div><div class="db-vts">{tiles}</div></div>') if tot_rec else _empty("Your recommendations appear after your first review.")
     ap = rv["approvals"]
     rv_kpis = "".join([
-        _kpi("clipboard", "Reviews taken", str(rv["reviews"]), f"{rv['cosmonauts_reviewed']} cosmonaut{'s' if rv['cosmonauts_reviewed'] != 1 else ''} reviewed", "blue"),
-        _kpi("users", "Mapped cosmonauts", str(rv["mapped_cosmonauts"]), f"across {rv['mapped_badges']} badge{'s' if rv['mapped_badges'] != 1 else ''}", "violet"),
-        _kpi("clock", "Awaiting your marks", str(rv["waiting"]), "submissions to assess", "orange" if rv["waiting"] else "slate"),
-        _kpi("analytics", "Average marks given", (f"{rv['avg_marks']:g}%" if rv["avg_marks"] is not None else "&ndash;"), "of the 50-mark rubric", "cyan", rv["avg_marks"] or 0),
-        _kpi("shield", "Badge approvals", f"{ap['approved']}<small> / {rv['approvals_total']}</small>", f"{ap['pending']} pending, {ap['returned']} returned", "green", _pct(ap["approved"], rv["approvals_total"])),
-        _kpi("check_circle", "Guardian agreement", (f"{rv['agreement']}%" if rv["agreement"] is not None else "&ndash;"), "your recommendation = the final decision", "green" if (rv["agreement"] or 0) >= 70 else "slate", rv["agreement"] or 0),
+        _kpi("clipboard", "Reviews taken", str(rv["reviews"]), "blue"),
+        _kpi("users", "Mapped cosmonauts", str(rv["mapped_cosmonauts"]), "violet"),
+        _kpi("clock", "Awaiting your marks", str(rv["waiting"]), "orange" if rv["waiting"] else "slate"),
+        _kpi("analytics", "Average marks given", (f"{rv['avg_marks']:g}%" if rv["avg_marks"] is not None else "&ndash;"), "cyan"),
+        _kpi("shield", "Badge approvals", f"{ap['approved']}<small> / {rv['approvals_total']}</small>", "green"),
+        _kpi("check_circle", "Guardian agreement", (f"{rv['agreement']}%" if rv["agreement"] is not None else "&ndash;"), "green" if (rv["agreement"] or 0) >= 70 else "slate"),
     ])
     sections.append(f'<div class="db-band"><span>As a reviewer</span>{"" if d["is_reviewer"] else "<em>Reviewer tools start at Band 2</em>"}</div><div class="db-kpis is-6">{rv_kpis}</div>')
     a_total = rv["approvals_total"]
@@ -351,10 +356,10 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
     tot_goals = sum(r["total"] for r in reports)
     tot_done = sum(r["done"] for r in reports)
     mg_kpis = "".join([
-        _kpi("users", "Direct reports", str(len(reports)), f"{tot_goals} goals set", "blue"),
-        _kpi("check_circle", "To approve", str(sum(r["to_approve"] for r in reports)), "new goals waiting", "orange" if any(r["to_approve"] for r in reports) else "slate"),
-        _kpi("eye", "To evaluate", str(sum(r["to_evaluate"] for r in reports)), "submissions waiting", "violet" if any(r["to_evaluate"] for r in reports) else "slate"),
-        _kpi("star", "Points awarded", str(sum(r["points"] for r in reports)), f"{_pct(tot_done, tot_goals)}% of their goals completed", "amber", _pct(tot_done, tot_goals)),
+        _kpi("users", "Direct reports", str(len(reports)), "blue"),
+        _kpi("check_circle", "To approve", str(sum(r["to_approve"] for r in reports)), "orange" if any(r["to_approve"] for r in reports) else "slate"),
+        _kpi("eye", "To evaluate", str(sum(r["to_evaluate"] for r in reports)), "violet" if any(r["to_evaluate"] for r in reports) else "slate"),
+        _kpi("star", "Points awarded", str(sum(r["points"] for r in reports)), "amber"),
     ])
     rep_rows = [{"label": r["name"], "value": r["done"], "text": f"{r['done']} / {r['total']}", "color": GREEN} for r in reports[:10]]
     rep_max = max([r["total"] for r in reports] or [1])

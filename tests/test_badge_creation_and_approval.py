@@ -56,11 +56,14 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertNotIn('data-nav-id="g_materials"', html)
         self.assertNotIn('data-nav-id="g_roadmap"', html)
 
-        # 3. Earning & Contribution pillars stay blank/future-ready and cycle-filtered
+        # 3. Earning is just its title; Contribution is the people table
         self.ctrl.handle_event("nav_guardian", "g_earning")
         earn_html = self.ctrl.render()
-        self.assertIn("Earning Module", earn_html)
-        self.assertIn("Cycle 1", earn_html)
+        self.assertIn(">Earning<", earn_html)                                          # only the title (in the Back row) ...
+        self.assertNotIn("Earning Module", earn_html)                                  # ... none of the old placeholder
+        self.assertNotIn("Global Filter", earn_html)
+        self.assertNotIn("Switch Cycle", earn_html)
+        self.assertIn('id="ea-person"', earn_html)                                     # the calculator (see tests/test_earning_calculator.py)
         self.ctrl.handle_event("nav_guardian", "g_contribution")
         contrib_html = self.ctrl.render()
         self.assertIn("Saved Contributions", contrib_html)

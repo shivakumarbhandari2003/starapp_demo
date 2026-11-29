@@ -287,7 +287,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         }))
         self.assertEqual(self.ctrl.flash_type, "success")
         self.ctrl.handle_event("nav_guardian", "g_earning")
-        self.assertIn("Cycle 2 Global Filter", self.ctrl.render())
+        self.assertNotIn("Switch Cycle", self.ctrl.render())                          # the old placeholder is gone; Earning is the calculator now
         self.ctrl.handle_event("nav_guardian", "g_contribution")
         self.assertIn("Contributions taken", self.ctrl.render())                       # the people table is per selected cycle (no cycle banner any more)
         self.ctrl.handle_event("nav_guardian", "g_learning")
@@ -343,8 +343,10 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.assertNotIn("Switch Cycle Filter", cyc_html)
         self.ctrl.handle_event("open_create_cycle_modal", "{}")
         modal_html = self.ctrl.render()
-        self.assertIn("lg-cycle-calendar-mount", modal_html)
-        self.assertIn("create_six_month_cycle", modal_html)
+        self.assertIn('data-gd-input="new-cycle-start"', modal_html)                 # the dates open the glass calendar
+        self.assertIn('data-gd-input="new-cycle-end"', modal_html)
+        self.assertIn("save_cycle", modal_html)                                      # saving does not launch the cycle
+        self.assertNotIn("create_six_month_cycle", modal_html)
         self.ctrl.handle_event("close_modal", "{}")
 
         # 2. Guardian clicks on cycle_0 -> entire Learning workspace filters to Previous Cycle data
@@ -416,7 +418,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.assertEqual(rev_ctrl.selected_cycle_id, new_active)
 
         # Guardian can also explicitly activate an existing cycle cleanly
-        self.ctrl.handle_event("activate_cycle", _json.dumps({"cycle_id": "cycle_1"}))
+        self.ctrl.handle_event("activate_cycle", _json.dumps({"cycle_id": "cycle_1", "confirmed": True}))
         self.assertEqual(store.get_active_cycle_id(), "cycle_1")
         rev_ctrl.handle_event("login", _json.dumps({"username": "rohan.deshmukh"}))
         self.assertEqual(rev_ctrl.selected_cycle_id, "cycle_1")

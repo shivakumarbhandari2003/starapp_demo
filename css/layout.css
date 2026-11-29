@@ -776,3 +776,16 @@ body::before {
 /* The band chip of the Cosmonaut sidebar also opens the cycle picker */
 .sidebar-band-chip.is-link { cursor: pointer; text-decoration: none; }
 .sidebar-band-chip.is-link:hover { background: #0b2545; }
+
+/* ---- Guardian sidebar brand: a glass tile with the star cut out in the sidebar's own colour (the only thing on the collapsed rail); "STAR" + a glass "APP" chip beside it when the sidebar opens; the options start below ---- */
+.sidebar-brand { height: 80px; min-height: 80px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid rgba(157, 183, 213, 0.32); overflow: hidden; }
+.sidebar-brand-ico { position: relative; width: 44px; height: 44px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; color: #eef6ff;
+    background: linear-gradient(150deg, #2a5ca8 0%, #17345c 55%, #071629 100%); box-shadow: 0 6px 16px rgba(7, 22, 41, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.12); overflow: hidden; }
+.sidebar-brand-ico::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 48%; background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)); pointer-events: none; }
+.sidebar-brand-ico svg { position: relative; filter: drop-shadow(0 1px 2px rgba(7, 22, 41, 0.35)); }
+.sidebar-brand-name { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1; color: #17345c; opacity: 0; }
+.app-sidebar:hover .sidebar-brand-name,
+.app-sidebar.pinned-expanded .sidebar-brand-name,
+.app-sidebar.collapsed:hover .sidebar-brand-name { opacity: 1; }
+.sidebar-brand + .sidebar-header { margin-top: 4px; }
+.sidebar-brand ~ .sidebar-nav { padding-top: 10px; }

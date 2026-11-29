@@ -386,6 +386,46 @@
       window.StarAppBridge.updateContributionPick(btn.closest("form"));
     },
 
+    // Guardian > Earning calculator. Nothing is stored or sent to the server: the person and the month come from the page (rendered from the database), the
+    // calculation is Earning / Salary per month and only fills the result box.
+    earningPersonChanged(sel) {
+      // the month list is unlocked by CSS as soon as a person is chosen (no script needed); here the old result is cleared and a month chosen for a previous person is dropped
+      const month = document.getElementById("ea-month");
+      if (month && !(sel && sel.value)) month.value = "";
+      window.StarAppBridge.earningClear();
+    },
+
+    earningClear() {
+      const res = document.getElementById("ea-result");
+      const err = document.getElementById("ea-error");
+      if (res) res.hidden = true;
+      if (err) { err.hidden = true; err.textContent = ""; }
+    },
+
+    earningCalculate() {
+      const $ = (id) => document.getElementById(id);
+      const person = $("ea-person"), month = $("ea-month"), err = $("ea-error"), res = $("ea-result");
+      if (!person || !month || !res) return;
+      const num = (v) => { const n = Number(String(v || "").replace(/[,\s]/g, "")); return String(v || "").trim() === "" || !isFinite(n) ? NaN : n; };
+      const earning = num($("ea-earning").value), salary = num($("ea-salary").value);
+      let msg = "";
+      if (!person.value) msg = "Select a person.";
+      else if (!month.value) msg = "Select a month.";
+      else if (isNaN(earning)) msg = "Enter the earning value.";
+      else if (isNaN(salary)) msg = "Enter the salary per month.";
+      else if (salary <= 0) msg = "Salary / month must be more than zero.";
+      if (msg) { res.hidden = true; if (err) { err.textContent = msg; err.hidden = false; } return; }
+      if (err) { err.hidden = true; err.textContent = ""; }
+      const opt = person.options[person.selectedIndex];
+      const name = opt.getAttribute("data-name") || opt.text;
+      $("ea-res-avatar").textContent = name.split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join("").toUpperCase();
+      $("ea-res-name").textContent = name;
+      $("ea-res-band").textContent = "Band " + (opt.getAttribute("data-band") || "");
+      $("ea-res-month").textContent = month.options[month.selectedIndex].text;
+      $("ea-res-value").textContent = (earning / salary).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      res.hidden = false;
+    },
+
     // Goal review dialog: show a submitted PDF / text file in an inline viewer. The file arrives as a data URL (the Download link's href); it is turned
     // into a blob URL for the iframe (browsers do not render PDFs from data URLs reliably) and the previous blob is released.
     mountProof(marker) {

@@ -16,9 +16,10 @@ from starapp.models import (
 )
 from starapp.storage import store, StorageWriteError
 from starapp.pagination import bind_page_state, reset_page_state
+from starapp.star_ui import describe_star_events
 from starapp.cycles import (
     compute_cycle_candidate_performance, calculate_and_save_cycle_appraisals,
-    finalize_and_close_cycle, create_new_six_month_cycle, activate_cycle
+    finalize_and_close_cycle, create_new_six_month_cycle, activate_cycle, schedule_cycle, cycles_still_running, compute_star_metrics
 )
 from starapp.assessment import (
     validate_rubric_scores, calculate_assessment_totals,
@@ -57,9 +58,9 @@ from starapp.views_guardian import (
     render_badge_creation_preview_modal, render_badge_review_inspect_modal,
     render_badge_reviewer_edit_modal, render_badge_approval_confirm_modal, render_badge_activity_log_modal, render_badge_reviewer_manage_modal,
     render_badge_return_confirm_modal, render_badge_publish_confirm_modal, render_badge_revoke_confirm_modal,
-    render_guardian_cycles_view, render_create_cycle_modal, render_cycle_candidate_detail_modal,
+    render_guardian_cycles_view, render_create_cycle_modal, render_cycle_start_confirm_modal, render_cycle_metrics_modal, render_cycle_candidate_detail_modal,
     render_badge_timeline_mapping_modal,
-    render_guardian_pillar_placeholder, render_guardian_contribution_page, render_guardian_saved_contributions, render_contribution_option_modal
+    render_guardian_earning_page, render_guardian_contribution_page, render_guardian_saved_contributions, render_contribution_option_modal
 )
 from starapp.mapping_data import (
     get_higher_bands, filter_members_by_band_and_roles, filter_reviewers_by_band_and_roles,
@@ -239,7 +240,7 @@ class StarAppController:
         # 6-Month Cycle & Performance Management state
         self.selected_cycle_id: Optional[str] = None
         self.cycle_band_filter: str = "all"
-        self.cycle_role_filter: str = "all"
+        self.cycle_q: str = ""
 
     # Landing page of the Cosmonaut portal (first sidebar item).
     COSMONAUT_HOME_VIEW = "c_submission"
@@ -269,10 +270,27 @@ class StarAppController:
             return "Your project has not been sent yet. It appears under \"Project Allocated\" as soon as your mapped reviewer sends it."
         return ""
 
+    @staticmethod
+    def _today_ist_iso() -> str:
+        return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).date().isoformat()
+
+    def _cycle_start_warning(self, payload: Any) -> bool:
+        """Starting a cycle while another one is still running (its end date has not passed) needs the Guardian's confirmation: opens the warning dialog."""
+        c_id = payload if isinstance(payload, str) else (payload.get("cycle_id", "") if isinstance(payload, dict) else "")
+        c_id = str(c_id).strip().replace('"', '')
+        target = store.get_cycle(c_id)
+        if not target or getattr(target, "status", "") == "active":
+            return False
+        if not cycles_still_running(store, c_id, self._today_ist_iso()):
+            return False
+        self.active_modal = "cycle_start_confirm"
+        self.modal_payload = {"cycle_id": c_id}
+        return True
+
     def _get_effective_cycle_id(self) -> str:
         """Resolves the controller's active or viewed cycle_id, falling back cleanly if absent."""
         cycles = store.get_all_cycles()
-        cycle_ids = {c.id for c in cycles}
+        cycle_ids = {c.id for c in cycles if getattr(c, "status", "") != "upcoming"}
         if self.selected_cycle_id and self.selected_cycle_id in cycle_ids:
             return self.selected_cycle_id
         active_cid = store.get_active_cycle_id()
@@ -725,13 +743,17 @@ class StarAppController:
     # the signed-in user may run it. These actions change organisation-wide state (badges, mappings,
     # allotments, cycles, salaries, announcements, final marks) and are Guardian-only.
     # ------------------------------------------------------------------------------------------
+    # actions after which the extra-stars ledger is re-derived (a project decision can earn the badge, or revoke it)
+    _STAR_SYNC_ACTIONS = frozenset({"submit_guardian_final_assessment", "earn_badge", "award_badge", "submit_evaluation_marksheet", "submit_evaluation_rubric",
+                                    "revoke_guardian_decision"})
+
     _GUARDIAN_ONLY_ACTIONS = frozenset({
         # the list of contribution goals cosmonauts can pick from is the Guardian's alone
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         # the Guardian's final decision on a submission can be undone only by the Guardian
         "open_revoke_decision_confirm", "revoke_guardian_decision",
         # cycles & appraisals (salary / hike / promotion)
-        "activate_cycle", "create_six_month_cycle", "calculate_cycle_appraisals",
+        "activate_cycle", "create_six_month_cycle", "save_cycle", "open_cycle_metrics_modal", "calculate_cycle_appraisals",
         "update_cycle_appraisal", "finalize_and_close_cycle", "reset_demo_data",
         # badge authoring & publication
         "save_generated_badge", "create_badge", "save_badge_edits", "send_badge_review_request", "cancel_badge_reviewer", "manage_badge_reviewer",
@@ -789,7 +811,7 @@ class StarAppController:
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
         "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
-        "select_cycle", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle",
+        "select_cycle", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle",
         "view_cycle_candidate_detail", "filter_cycle_performance",
         "select_create_badge_band", "close_modal", "toggle_notifications_modal",
@@ -894,7 +916,10 @@ class StarAppController:
             return
         with store.cycle_scope(eff_cid):
             try:
-                return self._handle_event_impl(action, payload_json)
+                result = self._handle_event_impl(action, payload_json)
+                if action in self._STAR_SYNC_ACTIONS:
+                    store.sync_star_events()                       # a decision that can earn or take back review stars
+                return result
             except ActionDenied as exc:
                 self.set_flash(str(exc), "error")
             except StorageWriteError as exc:
@@ -1850,7 +1875,9 @@ class StarAppController:
             c_id = payload if isinstance(payload, str) else payload.get("cycle_id", "")
             c_id = str(c_id).strip().replace('"', '')
             cyc = store.get_cycle(c_id)
-            if cyc:
+            if cyc and getattr(cyc, "status", "") == "upcoming":
+                self.set_flash(f"'{cyc.name}' has not started yet. Start it to open it.", "info")
+            elif cyc:
                 self.selected_cycle_id = cyc.id
                 self.cosmonaut_expanded_badge_id = None
                 self.cosmonaut_submission_badge_id = None
@@ -1874,6 +1901,9 @@ class StarAppController:
                 return
             else:
                 self.set_flash("Selected performance cycle not found.", "error")
+
+        elif action == "activate_cycle" and not (isinstance(payload, dict) and payload.get("confirmed")) and self._cycle_start_warning(payload):
+            pass                                                           # the warning dialog is open: nothing starts until the Guardian confirms
 
         elif action == "activate_cycle":
             c_id = payload if isinstance(payload, str) else payload.get("cycle_id", "")
@@ -1899,6 +1929,23 @@ class StarAppController:
         elif action == "open_create_cycle_modal":
             self.active_modal = "create_cycle_modal"
             self.modal_payload = {}
+
+        elif action == "open_cycle_metrics_modal":
+            self.active_modal = "cycle_metrics_modal"
+            self.modal_payload = {}
+
+        elif action == "save_cycle":
+            p_dict = payload if isinstance(payload, dict) else {}
+            ok, msg, new_cyc = schedule_cycle(store, p_dict.get("name", ""), p_dict.get("code", ""), p_dict.get("start_date", ""), p_dict.get("end_date", ""),
+                                              created_by=self.current_user.id if self.current_user else "guardian_1")
+            if ok:
+                self.active_modal = None
+                self.modal_payload = {}
+                self.current_view = "g_cycles"
+                self.set_flash(msg, "success")
+                self.sync_storage(force_data=True)
+            else:
+                self.set_flash(msg, "error")                                # the dialog stays open so nothing typed is lost
 
         elif action == "create_six_month_cycle":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -1989,8 +2036,8 @@ class StarAppController:
             p_dict = payload if isinstance(payload, dict) else {}
             if "band_filter" in p_dict:
                 self.cycle_band_filter = p_dict["band_filter"] or "all"
-            if "role_filter" in p_dict:
-                self.cycle_role_filter = p_dict["role_filter"] or "all"
+            if "q" in p_dict:
+                self.cycle_q = " ".join(str(p_dict["q"] or "").split())[:60]
 
         elif action == "view_cycle_candidate_detail":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -6280,10 +6327,19 @@ if __name__ == "__main__":
                 body = render_goal_proof_modal(goal, _pn, _pd, verify=(self.active_modal == "goal_verify" and goal["manager_id"] == me_id and goal["status"] == "in_review"))
 
         elif self.active_modal == "create_cycle_modal":
-            title = "Create Performance Cycle"
-            cycles_list = store.get_all_cycles()
-            active_cyc = next((c for c in cycles_list if c.status in ("active", "evaluating")), None)
-            body = render_create_cycle_modal(cycles_list, active_cyc)
+            title = "New Cycle"
+            body = render_create_cycle_modal(store.get_all_cycles())
+
+        elif self.active_modal == "cycle_metrics_modal":
+            title = "Metrics"
+            body = render_cycle_metrics_modal(store.get_kra_weightages())
+
+        elif self.active_modal == "cycle_start_confirm":
+            title = "Start Cycle"
+            _tgt = store.get_cycle(self.modal_payload.get("cycle_id", ""))
+            _today = self._today_ist_iso()
+            _run = cycles_still_running(store, _tgt.id, _today) if _tgt else []
+            body = render_cycle_start_confirm_modal(_tgt, _run, _today) if _tgt and _run else "<p style='padding:20px;'>Nothing to confirm.</p>"
 
         elif self.active_modal == "cycle_candidate_detail_modal":
             c_id = self.modal_payload.get("cycle_id") or self._get_effective_cycle_id()
@@ -6292,8 +6348,13 @@ if __name__ == "__main__":
             u_obj = store.get_user_by_id(u_id)
             if cyc and u_obj:
                 rows = compute_cycle_candidate_performance(c_id, store, users_override=[u_obj])
-                title = f"Cycle Performance & Appraisal — {u_obj.name}"
-                body = render_cycle_candidate_detail_modal(rows[0], cyc, is_closed=(cyc.status == "closed")) if rows else "<p style='padding:20px;'>No data.</p>"
+                title = ""
+                if rows:
+                    _st = compute_star_metrics(c_id, rows, store).get(u_id)
+                    _ev = describe_star_events(store, store.get_star_events(u_id, c_id, 60))
+                    body = render_cycle_candidate_detail_modal(rows[0], cyc, is_closed=(cyc.status == "closed"), stars=_st, events=_ev)
+                else:
+                    body = "<p style='padding:20px;'>No data.</p>"
             else:
                 title = "Cycle Candidate Details"
                 body = "<p style='padding:20px; text-align:center;'>Candidate or cycle not found.</p>"
@@ -6314,11 +6375,11 @@ if __name__ == "__main__":
         modal_dialog_class = "liquid-glass-modal modal-dialog"
         if self.active_modal in ["material_preview", "badge_creation_preview", "badge_reviewer_edit", "badge_inspect", "cosmonaut_badge_preview", "reviewer_timeline_modal", "badge_timeline_mapping", "badge_mapping_view", "badge_timeline_view", "cosmonaut_reviewer_view", "cosmonaut_timeline_view", "reviewer_project_creator", "cycle_candidate_detail_modal", "create_badge", "edit_badge"]:
             modal_dialog_class += " modal-xl modal-lg"
-        elif self.active_modal in ["marksheet_modal", "decision_revoke_confirm", "add_material", "edit_material", "badge_approval_confirm", "badge_publish_confirm", "badge_revoke_confirm", "badge_activity_log", "badge_reviewer_manage", "badge_reviewer_return", "create_cycle_modal"]:
+        elif self.active_modal in ["marksheet_modal", "decision_revoke_confirm", "add_material", "edit_material", "badge_approval_confirm", "badge_publish_confirm", "badge_revoke_confirm", "badge_activity_log", "badge_reviewer_manage", "badge_reviewer_return"]:
             modal_dialog_class += " modal-lg"
-        elif self.active_modal in ("submission_portal_modal", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal"):
+        elif self.active_modal in ("submission_portal_modal", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "cycle_start_confirm"):
             modal_dialog_class += " modal-form"
-        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker"):
+        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal"):
             modal_dialog_class += " modal-lg"
         elif self.active_modal == "mapping_calendar_modal":
             modal_dialog_class += " modal-cal"
@@ -6613,13 +6674,15 @@ if __name__ == "__main__":
                 )
 
             elif self.current_view == "g_earning":
-                page_title = "Earning — Global Cycle View — StarApp"
-                main_content_html = render_guardian_pillar_placeholder("Earning", selected_cycle_obj)
+                page_title = "Earning — StarApp"
+                main_content_html = render_guardian_earning_page(store.get_all_cosmonauts(), selected_cycle_obj)
 
             elif self.current_view == "g_contribution":
                 page_title = "Contribution — StarApp"
                 main_content_html = render_guardian_contribution_page(
-                    store.get_contribution_overview(), self.contrib_band, self.contrib_q, self.contrib_limit)
+                    store.get_contribution_overview(), self.contrib_band, self.contrib_q, self.contrib_limit,
+                    targets={b: w["contribution"] for b, w in store.get_kra_weightages().items()},
+                    criteria=list(dict.fromkeys(o["criteria"] for o in store.get_contribution_catalog(include_inactive=True))))
 
             elif self.current_view == "g_contribution_saved":
                 page_title = "Saved Contributions — StarApp"
@@ -6855,7 +6918,8 @@ if __name__ == "__main__":
                     selected_cycle=sel_cyc,
                     candidate_rows=cand_rows,
                     band_filter=getattr(self, "cycle_band_filter", "all"),
-                    role_filter=getattr(self, "cycle_role_filter", "all")
+                    query=getattr(self, "cycle_q", ""),
+                    star_metrics=compute_star_metrics(effective_cid, cand_rows, store)
                 )
 
         else:  # Cosmonaut Portal
@@ -6887,7 +6951,7 @@ if __name__ == "__main__":
 
             if self.current_view == "c_choose_cycle":
                 page_title = "Choose Cycle — StarApp"
-                all_cycles = store.get_all_cycles()
+                all_cycles = [c for c in store.get_all_cycles() if getattr(c, "status", "") != "upcoming"]
                 choose_cycle_stats = {}
                 for cyc in all_cycles:
                     with store.cycle_scope(cyc.id):
