@@ -352,6 +352,77 @@
       window.StarAppBridge.dispatchAction("submit_project_deliverable", JSON.stringify(payload));
     },
 
+    // Contribution picker: live count and points of the ticked goals; Add selected stays disabled until something is ticked
+    updateContributionPick(form) {
+      let goals = 0;
+      let pts = 0;
+      (form ? form.querySelectorAll(".cp-opt") : []).forEach((row) => {
+        const box = row.querySelector("input[name=opt]");
+        const qtyIn = row.querySelector("input[name=qty]");
+        const on = !!(box && box.checked);
+        row.classList.toggle("is-on", on);
+        if (qtyIn) {
+          let q = parseInt(qtyIn.value, 10);
+          if (!(q >= 1)) q = 1;
+          if (q > 10) q = 10;
+          qtyIn.value = q;
+          if (on) { goals += q; pts += q * parseInt(box.getAttribute("data-points") || "0", 10); }
+        }
+      });
+      const sum = document.getElementById("cp-summary");
+      if (sum) sum.textContent = goals ? goals + " selected, " + pts + " points when approved" : "Nothing selected";
+      const btn = document.getElementById("cp-submit");
+      if (btn) btn.disabled = goals === 0;
+    },
+
+    // + / - beside a contribution in the picker: how many times it will be done (1 to 10); stepping ticks the box
+    stepContributionQty(btn, delta) {
+      const row = btn.closest(".cp-opt");
+      const input = row && row.querySelector("input[name=qty]");
+      const box = row && row.querySelector("input[name=opt]");
+      if (!input) return;
+      input.value = Math.max(1, Math.min(10, (parseInt(input.value, 10) || 1) + delta));
+      if (box && !box.checked) box.checked = true;
+      window.StarAppBridge.updateContributionPick(btn.closest("form"));
+    },
+
+    // Goal review dialog: show a submitted PDF / text file in an inline viewer. The file arrives as a data URL (the Download link's href); it is turned
+    // into a blob URL for the iframe (browsers do not render PDFs from data URLs reliably) and the previous blob is released.
+    mountProof(marker) {
+      const root = marker && marker.closest ? marker.closest(".sd-wrap") : null;
+      const link = root && root.querySelector("a.gl-download");
+      const frame = root && root.querySelector(".gl-proof-frame");
+      const loading = root && root.querySelector(".gl-proof-loading");
+      if (!link || !frame) return;
+      fetch(link.getAttribute("href")).then((r) => r.blob()).then((blob) => {
+        if (window.__starappProofUrl) { try { URL.revokeObjectURL(window.__starappProofUrl); } catch (e) {} }
+        window.__starappProofUrl = URL.createObjectURL(blob);
+        frame.src = window.__starappProofUrl;
+        frame.hidden = false;
+        if (loading) loading.hidden = true;
+      }).catch(() => { if (loading) loading.textContent = "The preview could not be opened. Use Download below."; });
+    },
+
+    // Set Goals > Complete dialog: read the optional file / image (max 5 MB) and the note, then submit the goal
+    async submitGoalCompletion() {
+      const idEl = document.getElementById("goal-complete-id");
+      const noteEl = document.getElementById("goal-note");
+      const fileInp = document.getElementById("goal-proof-file");
+      const errEl = document.getElementById("goal-complete-error");
+      const showErr = (msg) => { if (errEl) { errEl.textContent = msg; errEl.hidden = !msg; } };
+      showErr("");
+      let file = null;
+      if (fileInp && fileInp.files && fileInp.files.length > 0) {
+        if (fileInp.files[0].size > 5 * 1024 * 1024) { showErr("That file is too large (5 MB maximum)."); return; }
+        file = await window.StarAppBridge.readFileAsDataUrl("goal-proof-file");
+      }
+      const note = noteEl ? noteEl.value.trim() : "";
+      if (!note && !file) { showErr("Add a note or upload a file or image to complete this goal."); return; }
+      window.StarAppBridge.dispatchAction("complete_cosmonaut_goal", JSON.stringify({
+        goal_id: idEl ? idEl.value : "", note: note, file_name: file ? file.name : "", file_payload: file ? file.dataUrl : ""
+      }));
+    },
+
     // Real-time recalculation of the 50-mark rubric in browser DOM
     recalcRubricTotal() {
       const bu = parseFloat(document.getElementById("rubric-bu")?.value || 0);

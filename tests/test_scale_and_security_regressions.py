@@ -1337,17 +1337,17 @@ class TestCosmonautSidebarOrderAndReviewerBands(unittest.TestCase):
         c.handle_event("select_demo_account", uid)
         return c, re.findall(r'data-nav-id="([a-z_]+)"', c.render())
 
-    def test_b1_sidebar_has_four_items_and_lands_on_badges(self):
+    def test_b1_sidebar_has_five_items_and_lands_on_badges(self):
         c, ids = self._nav_ids("m_b1_1")
         self.assertEqual(c.current_view, "c_submission")
-        self.assertEqual(ids, ["c_submission", "c_results", "c_extensions", "c_profile"])
+        self.assertEqual(ids, ["c_submission", "c_results", "c_extensions", "c_goals", "c_insights", "c_profile"])
 
     def test_every_higher_band_gets_the_reviewer_tools_and_profile_last(self):
         for band in ("B2", "B3", "B4", "B5", "B6"):
             uid = f"m_{band.lower()}_1"
             c, ids = self._nav_ids(uid)
-            self.assertEqual(ids, ["c_submission", "c_results", "c_extensions",
-                                   "c_badge_reviews", "c_requests", "c_profile"], band)
+            self.assertEqual(ids, ["c_submission", "c_results", "c_extensions", "c_goals",
+                                   "c_badge_reviews", "c_requests", "c_reportees", "c_insights", "c_profile"], band)
 
     def test_reviewer_pages_are_refused_server_side_for_band_1(self):
         c, _ = self._nav_ids("m_b1_1")

@@ -521,6 +521,7 @@ CREATE INDEX IF NOT EXISTS idx_activity_events_timestamp ON activity_events(time
 CREATE INDEX IF NOT EXISTS idx_badge_reviewer_assignments_reviewer ON badge_reviewer_assignments(reviewer_id, status);
 CREATE INDEX IF NOT EXISTS idx_rev_proj_badge ON reviewer_project_prompts(badge_id);
 CREATE INDEX IF NOT EXISTS idx_rev_proj_reviewer ON reviewer_project_prompts(reviewer_id);
+
 CREATE INDEX IF NOT EXISTS idx_cycle_enrollments_cycle ON cycle_enrollments(cycle_id, user_id);
 CREATE INDEX IF NOT EXISTS idx_cycle_appraisals_cycle ON cycle_performance_appraisals(cycle_id, cosmonaut_id);
 """
@@ -528,6 +529,83 @@ CREATE INDEX IF NOT EXISTS idx_cycle_appraisals_cycle ON cycle_performance_appra
 # ==============================================================================
 # DATABASE MANAGER
 # ==============================================================================
+
+GOALS_DDL = """
+-- Set Goals: a cosmonaut's goals for a cycle. Life cycle: pending (sent to the reporting manager) -> approved | rejected (reason; the cosmonaut edits
+-- and resubmits -> pending) -> completed (note / file proof) -> in_review (the whole set submitted to the manager) -> accepted (+points) | returned (reason; redo).
+CREATE TABLE IF NOT EXISTS cosmonaut_goals (
+    id TEXT PRIMARY KEY,
+    cosmonaut_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category TEXT NOT NULL CHECK (category IN ('learning', 'earning', 'contribution')),
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    target_date TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'completed', 'in_review', 'returned', 'accepted')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT NOT NULL DEFAULT '',
+    cycle_id TEXT NOT NULL DEFAULT 'cycle_1',
+    completion_note TEXT NOT NULL DEFAULT '',
+    proof_name TEXT NOT NULL DEFAULT '',
+    proof_payload TEXT NOT NULL DEFAULT '',
+    manager_id TEXT NOT NULL DEFAULT '',
+    decided_by TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL DEFAULT '',
+    decision_note TEXT NOT NULL DEFAULT '',
+    submitted_at TEXT NOT NULL DEFAULT '',
+    evaluated_by TEXT NOT NULL DEFAULT '',
+    evaluated_at TEXT NOT NULL DEFAULT '',
+    evaluation_note TEXT NOT NULL DEFAULT '',
+    points INTEGER NOT NULL DEFAULT 0,
+    point_value INTEGER NOT NULL DEFAULT 10,
+    catalog_id TEXT NOT NULL DEFAULT '',
+    criteria TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_cosmonaut_goals_owner ON cosmonaut_goals(cosmonaut_id, cycle_id);
+CREATE INDEX IF NOT EXISTS idx_cosmonaut_goals_manager ON cosmonaut_goals(manager_id, cycle_id, status);
+-- the Guardian's contribution overview (grouped per person) and 'how often was this item picked' are index-only lookups
+CREATE INDEX IF NOT EXISTS idx_cosmonaut_goals_category ON cosmonaut_goals(category, cycle_id, cosmonaut_id, status);
+CREATE INDEX IF NOT EXISTS idx_cosmonaut_goals_catalog ON cosmonaut_goals(catalog_id) WHERE catalog_id != '';
+-- append-only audit trail of every step on a goal (created, approved, rejected, resubmitted, completed, submitted, accepted, returned)
+CREATE TABLE IF NOT EXISTS cosmonaut_goal_events (
+    id TEXT PRIMARY KEY,
+    goal_id TEXT NOT NULL REFERENCES cosmonaut_goals(id) ON DELETE CASCADE,
+    cosmonaut_id TEXT NOT NULL,
+    cycle_id TEXT NOT NULL,
+    event TEXT NOT NULL,
+    actor_id TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_goal_events_goal ON cosmonaut_goal_events(goal_id, at);
+-- Contribution goals a cosmonaut can pick (managed by the Guardian only). A goal snapshots the points when it is picked.
+CREATE TABLE IF NOT EXISTS contribution_catalog (
+    id TEXT PRIMARY KEY,
+    criteria TEXT NOT NULL,
+    name TEXT NOT NULL,
+    points INTEGER NOT NULL CHECK (points > 0),
+    active INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (criteria, name)
+);
+CREATE INDEX IF NOT EXISTS idx_contribution_catalog_order ON contribution_catalog(active, sort_order);
+"""
+
+CONTRIBUTION_SEED = (
+    ("Outcome Driven Capacity Enablement", (("Knowledge Sharing", 2), ("Technical Mentoring", 3), ("Peer Learning", 1), ("Employee Onboarding", 2),
+                                            ("Capability Building", 5), ("Skill Development", 3), ("Certification Mentoring", 3),
+                                            ("Competency Development", 5), ("Leadership Mentoring", 5), ("Workforce Planning", 8))),
+    ("Sales Enablement", (("Technical Pre-sales", 2), ("Proposal Support", 3), ("RFP/RFI Support", 3), ("Client Demonstrations", 3), ("Solution Engineering", 5),
+                          ("Solution Accelerators", 5), ("Case Studies", 2), ("Technical Presentations", 2), ("Thought Leadership", 3),
+                          ("Industry Representation", 5), ("Qualified Opportunity", 5), ("Deal Closure", 8))),
+    ("Cost Deduction", (("Process Automation", 5), ("Code Reusability", 3), ("Asset Reusability", 3), ("Process Optimization", 5), ("Delivery Efficiency", 5),
+                        ("Resource Optimization", 5), ("Knowledge Documentation", 2), ("Engineering Standards", 5), ("Infrastructure Optimization", 8),
+                        ("Effort Reduction", 3))),
+)
+
 
 class DatabaseManager:
     def __init__(self, db_path: Optional[str] = None):
@@ -597,6 +675,67 @@ class DatabaseManager:
             self.connect()
         return self._conn
 
+    def _ensure_goals_schema(self):
+        """Creates the Set Goals tables. A table from the first version of the page (statuses active / done, no manager flow) is rebuilt in place:
+        active -> pending (it still needs the manager's approval), done -> completed; the reporting manager is back-filled."""
+        row = self.conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='cosmonaut_goals'").fetchone()
+        legacy = bool(row and "'pending'" not in (row[0] or ""))
+        if legacy:
+            self.conn.execute("DROP INDEX IF EXISTS idx_cosmonaut_goals_owner")
+            self.conn.execute("ALTER TABLE cosmonaut_goals RENAME TO cosmonaut_goals_legacy")
+        self.conn.executescript(GOALS_DDL)
+        for _col in ("point_value INTEGER NOT NULL DEFAULT 10", "catalog_id TEXT NOT NULL DEFAULT ''", "criteria TEXT NOT NULL DEFAULT ''"):             # tables from before contribution goals
+            try:
+                self.conn.execute(f"ALTER TABLE cosmonaut_goals ADD COLUMN {_col}")
+            except Exception:
+                pass
+        # contribution goals first kept their criteria in `detail`; it now has its own column
+        self.conn.execute("UPDATE cosmonaut_goals SET criteria = detail WHERE catalog_id != '' AND criteria = '' AND detail != ''")
+        self.conn.commit()
+        self._seed_contribution_catalog()
+        if legacy:
+            old_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(cosmonaut_goals_legacy)").fetchall()}
+            keep = [c for c in ("id", "cosmonaut_id", "category", "title", "detail", "target_date", "created_at", "updated_at", "completed_at",
+                                "cycle_id", "completion_note", "proof_name", "proof_payload") if c in old_cols]
+            cols = ", ".join(keep)
+            self.conn.execute(
+                f"INSERT INTO cosmonaut_goals ({cols}, status, manager_id) SELECT {cols}, CASE status WHEN 'done' THEN 'completed' ELSE 'pending' END, "
+                "COALESCE(NULLIF((SELECT reporting_manager_id FROM users u WHERE u.id = cosmonaut_goals_legacy.cosmonaut_id), ''), 'guardian_1') "
+                "FROM cosmonaut_goals_legacy")
+            self.conn.execute("DROP TABLE cosmonaut_goals_legacy")
+            self.conn.commit()
+
+    def _seed_contribution_catalog(self):
+        """The predefined contribution goals (criteria, name, points). INSERT OR IGNORE: nothing the Guardian changed or added is ever overwritten."""
+        now = current_iso_timestamp()
+        n = 0
+        for criteria, options in CONTRIBUTION_SEED:
+            for name, points in options:
+                n += 1
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO contribution_catalog (id, criteria, name, points, active, sort_order, created_by, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, 1, ?, 'system', ?, ?)", (f"cc_{n:03d}", criteria, name, points, n, now, now))
+        self.conn.commit()
+
+    def _goals_settle_top_level(self):
+        """The Guardian is the top of the organisation: nobody approves for them and the Guardian has no Direct Reports page. Goals of people whose manager is
+        the Guardian (B6, or nobody above them) approve themselves and pay when completed. Settles any such goal left waiting by an earlier version."""
+        try:
+            now = current_iso_timestamp()
+            self.conn.execute("UPDATE cosmonaut_goals SET status = 'approved', decided_by = 'auto', decided_at = ? WHERE status = 'pending' AND manager_id = 'guardian_1'", (now,))
+            self.conn.execute("UPDATE cosmonaut_goals SET status = 'accepted', evaluated_by = 'auto', evaluated_at = ?, points = point_value WHERE status IN ('in_review', 'completed') AND manager_id = 'guardian_1'", (now,))
+            self.conn.commit()
+        except Exception:
+            pass
+
+    def _goals_send_completed_to_manager(self):
+        """Completing a goal now sends it straight to the reporting manager (in_review). A goal left `completed` by the earlier two-step flow is handed over."""
+        try:
+            self.conn.execute("UPDATE cosmonaut_goals SET status = 'in_review', submitted_at = CASE WHEN submitted_at = '' THEN completed_at ELSE submitted_at END WHERE status = 'completed'")
+            self.conn.commit()
+        except Exception:
+            pass
+
     def create_tables(self):
         """Executes idempotent schema creation."""
         if not SQLITE_AVAILABLE or self.conn is None:
@@ -610,6 +749,9 @@ class DatabaseManager:
             self.conn.execute("ALTER TABLE reviewer_project_prompts ADD COLUMN outcomes_json TEXT DEFAULT '[]';")
         except Exception:
             pass
+        self._ensure_goals_schema()
+        self._goals_send_completed_to_manager()
+        self._goals_settle_top_level()
 
         # Schema migration for users table if existing table lacks enterprise columns
         try:
@@ -817,7 +959,7 @@ class DatabaseManager:
         with self.conn:
             self.conn.execute("PRAGMA foreign_keys = OFF;")
             tables = [
-                "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
+                "cosmonaut_goal_events", "cosmonaut_goals", "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
                 "badge_review_events", "badge_reviewer_assignments", "badge_powers",
                 "badge_capabilities", "badge_skills", "badge_prerequisites", "badge_timelines",
                 "assessment_marksheets", "project_submissions", "deadline_extensions",

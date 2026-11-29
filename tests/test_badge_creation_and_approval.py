@@ -63,8 +63,8 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertIn("Cycle 1", earn_html)
         self.ctrl.handle_event("nav_guardian", "g_contribution")
         contrib_html = self.ctrl.render()
-        self.assertIn("Contribution Module", contrib_html)
-        self.assertIn("Cycle 1", contrib_html)
+        self.assertIn("Saved Contributions", contrib_html)
+        self.assertIn("Contributions taken", contrib_html)
 
     def test_band_selection_view(self):
         """Verify navigating to g_create_badge without a selected band hides sidebar and renders 6 band cards."""

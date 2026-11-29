@@ -90,7 +90,7 @@ def render_guardian_sidebar(
         except Exception:
             selected_cycle = None
 
-    is_pillar_home = active_view in ("g_cycles", "g_earning", "g_contribution", "g_profile")
+    is_pillar_home = active_view in ("g_cycles", "g_earning", "g_contribution", "g_contribution_saved", "g_profile")
 
     if is_pillar_home:
         nav_items = [
@@ -168,6 +168,7 @@ def render_guardian_sidebar(
             or (item["id"] == "g_reviews" and active_view == "g_review_detail")
             or (item["id"] == "g_mapping" and active_view == "g_mapping_badge_detail")
             or (item["id"] == "g_create_badge" and active_view == "g_learning")
+            or (item["id"] == "g_contribution" and active_view == "g_contribution_saved")
         )
         cls = "nav-link active" if is_active else "nav-link"
         badge_val = item["badge"]
@@ -7186,6 +7187,144 @@ def render_cycle_candidate_detail_modal(
                 <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Close</button>
                 {save_btn}
             </div>
+        </form>
+    </div>
+    """
+
+
+def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "all", query: str = "", limit: int = 25) -> str:
+    """
+    Guardian > Contribution: everybody who sets goals, in every band, ranked by contribution points (highest first): rank, band, name, contributions taken,
+    completed (approved by their manager), the points earned and the categories those points came from. Filter by band, search by name; 25 rows at a time.
+    """
+    bands = ["B1", "B2", "B3", "B4", "B5", "B6"]
+    ranked = []
+    for r in rows:                                            # rows come sorted by points; ties share a rank, people without points are unranked
+        rank = 1 + sum(1 for x in rows if x["points"] > r["points"]) if r["points"] else 0
+        ranked.append({**r, "rank": rank})
+    q = (query or "").strip().lower()
+    matches = [r for r in ranked if (band == "all" or r["band"] == band) and (not q or q in f"{r['name']} {r['band']}".lower())]
+    shown = matches[:max(1, limit)]
+    taken = sum(r["taken"] for r in matches)
+    done = sum(r["completed"] for r in matches)
+    pts = sum(r["points"] for r in matches)
+
+    def chip(label: str, value: str, n: int) -> str:
+        on = (band == value) or (value == "all" and band == "all")
+        return (f'<button type="button" class="dr-chip{" is-on" if on else ""}" onclick="window.StarAppBridge.dispatchAction(\'set_contribution_filter\', '
+                f'JSON.stringify({{band:\'{value}\', q:{escape(json.dumps(query or ""))}}}))">{label} <b>{n}</b></button>')
+
+    chips = chip("All bands", "all", len(rows)) + "".join(chip(b, b, sum(1 for r in rows if r["band"] == b)) for b in bands)
+    clear = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'set_contribution_filter\', JSON.stringify({{band:\'{band}\', q:\'\'}}))">'
+             f'{get_icon("x", 14)}</button>') if query else ""
+
+    def cats(r: Dict[str, Any]) -> str:
+        if not r["categories"]:
+            return '<span class="cc-none">No points yet</span>'
+        return "".join(f'<span class="cc-cat"><span>{escape(x["criteria"])}</span><b>{x["points"]}</b></span>' for x in r["categories"])
+
+    body = "".join(f"""
+                <tr>
+                    <td class="cc-rank{' is-top' if 0 < r['rank'] <= 3 else ''}">{r['rank'] if r['rank'] else '&ndash;'}</td>
+                    <td><span class="cc-band">{escape(r['band'])}</span></td>
+                    <td class="cc-person">{escape(r['name'])}</td>
+                    <td class="cc-num">{r['taken']}</td>
+                    <td class="cc-num{' is-done' if r['completed'] else ''}">{r['completed']}</td>
+                    <td class="cc-num cc-points">{r['points']}</td>
+                    <td><div class="cc-cats">{cats(r)}</div></td>
+                </tr>""" for r in shown)
+    if not shown:
+        body = '<tr><td colspan="7" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
+    more = (f'<button type="button" class="btn-secondary dr-more cc-more" onclick="window.StarAppBridge.dispatchAction(\'show_more_contributors\', \'{{}}\')">'
+            f'Show more ({len(matches) - len(shown)} left)</button>') if len(matches) > len(shown) else ""
+    return f"""
+    <div class="cc-page">
+        <h2 class="cc-title">Contribution</h2>
+        <div class="cc-toolbar">
+            <div class="cc-stats">
+                <span class="cc-stat"><b>{len(matches)}</b> people</span>
+                <span class="cc-stat"><b>{taken}</b> contributions taken</span>
+                <span class="cc-stat is-good"><b>{done}</b> completed</span>
+                <span class="cc-stat is-amber"><b>{pts}</b> points</span>
+            </div>
+            <button type="button" class="btn-metal cc-saved-btn" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_contribution_saved')">{get_icon("folder", 15)}<span>Saved Contributions</span></button>
+        </div>
+        <div class="cc-filter">
+            <div class="dr-chips">{chips}</div>
+            <form class="dr-search cc-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('set_contribution_filter', JSON.stringify({{band:'{band}', q:this.elements['q'].value}}));">
+                <span class="dr-search-ico">{get_icon("search", 15)}</span>
+                <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search by name" aria-label="Search people" autocomplete="off">
+                {clear}
+            </form>
+        </div>
+        <div class="cc-table-wrap">
+            <table class="cc-table">
+                <thead><tr><th class="cc-num">#</th><th>Band</th><th>Name</th><th class="cc-num">Contributions taken</th><th class="cc-num">Completed</th><th class="cc-num">Points</th><th>Points by category</th></tr></thead>
+                <tbody>{body}</tbody>
+            </table>
+        </div>
+        {more}
+    </div>
+    """
+
+
+def render_guardian_saved_contributions(catalog: List[Dict[str, Any]]) -> str:
+    """Guardian > Contribution > Saved Contributions: every saved contribution goal by criteria, with Add and Edit (and an availability checkbox)."""
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for o in catalog:
+        groups.setdefault(o["criteria"], []).append(o)
+    cards = []
+    for criteria, items in groups.items():
+        rows = "".join(f"""
+            <div class="cc-row{'' if o['active'] else ' is-off'}">
+                <label class="cc-check" title="Available to cosmonauts">
+                    <input type="checkbox"{' checked' if o['active'] else ''} onchange="window.StarAppBridge.dispatchAction('toggle_contribution_option', '{escape(o['id'])}')">
+                    <span class="cc-name">{escape(o['name'])}</span>
+                </label>
+                <span class="cc-pts">{o['points']} <small>pts</small></span>
+                <button type="button" class="btn-secondary cc-edit" onclick="window.StarAppBridge.dispatchAction('open_contribution_option_modal', '{escape(o['id'])}')">{get_icon("edit", 14)}<span>Edit</span></button>
+            </div>""" for o in items)
+        on = sum(1 for o in items if o["active"])
+        cards.append(f"""
+        <section class="cc-group">
+            <div class="cc-group-head"><div class="cc-group-title" role="heading" aria-level="3">{escape(criteria)}</div>
+                <span class="cc-group-meta">{on} of {len(items)} available</span></div>
+            {rows}
+        </section>""")
+    active_n = sum(1 for o in catalog if o["active"])
+    return f"""
+    <div class="cc-page">
+        <h2 class="cc-title">Saved Contributions</h2>
+        <div class="cc-toolbar">
+            <div class="cc-stats">
+                <span class="cc-stat"><b>{len(catalog)}</b> saved</span>
+                <span class="cc-stat is-good"><b>{active_n}</b> available to cosmonauts</span>
+            </div>
+            <button type="button" class="btn-metal cc-saved-btn" onclick="window.StarAppBridge.dispatchAction('open_contribution_option_modal', '')">{get_icon("plus", 15)}<span>Add contribution</span></button>
+        </div>
+        <div class="cc-groups">{"".join(cards)}</div>
+    </div>
+    """
+
+
+def render_contribution_option_modal(opt: Optional[Dict[str, Any]], criteria: List[str]) -> str:
+    """Add / edit one saved contribution goal (criteria - pick or type a new one, name, points, available)."""
+    oid = escape(opt["id"]) if opt else ""
+    datalist = "".join(f'<option value="{escape(k)}"></option>' for k in criteria)
+    return f"""
+    <div class="sd-wrap">
+        <div class="sd-head"><span class="sd-head-ico">{get_icon("edit" if opt else "plus", 22)}</span><div class="sd-heading" role="heading" aria-level="3">{"Edit contribution" if opt else "Add a contribution"}</div></div>
+        <form onsubmit="event.preventDefault(); var f=this; window.StarAppBridge.dispatchAction('save_contribution_option', JSON.stringify({{id:'{oid}', criteria:f.elements['criteria'].value, name:f.elements['name'].value, points:f.elements['points'].value, active:f.elements['active'].checked}}));">
+            <label class="sd-row sd-link" for="co-criteria"><span class="sd-ico is-dark">{get_icon("layers", 22)}</span>
+                <span class="sd-row-txt"><b>Criteria</b><input id="co-criteria" name="criteria" class="sd-input" list="co-criteria-list" type="text" maxlength="80" required value="{escape(opt['criteria']) if opt else ''}" placeholder="Pick one or type a new criteria" autocomplete="off"></span></label>
+            <datalist id="co-criteria-list">{datalist}</datalist>
+            <label class="sd-row sd-link" for="co-name"><span class="sd-ico is-dark">{get_icon("target", 22)}</span>
+                <span class="sd-row-txt"><b>Contribution</b><input id="co-name" name="name" class="sd-input" type="text" maxlength="80" required value="{escape(opt['name']) if opt else ''}" placeholder="e.g. Knowledge Sharing" autocomplete="off"></span></label>
+            <label class="sd-row sd-link" for="co-points"><span class="sd-ico is-dark">{get_icon("star", 22)}</span>
+                <span class="sd-row-txt"><b>Points</b><input id="co-points" name="points" class="sd-input" type="number" min="1" max="50" step="1" required value="{opt['points'] if opt else ''}" placeholder="1 to 50"></span></label>
+            <label class="cc-modal-check"><input type="checkbox" name="active"{' checked' if (not opt or opt['active']) else ''}><span>Available to cosmonauts</span></label>
+            <p class="cc-modal-note">Contributions already picked keep the points they were picked with.</p>
+            <div class="sd-footer"><button type="submit" class="btn-metal sd-submit">{get_icon("check_circle", 15)}<span>{"Save changes" if opt else "Add contribution"}</span></button></div>
         </form>
     </div>
     """

@@ -90,14 +90,15 @@ Snapshot of the committed `data/starapp.db` (git `HEAD` = `ccc3156`; it drifts a
 | `starapp/analytics.py` | cohort profiles, leaderboards, dashboard numbers (all computed from real data) |
 | `starapp/assessment.py`, `roadmap.py` | rubric helpers; roadmap/prerequisite state (`completed / active / locked`) |
 | `starapp/views_common.py`, `views_guardian.py`, `views_cosmonaut.py`, `views_badge_document.py` | HTML renderers, icon system (`iconize_html`), id→name humaniser, IST helpers (`format_ist`…), the shared marksheet (`render_standard_marksheet`) and recommendation helpers |
+| `starapp/views_dashboard.py` | the Cosmonaut **Dashboard** (`c_insights`): `build_dashboard_data` + `render_cosmonaut_insights` (KPI tiles, badge journey donut, score by badge, goals and points, contribution by category, reviewer and manager sections) |
 | `starapp/pagination.py` | server-side list pagination |
 | `starapp/repositories/` | small per-aggregate repository helpers |
 | `starapp/seed_data.py`, `mapping_data.py`, `previous_cycle_seed.py` | seed catalogues/users and the closed previous cycle |
 | `js/bridge.js` | browser bridge: dispatch, region patching (`updateRegions`), sidebar signature, modals, 24 h countdown ticker, glass date picker, Edit-Badge assignee helpers, decision list |
 | `js/api.js` | REST client `window.StarAppAPI` |
-| `js/starapp_bundle.js` | **generated** offline Pyodide bundle (30 modules + the embedded DB as base64; `scripts/pack_py.py`) — don't hand-edit; rebuild from a clean `data/starapp.db` |
-| `css/` | design tokens (incl. the `--type-*` rem scale) + liquid-glass styles; versioned `?v=N` in `index.html`/`sw.js` (now 116 / SW cache v73) |
-| `tests/` | 432 tests; always via `tests/run_tests.py` |
+| `js/starapp_bundle.js` | **generated** offline Pyodide bundle (31 modules + the embedded DB as base64; `scripts/pack_py.py`) — don't hand-edit; rebuild from a clean `data/starapp.db` |
+| `css/` | design tokens (incl. the `--type-*` rem scale) + liquid-glass styles; versioned `?v=N` in `index.html`/`sw.js` (now 148 / SW cache v105) |
+| `tests/` | 488 tests; always via `tests/run_tests.py` (goals: `test_cosmonaut_set_goals.py`, catalog: `test_contribution_catalog.py`, dashboard / points / ranking: `test_dashboard_and_points.py`) |
 | `scripts/` | `pack_py.py`, `seed_previous_cycle.py`, `clear_*.py`, `verify_e2e_workflow.py`, **`e2e_guardian_logic.py`**, **`e2e_guardian_browser.py`** (+ `_miniws.py`, a stdlib websocket client for Chrome DevTools), **`e2e_full_lifecycle.py`** (whole cycle→badge→earn→revoke flow on a temp DB copy) |
 | `ER diagram/`, `Star Registry Schema.html` | standalone schema viewers |
 | `data/starapp.db` | **the** database (tracked) |

@@ -42,6 +42,7 @@ from starapp.views_common import (
     render_status_pill, render_standard_marksheet, render_9point_timeline, iconize_html, cosmonaut_terms,
     is_reviewer_band, COSMONAUT_REVIEWER_VIEWS
 )
+from starapp.views_dashboard import build_dashboard_data, render_cosmonaut_insights
 from starapp.views_guardian import (
     render_decision_revoke_confirm_modal,
     _bi_render_raw_prompt, _fmt_nice_date, render_badge_edit_assignees, _extract_badge_mapping_details,
@@ -58,7 +59,7 @@ from starapp.views_guardian import (
     render_badge_return_confirm_modal, render_badge_publish_confirm_modal, render_badge_revoke_confirm_modal,
     render_guardian_cycles_view, render_create_cycle_modal, render_cycle_candidate_detail_modal,
     render_badge_timeline_mapping_modal,
-    render_guardian_pillar_placeholder
+    render_guardian_pillar_placeholder, render_guardian_contribution_page, render_guardian_saved_contributions, render_contribution_option_modal
 )
 from starapp.mapping_data import (
     get_higher_bands, filter_members_by_band_and_roles, filter_reviewers_by_band_and_roles,
@@ -73,7 +74,8 @@ from starapp.views_cosmonaut import (
     render_cosmonaut_submission_modal,
     render_cosmonaut_badge_preview_modal,
     render_cosmonaut_results, render_cosmonaut_materials,
-    render_cosmonaut_extensions, render_cosmonaut_announcements,
+    render_cosmonaut_extensions, render_cosmonaut_goals, render_cosmonaut_goal_complete_modal, render_goal_resubmit_modal,
+    render_goal_review_modal, render_goal_proof_modal, render_direct_reports, render_contribution_picker_modal, render_cosmonaut_announcements,
     render_cosmonaut_activity_stream, render_cosmonaut_review_requests,
     render_reviewer_assessment_detail,
     render_reviewer_badge_schedule, render_reviewer_badge_review,
@@ -130,6 +132,15 @@ class StarAppController:
         self.cosmonaut_expanded_badge_id: Optional[str] = None
         self.reviewer_expanded_badge_id: Optional[str] = None
         self.cosmonaut_results_badge_id: str = "badge_gov_101"
+        self.reportee_id: str = ""                          # Direct Reports: the reportee whose goals are open ("" = the first one)
+        self.reportee_tab: str = "learning"                 # ... and the open section of that window
+        self.contrib_band: str = "all"                      # Guardian > Contribution: band filter, search and page size of the people table
+        self.contrib_q: str = ""
+        self.contrib_limit: int = 25
+        self.reportee_q: str = ""                           # Direct Reports list: search text
+        self.reportee_filter: str = "all"                   # ... "all" | "attention" (goals waiting for me)
+        self.reportee_limit: int = 15                       # ... how many cards are shown ("Show more" adds 15)
+        self.cosmonaut_goals_tab: str = "learning"          # the open section of the Set Goals page (learning | earning | contribution)
         self.cosmonaut_results_picked: bool = False        # True once the cosmonaut chose a badge on the marksheet page (else: the newest evaluated badge)
         self.cosmonaut_results_asm_id: str = ""            # the evaluation tab shown on the marksheet page ("" = the newest)
         self.materials_badge_filter: str = "all"
@@ -238,12 +249,12 @@ class StarAppController:
         "g_learning", "g_earning", "g_contribution",
         "g_create_badge", "g_badge_approval",
         "g_dashboard", "g_roadmap", "g_cosmonauts", "g_allotment", "g_badge_allotment", "g_mapping", "g_mapping_badge_detail", "g_reviews", "g_review_detail",
-        "g_materials", "g_extensions", "g_announcements", "g_activity", "g_cycles", "g_profile"
+        "g_materials", "g_extensions", "g_announcements", "g_activity", "g_cycles", "g_profile", "g_contribution_saved"
     }
     _COSMONAUT_VIEWS = {
         "c_choose_cycle", "c_dashboard", "c_roadmap", "c_submission", "c_badge_detail", "c_project", "c_results",
         "c_materials", "c_profile", "c_announcements", "c_extensions", "c_activity",
-        "c_requests", "c_badge_review", "c_badge_reviews", "c_assessment_detail", "c_cycles"
+        "c_requests", "c_badge_review", "c_badge_reviews", "c_assessment_detail", "c_cycles", "c_goals", "c_reportees", "c_insights"
     }
 
     def _allocated_project_denied(self, badge_id: str) -> str:
@@ -715,6 +726,8 @@ class StarAppController:
     # allotments, cycles, salaries, announcements, final marks) and are Guardian-only.
     # ------------------------------------------------------------------------------------------
     _GUARDIAN_ONLY_ACTIONS = frozenset({
+        # the list of contribution goals cosmonauts can pick from is the Guardian's alone
+        "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         # the Guardian's final decision on a submission can be undone only by the Guardian
         "open_revoke_decision_confirm", "revoke_guardian_decision",
         # cycles & appraisals (salary / hike / promotion)
@@ -774,7 +787,8 @@ class StarAppController:
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
-        "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge",
+        "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
+        "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle",
         "view_cycle_candidate_detail", "filter_cycle_performance",
@@ -2057,6 +2071,8 @@ class StarAppController:
                 raise ActionDenied("That page does not exist.")
             if view_id == "c_cycles":
                 view_id = "c_choose_cycle"  # past cycles & appraisals live on the Choose Cycle page
+            if view_id == "c_insights" and self._is_guardian_user():
+                raise ActionDenied("The Guardian has no Cosmonaut dashboard.")
             if view_id in COSMONAUT_REVIEWER_VIEWS and not is_reviewer_band(getattr(self.current_user, "band", "")):
                 raise ActionDenied("Reviewer tools are available from Band 2 upwards.")
             self._push_history()
@@ -2067,6 +2083,17 @@ class StarAppController:
                 self.cosmonaut_results_picked = False
                 self.cosmonaut_results_asm_id = ""
             self.active_modal = None
+
+        elif action == "select_goals_tab":
+            tab = str(payload if isinstance(payload, str) else (payload.get("tab", "") if isinstance(payload, dict) else "")).strip().strip('"')
+            if tab in store.GOAL_CATEGORIES:
+                self.cosmonaut_goals_tab = tab
+
+        elif action in self._GOAL_ACTIONS:
+            self.execute_goal_action(action, payload)
+
+        elif action in ("save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors"):
+            self.execute_contribution_catalog_action(action, payload)
 
         elif action == "nav_to_submit_badge":
             self._push_history()
@@ -4527,6 +4554,389 @@ if __name__ == "__main__":
             print("EXCEPTION in execute_submit_project:", e)
             self.set_flash(f"Submission failed: {e}", "error")
 
+    _GOAL_ACTIONS = frozenset({
+        # the cosmonaut's side
+        "add_cosmonaut_goal", "open_goal_complete_modal", "complete_cosmonaut_goal", "open_goal_resubmit_modal", "resubmit_cosmonaut_goal",
+        # the reporting manager's side (checked against the goal's manager, not against a role)
+        "approve_cosmonaut_goal", "open_goal_review_modal", "open_goal_verify_modal", "reject_cosmonaut_goal", "accept_cosmonaut_goal", "return_cosmonaut_goal",
+        "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
+        # contribution goals are picked from the Guardian's list
+        "open_contribution_picker", "add_contribution_goals",
+    })
+    GOAL_PROOF_MAX_CHARS = 7_000_000          # about 5 MB of file once base64-encoded
+    GOAL_PROOF_TYPES = ("image/", "application/pdf", "text/", "application/zip", "application/msword",
+                        "application/vnd.openxmlformats-officedocument", "application/vnd.ms-")
+
+    def _render_direct_reports(self) -> str:
+        """The manager's Direct Reports page (B2-B6 in the Cosmonaut portal, and the Guardian for B6 / unmapped people)."""
+        me = self.current_user
+        reports = store.get_direct_reports(me.id)
+        ids = [u.id for u in reports]
+        if self.reportee_id not in ids:
+            self.reportee_id = ids[0] if ids else ""
+        cid = store.get_effective_read_cycle_id()
+        cyc = store.get_cycle(cid)
+        sel = store.get_user_by_id(self.reportee_id) if self.reportee_id else None
+        return render_direct_reports(
+            reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id) if sel else [], store.goal_summary(sel.id) if sel else {},
+            self.reportee_tab, cycle_name=getattr(cyc, "name", "") or "", cycle_end=getattr(cyc, "end_date", "") or "",
+            editable=(cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")), manager_id=me.id,
+            query=self.reportee_q, mode=self.reportee_filter, limit=self.reportee_limit)
+
+    def _goal_notify(self, recipient_id: str, title: str, message: str):
+        if recipient_id == "guardian_1":                                   # the Guardian has no approvals to do
+            return
+        store.add_notification(recipient_id, title, message, link_section="c_reportees")
+
+    def _goal_proof_error(self, file_name: str, file_payload: str) -> str:
+        if len(file_payload) > self.GOAL_PROOF_MAX_CHARS:
+            return "That file is too large (5 MB maximum)."
+        mime = file_payload[5:file_payload.find(";")] if file_payload.startswith("data:") and ";" in file_payload else ""
+        if not (file_name and mime.startswith(self.GOAL_PROOF_TYPES)):
+            return "Upload an image, PDF, document, text or zip file."
+        return ""
+
+    def execute_goal_action(self, action: str, payload: Any):
+        """
+        Set Goals + Direct Reports. A cosmonaut ADDS a goal (active cycle, deadline = the cycle's end); it goes to the reporting manager (`pending`).
+        The manager APPROVES it (or REJECTS with a reason: the cosmonaut edits and resubmits). The cosmonaut COMPLETES approved goals (note and/or file or
+        image), then SUBMITS the whole set to the manager, who ACCEPTS each goal (10 points) or RETURNS it with a reason. All of it is checked here: the
+        cosmonaut side against the goal's owner, the manager side against the goal's manager - never just by hiding a button.
+        """
+        user = self.current_user
+        if user is None:
+            raise ActionDenied("Sign in to use goals.")
+        if isinstance(payload, str) and payload.strip().startswith("{"):
+            try:
+                payload = json.loads(payload)
+            except Exception:
+                payload = {}
+        p = payload if isinstance(payload, dict) else {}
+        raw_id = str(p.get("goal_id", "") if isinstance(payload, dict) else (payload or "")).strip().strip('"')
+        active_cid = store.get_active_cycle_id()
+        now_label = lambda: current_iso_timestamp()                                    # noqa: E731
+
+        # ---- the manager's window (read-only navigation) ----
+        if action == "select_reportee":
+            if raw_id in {u.id for u in store.get_direct_reports(user.id)}:
+                self.reportee_id = raw_id
+            return
+        if action == "set_reportee_filter":
+            self.reportee_q = " ".join(str(p.get("q", "")).split())[:60]
+            self.reportee_filter = "attention" if str(p.get("mode", "")) == "attention" else "all"
+            self.reportee_limit = 15
+            return
+        if action == "show_more_reportees":
+            self.reportee_limit = min(self.reportee_limit + 15, 500)
+            return
+        if action == "select_reportee_tab":
+            tab = str(p.get("tab", "") if isinstance(payload, dict) else (payload or "")).strip().strip('"')
+            if tab in store.GOAL_CATEGORIES:
+                self.reportee_tab = tab
+            return
+
+        # ---- cosmonaut: add a goal / submit the set (not tied to one goal) ----
+        if action == "add_cosmonaut_goal":
+            if getattr(user, "role", "") != "cosmonaut":
+                raise ActionDenied("Goals can only be set from a Cosmonaut account.")
+            category = str(p.get("category", "")).strip()
+            title = " ".join(str(p.get("title", "")).split())
+            if category not in store.GOAL_CATEGORIES:
+                self.set_flash("Choose Learning, Earning or Contribution for the goal.", "error")
+                return
+            if category == "contribution":
+                self.set_flash("Contribution goals are picked from the list: use Add contribution.", "info")
+                return
+            if len(title) < 3 or len(title) > 120:
+                self.set_flash("A goal needs a short title (3-120 characters).", "error")
+                return
+            if store.count_goals(user.id, category, active_cid) >= 30:
+                self.set_flash("You already have 30 goals in this section - complete some first.", "warning")
+                return
+            cyc = store.get_cycle(active_cid)
+            goal = store.add_goal(f"goal_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}", user.id, category, title, getattr(cyc, "end_date", "") or "")
+            mgr = store.get_user_by_id(goal.get("manager_id", ""))
+            self._goal_notify(goal.get("manager_id", ""), f"Goal awaiting approval: {user.name}", f"{user.name} added a {category} goal: \"{title}\".")
+            self.cosmonaut_goals_tab = category
+            if goal.get("manager_id") == "guardian_1":                      # nobody above this person: the goal approves itself
+                store.goal_update(goal["id"], ("pending",), {"status": "approved", "decided_by": "auto", "decided_at": current_iso_timestamp(), "decision_note": ""}, "auto_approved", "auto")
+                self.set_flash("Goal added and approved automatically (there is no manager above you).", "success")
+                return
+            self.set_flash(f"Goal sent to {mgr.name if mgr else 'your reporting manager'} for approval.", "success")
+            return
+        if action in ("open_contribution_picker", "add_contribution_goals"):
+            if getattr(user, "role", "") != "cosmonaut":
+                raise ActionDenied("Goals can only be set from a Cosmonaut account.")
+            if action == "open_contribution_picker":
+                self.cosmonaut_goals_tab = "contribution"
+                self.active_modal = "contribution_picker"
+                self.modal_payload = {}
+                return
+            # each picked contribution can be done several times (a quantity per item); `ids` (one each) is still accepted
+            wanted: Dict[str, int] = {}
+            raw_items = p.get("items") if isinstance(p.get("items"), list) else [{"id": i, "qty": 1} for i in (p.get("ids") or [])]
+            bad_qty = False
+            for it in raw_items[:60]:
+                it = it if isinstance(it, dict) else {"id": it, "qty": 1}
+                oid = str(it.get("id", "")).strip()
+                try:
+                    qty = int(str(it.get("qty", 1)).strip())
+                except Exception:
+                    qty = 0
+                if not oid:
+                    continue
+                if not (1 <= qty <= 10):
+                    bad_qty = True
+                    continue
+                wanted[oid] = wanted.get(oid, 0) + qty
+            options = [(store.get_contribution_option(i), q) for i, q in wanted.items()]
+            if bad_qty or not wanted or any((o is None or not o["active"]) for o, _q in options):
+                self.set_flash("Tick at least one contribution and choose 1 to 10 times for each." if (bad_qty or not wanted) else "One of those contributions is no longer available.", "error")
+                self.active_modal = "contribution_picker"
+                return
+            total = sum(q for _o, q in options)
+            if store.count_goals(user.id, "contribution", active_cid) + total > 30:
+                self.set_flash("That would be more than 30 contribution goals in this cycle.", "warning")
+                self.active_modal = "contribution_picker"
+                return
+            cyc = store.get_cycle(active_cid)
+            mgr_id = store.resolve_goal_manager(user.id)
+            for o, qty in options:
+                for _n in range(qty):
+                    store.add_goal(f"goal_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}", user.id, "contribution", o["name"], getattr(cyc, "end_date", "") or "",
+                                   point_value=o["points"], catalog_id=o["id"], criteria=o["criteria"])
+            mgr = store.get_user_by_id(mgr_id)
+            if mgr_id == "guardian_1":                                       # nobody above this person: the picks approve themselves
+                for g_ in store.get_goals(user.id, active_cid):
+                    if g_["status"] == "pending" and g_["catalog_id"]:
+                        store.goal_update(g_["id"], ("pending",), {"status": "approved", "decided_by": "auto", "decided_at": current_iso_timestamp(), "decision_note": ""}, "auto_approved", "auto")
+            self._goal_notify(mgr_id, f"Contribution goals awaiting approval: {user.name}",
+                              f"{user.name} picked {total} contribution goal{'s' if total != 1 else ''}: " + ", ".join((f"{o['name']} x{q}" if q > 1 else o["name"]) for o, q in options[:4]) + ("..." if len(options) > 4 else "") + ".")
+            self.cosmonaut_goals_tab = "contribution"
+            self.active_modal = None
+            self.modal_payload = {}
+            self.set_flash((f"{total} contribution goal{'s' if total != 1 else ''} added and approved automatically (there is no manager above you)." if mgr_id == "guardian_1"
+                            else f"{total} contribution goal{'s' if total != 1 else ''} sent to {mgr.name if mgr else 'your reporting manager'} for approval."), "success")
+            return
+
+        # ---- everything below works on ONE goal ----
+        goal = store.get_goal(raw_id) if raw_id else None
+        if not goal:
+            self.set_flash("That goal was not found.", "error")
+            return
+        is_owner = goal["cosmonaut_id"] == user.id
+        is_manager = goal["manager_id"] == user.id
+        if action == "open_goal_proof_modal":
+            name, data = store.get_goal_proof(raw_id)
+            if not (is_owner or is_manager) or not data:
+                self.set_flash("There is no file to show for this goal.", "info")
+                return
+            self.active_modal = "goal_proof"
+            self.modal_payload = {"goal_id": raw_id}
+            return
+        if goal["cycle_id"] != active_cid:
+            self.set_flash("Goals can only be changed in the active cycle.", "warning")
+            return
+
+        # ---- cosmonaut side ----
+        if action in ("open_goal_complete_modal", "complete_cosmonaut_goal", "open_goal_resubmit_modal", "resubmit_cosmonaut_goal"):
+            if not is_owner or getattr(user, "role", "") != "cosmonaut":
+                self.set_flash("That goal was not found.", "error")
+                return
+            self.cosmonaut_goals_tab = goal["category"]
+            if action == "open_goal_complete_modal":
+                if goal["status"] not in ("approved", "returned"):
+                    self.set_flash("A goal can be completed once your manager has approved it.", "info")
+                    return
+                self.active_modal = "goal_complete"
+                self.modal_payload = {"goal_id": raw_id}
+                return
+            if action == "open_goal_resubmit_modal":
+                if goal["status"] != "rejected":
+                    return
+                self.active_modal = "goal_resubmit"
+                self.modal_payload = {"goal_id": raw_id}
+                return
+            if action == "resubmit_cosmonaut_goal":
+                title = goal["title"] if goal.get("catalog_id") else " ".join(str(p.get("title", "")).split())
+                if len(title) < 3 or len(title) > 120:
+                    self.set_flash("A goal needs a short title (3-120 characters).", "error")
+                    self.active_modal = "goal_resubmit"
+                    self.modal_payload = {"goal_id": raw_id}
+                    return
+                mid = store.resolve_goal_manager(user.id)
+                if store.goal_update(raw_id, ("rejected",), {"title": title, "status": "pending", "manager_id": mid, "decided_by": "", "decided_at": "", "decision_note": ""},
+                                     "resubmitted", user.id, title):
+                    self._goal_notify(mid, f"Goal resubmitted for approval: {user.name}", f"{user.name} updated a goal and sent it again: \"{title}\".")
+                    self.set_flash("Goal updated and sent to your reporting manager again.", "success")
+                self.active_modal = None
+                self.modal_payload = {}
+                return
+            # complete_cosmonaut_goal
+            note = str(p.get("note", "")).strip()
+            file_name = str(p.get("file_name", "")).strip()[:200]
+            file_payload = str(p.get("file_payload", ""))
+            problem = ""
+            if goal["status"] not in ("approved", "returned"):
+                problem = "A goal can be completed once your manager has approved it."
+            elif len(note) > 1000:
+                problem = "Keep the note under 1000 characters."
+            elif not note and not file_payload:
+                problem = "Add a note or upload a file or image to complete this goal."
+            elif file_payload:
+                problem = self._goal_proof_error(file_name, file_payload)
+            if problem:
+                self.set_flash(problem, "error")
+                self.active_modal = "goal_complete"
+                self.modal_payload = {"goal_id": raw_id}
+                return
+            stamp = now_label()
+            top = goal["manager_id"] == "guardian_1"
+            fields = {"status": "accepted" if top else "in_review", "completed_at": stamp, "submitted_at": stamp, "completion_note": note,
+                      "proof_name": file_name if file_payload else "", "proof_payload": file_payload}
+            if top:                                                           # nobody above this person: completing pays the points at once
+                fields.update({"evaluated_by": "auto", "evaluated_at": stamp, "points": goal["point_value"]})
+            if store.goal_update(raw_id, ("approved", "returned"), fields, "completed_auto" if top else "submitted", user.id, note):
+                if top:
+                    self.set_flash(f"Goal completed: +{goal['point_value']} points.", "success")
+                    self.active_modal = None
+                    self.modal_payload = {}
+                    return
+                self._goal_notify(goal["manager_id"], f"Goal completed - awaiting your approval: {user.name}", f"{user.name} completed \"{goal['title']}\". Review what was submitted and approve it.")
+                self.set_flash("Goal submitted to your reporting manager for approval.", "success")
+            self.active_modal = None
+            self.modal_payload = {}
+            return
+
+        # ---- reporting manager side ----
+        if not is_manager:
+            self.set_flash("That goal belongs to someone who does not report to you.", "error")
+            return
+        owner = store.get_user_by_id(goal["cosmonaut_id"])
+        owner_name = owner.name if owner else goal["cosmonaut_id"]
+        if action == "approve_cosmonaut_goal":
+            if store.goal_update(raw_id, ("pending",), {"status": "approved", "decided_by": user.id, "decided_at": now_label(), "decision_note": ""}, "approved", user.id):
+                store.add_notification(goal["cosmonaut_id"], f"Goal approved by {user.name}", f"\"{goal['title']}\" is approved. You can start working on it.", link_section="c_goals")
+                self.set_flash(f"Goal approved for {owner_name}.", "success")
+            return
+        if action == "open_goal_verify_modal":
+            if goal["status"] != "in_review":
+                return
+            self.active_modal = "goal_verify"
+            self.modal_payload = {"goal_id": raw_id}
+            return
+        if action == "open_goal_review_modal":
+            mode = str(p.get("mode", "")).strip()
+            if (mode, goal["status"]) not in (("reject", "pending"), ("return", "in_review")):
+                return
+            self.active_modal = "goal_review"
+            self.modal_payload = {"goal_id": raw_id, "mode": mode}
+            return
+        if action == "accept_cosmonaut_goal":
+            if store.goal_update(raw_id, ("in_review",), {"status": "accepted", "evaluated_by": user.id, "evaluated_at": now_label(), "evaluation_note": "",
+                                                          "points": goal["point_value"]}, "accepted", user.id):
+                summary = store.goal_summary(goal["cosmonaut_id"], active_cid)
+                done = summary["set_status"] == "completed"
+                store.add_notification(goal["cosmonaut_id"], f"Goal completed: +{goal['point_value']} points",
+                                       (f"All your goals this cycle are completed - {summary['points']} points." if done else f"\"{goal['title']}\" was approved by {user.name}."),
+                                       link_section="c_goals")
+                self.set_flash(f"Goal approved: +{goal['point_value']} points awarded to {owner_name}." + (" All goals of this cycle are now completed." if done else ""), "success")
+            self.active_modal = None
+            self.modal_payload = {}
+            return
+        if action in ("reject_cosmonaut_goal", "return_cosmonaut_goal"):
+            note = " ".join(str(p.get("note", "")).split())
+            reject = action == "reject_cosmonaut_goal"
+            self.modal_payload = {"goal_id": raw_id, "mode": "reject" if reject else "return"}
+            if len(note) < 3 or len(note) > 500:
+                self.set_flash("Give a short reason (3-500 characters) so the cosmonaut knows what to change.", "error")
+                self.active_modal = "goal_review"
+                return
+            if reject:
+                ok = store.goal_update(raw_id, ("pending",), {"status": "rejected", "decided_by": user.id, "decided_at": now_label(), "decision_note": note}, "rejected", user.id, note)
+            else:
+                ok = store.goal_update(raw_id, ("in_review",), {"status": "returned", "evaluated_by": user.id, "evaluated_at": now_label(), "evaluation_note": note}, "returned", user.id, note)
+            if ok:
+                store.add_notification(goal["cosmonaut_id"], f"Goal {'rejected' if reject else 'returned'} by {user.name}", f"\"{goal['title']}\": {note}", link_section="c_goals")
+                self.set_flash(f"Goal {'rejected' if reject else 'returned'}; {owner_name} has been told why.", "success")
+            self.active_modal = None
+            self.modal_payload = {}
+            return
+
+    def execute_contribution_catalog_action(self, action: str, payload: Any):
+        """
+        Guardian only. The Contribution page (people table: band, name, taken, completed) and its Saved Contributions page: add a contribution goal, edit
+        one, or switch one on / off. Goals cosmonauts already picked keep their points. Everything here is refused for anybody else.
+        """
+        if not self._is_guardian_user():
+            raise ActionDenied("Only the Guardian manages the contribution goals.")
+        if isinstance(payload, str) and payload.strip().startswith("{"):
+            try:
+                payload = json.loads(payload)
+            except Exception:
+                payload = {}
+        p = payload if isinstance(payload, dict) else {}
+        raw_id = str(p.get("id", "") if isinstance(payload, dict) else (payload or "")).strip().strip('"')
+        if action == "set_contribution_filter":
+            band = str(p.get("band", "all")).strip().upper()
+            self.contrib_band = band if band in ("B1", "B2", "B3", "B4", "B5", "B6") else "all"
+            self.contrib_q = " ".join(str(p.get("q", "")).split())[:60]
+            self.contrib_limit = 25
+            return
+        if action == "show_more_contributors":
+            self.contrib_limit = min(self.contrib_limit + 25, 1000)
+            return
+        if action == "open_contribution_option_modal":
+            if raw_id and not store.get_contribution_option(raw_id):
+                self.set_flash("That contribution goal was not found.", "error")
+                return
+            self.active_modal = "contribution_option_modal"
+            self.modal_payload = {"id": raw_id}
+            return
+        if action == "toggle_contribution_option":
+            opt = store.get_contribution_option(raw_id)
+            if not opt:
+                self.set_flash("That contribution goal was not found.", "error")
+                return
+            store.set_contribution_active(raw_id, not opt["active"])
+            self.set_flash(f"\"{opt['name']}\" is now {'hidden from' if opt['active'] else 'available to'} cosmonauts.", "success")
+            return
+        # save_contribution_option: add (no id) or edit (id)
+        criteria = " ".join(str(p.get("criteria", "")).split())
+        name = " ".join(str(p.get("name", "")).split())
+        try:
+            points = int(str(p.get("points", "")).strip())
+        except Exception:
+            points = 0
+        active = bool(p.get("active", True))
+        self.active_modal = "contribution_option_modal"
+        self.modal_payload = {"id": raw_id}
+        if not (3 <= len(criteria) <= 80) or not (3 <= len(name) <= 80):
+            self.set_flash("Give the criteria and the goal a name of 3-80 characters.", "error")
+            return
+        if not (1 <= points <= 50):
+            self.set_flash("Points must be a whole number from 1 to 50.", "error")
+            return
+        if raw_id:
+            result = store.update_contribution_option(raw_id, criteria, name, points, active)
+            if result == "duplicate":
+                self.set_flash("That contribution goal already exists under this criteria.", "warning")
+                return
+            if result == "missing":
+                self.set_flash("That contribution goal was not found.", "error")
+                return
+            self.set_flash(f"\"{name}\" saved. Goals already picked keep their points.", "success")
+        else:
+            opt = store.add_contribution_option(criteria, name, points, self.current_user.id)
+            if not opt:
+                self.set_flash("That contribution goal already exists under this criteria.", "warning")
+                return
+            if not active:
+                store.set_contribution_active(opt["id"], False)
+            self.set_flash(f"\"{name}\" ({points} points) added. Cosmonauts can pick it now." if active else f"\"{name}\" added (hidden from cosmonauts).", "success")
+        self.active_modal = None
+        self.modal_payload = {}
+
     def execute_submit_extension_request(self, payload: Dict[str, Any]):
         try:
             if isinstance(payload, str) and payload.strip():
@@ -5834,6 +6244,38 @@ if __name__ == "__main__":
             else:
                 body = "<div style='padding:24px; text-align:center; color:var(--frost-navy-50);'>Milestone badge not found.</div>"
 
+        elif self.active_modal == "contribution_option_modal":
+            _opt = store.get_contribution_option(self.modal_payload.get("id", "")) if self.modal_payload.get("id") else None
+            title = "Edit Contribution" if _opt else "Add Contribution"
+            body = render_contribution_option_modal(_opt, sorted({o["criteria"] for o in store.get_contribution_catalog(include_inactive=True)}))
+
+        elif self.active_modal == "contribution_picker":
+            title = "Add Contribution Goals"
+            _mine = {}
+            for _g in store.get_goals(self.current_user.id):
+                if _g.get("catalog_id"):
+                    _mine[_g["catalog_id"]] = _mine.get(_g["catalog_id"], 0) + 1
+            _mgr = store.get_user_by_id(store.resolve_goal_manager(self.current_user.id))
+            body = render_contribution_picker_modal(store.get_contribution_catalog(), _mine, _mgr.name if _mgr else "your reporting manager")
+
+        elif self.active_modal in ("goal_complete", "goal_resubmit", "goal_review", "goal_proof", "goal_verify"):
+            goal = store.get_goal(self.modal_payload.get("goal_id", ""))
+            me_id = self.current_user.id if self.current_user else ""
+            allowed = bool(goal) and (goal["cosmonaut_id"] == me_id or goal["manager_id"] == me_id)
+            title = {"goal_complete": "Complete Goal", "goal_resubmit": "Edit Goal", "goal_review": "Reject Goal" if self.modal_payload.get("mode") == "reject" else "Return Goal",
+                     "goal_proof": "Submitted File", "goal_verify": "Verify Submission"}[self.active_modal]
+            if not allowed:
+                body = "<p style='padding:20px; text-align:center;'>Goal not found.</p>"
+            elif self.active_modal == "goal_complete":
+                body = render_cosmonaut_goal_complete_modal(goal)
+            elif self.active_modal == "goal_resubmit":
+                body = render_goal_resubmit_modal(goal)
+            elif self.active_modal == "goal_review":
+                body = render_goal_review_modal(goal, self.modal_payload.get("mode", "reject"))
+            else:
+                _pn, _pd = store.get_goal_proof(goal["id"])
+                body = render_goal_proof_modal(goal, _pn, _pd, verify=(self.active_modal == "goal_verify" and goal["manager_id"] == me_id and goal["status"] == "in_review"))
+
         elif self.active_modal == "create_cycle_modal":
             title = "Create Performance Cycle"
             cycles_list = store.get_all_cycles()
@@ -5871,8 +6313,10 @@ if __name__ == "__main__":
             modal_dialog_class += " modal-xl modal-lg"
         elif self.active_modal in ["marksheet_modal", "decision_revoke_confirm", "add_material", "edit_material", "badge_approval_confirm", "badge_publish_confirm", "badge_revoke_confirm", "badge_activity_log", "badge_reviewer_manage", "badge_reviewer_return", "create_cycle_modal"]:
             modal_dialog_class += " modal-lg"
-        elif self.active_modal == "submission_portal_modal":
+        elif self.active_modal in ("submission_portal_modal", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal"):
             modal_dialog_class += " modal-form"
+        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker"):
+            modal_dialog_class += " modal-lg"
         elif self.active_modal == "mapping_calendar_modal":
             modal_dialog_class += " modal-cal"
 
@@ -6170,8 +6614,13 @@ if __name__ == "__main__":
                 main_content_html = render_guardian_pillar_placeholder("Earning", selected_cycle_obj)
 
             elif self.current_view == "g_contribution":
-                page_title = "Contribution — Global Cycle View — StarApp"
-                main_content_html = render_guardian_pillar_placeholder("Contribution", selected_cycle_obj)
+                page_title = "Contribution — StarApp"
+                main_content_html = render_guardian_contribution_page(
+                    store.get_contribution_overview(), self.contrib_band, self.contrib_q, self.contrib_limit)
+
+            elif self.current_view == "g_contribution_saved":
+                page_title = "Saved Contributions — StarApp"
+                main_content_html = render_guardian_saved_contributions(store.get_contribution_catalog(include_inactive=True))
 
             elif self.current_view == "g_badge_approval":
                 page_title = "Reviewer Badge Approval — StarApp"
@@ -6539,6 +6988,25 @@ if __name__ == "__main__":
             elif self.current_view == "c_announcements":
                 page_title = "Academy Announcement Center"
                 main_content_html = render_cosmonaut_announcements(store.get_announcements_for_cosmonaut(self.current_user.id), self.current_user.id)
+
+            elif self.current_view == "c_goals":
+                page_title = "Set Goals"
+                _gcid = store.get_effective_read_cycle_id()
+                _gcyc = store.get_cycle(_gcid)
+                _gmgr = store.get_user_by_id(store.resolve_goal_manager(self.current_user.id))
+                main_content_html = render_cosmonaut_goals(
+                    store.get_goals(self.current_user.id), self.cosmonaut_goals_tab,
+                    cycle_name=getattr(_gcyc, "name", "") or "", cycle_end=getattr(_gcyc, "end_date", "") or "",
+                    editable=(_gcid == store.get_active_cycle_id() and getattr(_gcyc, "status", "") in ("active", "evaluating")),
+                    manager_name=_gmgr.name if _gmgr else "your reporting manager", summary=store.goal_summary(self.current_user.id))
+
+            elif self.current_view == "c_insights":
+                page_title = "Dashboard"
+                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user))
+
+            elif self.current_view == "c_reportees":
+                page_title = "Direct Reports"
+                main_content_html = self._render_direct_reports()
 
             elif self.current_view == "c_extensions":
                 page_title = "Deadline Extension Requests"

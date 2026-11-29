@@ -741,7 +741,7 @@ def render_topbar(
 TITLE_HOIST_VIEWS = frozenset({
     "g_badge_approval", "g_mapping", "g_reviews", "g_materials", "g_extensions", "g_announcements", "g_activity",
     "c_submission", "c_results", "c_materials", "c_announcements", "c_extensions", "c_activity",
-    "c_requests", "c_badge_reviews", "g_mapping_badge_detail", "c_badge_review",
+    "c_requests", "c_badge_reviews", "g_mapping_badge_detail", "c_badge_review", "c_goals", "c_reportees", "c_insights", "g_contribution", "g_contribution_saved",
 })
 
 _PAGE_HEADING_RE = re.compile(r"<(h1|h2)\b([^>]*)>(.*?)</\1>", re.S | re.I)
@@ -1180,7 +1180,7 @@ def render_sidebar_actions_footer(current_user, nav_action: str, profile_view: s
 
 
 REVIEWER_BANDS = ("B2", "B3", "B4", "B5", "B6")
-COSMONAUT_REVIEWER_VIEWS = frozenset({"c_badge_reviews", "c_requests", "c_badge_review", "c_assessment_detail"})
+COSMONAUT_REVIEWER_VIEWS = frozenset({"c_badge_reviews", "c_requests", "c_badge_review", "c_assessment_detail", "c_reportees"})
 
 
 def is_reviewer_band(band) -> bool:

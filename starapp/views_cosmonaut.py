@@ -123,6 +123,12 @@ def render_cosmonaut_sidebar(
                 "label": "Review Requests",
                 "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
                 "badge": pending_requests_count
+            },
+            {
+                "id": "c_reportees",
+                "label": "Direct Reports",
+                "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+                "badge": _reportees_badge(current_user)
             }
         ])
 
@@ -131,12 +137,15 @@ def render_cosmonaut_sidebar(
         {"id": "c_submission", "label": "Badges", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>', "badge": 0},
         {"id": "c_results", "label": "Assessment Marksheet", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>', "badge": 0},
         {"id": "c_extensions", "label": "Deadline Extension", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>', "badge": 0},
+        {"id": "c_goals", "label": "Set Goals", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>', "badge": _goals_badge(current_user)},
     ])
 
+    nav_items.append({"id": "c_insights", "label": "Dashboard", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>', "badge": 0})
     _by_id = {i["id"]: i for i in nav_items}
-    _order = ["c_submission", "c_results", "c_extensions"]
+    _order = ["c_submission", "c_results", "c_extensions", "c_goals"]
     if is_eligible:
-        _order += ["c_badge_reviews", "c_requests"]
+        _order += ["c_badge_reviews", "c_requests", "c_reportees"]
+    _order.append("c_insights")                       # the Dashboard is the last item for everyone in the Cosmonaut portal
     # Profile is compulsory for everyone: it is the "View Profile" link pinned to the bottom of the sidebar.
     nav_items = [_by_id[i] for i in _order if i in _by_id]
 
@@ -3478,6 +3487,603 @@ def render_cosmonaut_materials(
 # ==============================================================================
 # 6.9 DEADLINE EXTENSION REQUESTS
 # ==============================================================================
+
+def _goals_badge(user) -> int:
+    from starapp.storage import store
+    try:
+        return store.count_goals_needing_action(user.id)
+    except Exception:
+        return 0
+
+
+def _reportees_badge(user) -> int:
+    from starapp.storage import store
+    try:
+        return store.count_manager_attention(user.id)
+    except Exception:
+        return 0
+
+
+_GOAL_SECTIONS = (
+    ("learning", "Learning Goals", "book", "What you want to learn: modules, skills and study targets for this cycle.",
+     "e.g. Finish the Signals Foundations learning modules"),
+    ("earning", "Earning Goals", "dollar", "What you want to earn: the badges and scores you are working toward.",
+     "e.g. Earn B1-SIG-01 with at least 80%"),
+    ("contribution", "Contribution Goals", "users", "How you will give back: reviews, mentoring and sharing what you learn.",
+     "e.g. Present my project learnings to the cohort"),
+)
+
+
+def _uname(user_id: str) -> str:
+    from starapp.storage import store
+    u = store.get_user_by_id(user_id) if user_id else None
+    return u.name if u else (user_id or "")
+
+
+_GOAL_STATUS = {
+    "pending": ("Pending approval", "is-wait", "clock"),
+    "approved": ("Approved", "is-ok", "check_circle"),
+    "rejected": ("Rejected", "is-bad", "x"),
+    "completed": ("Completed", "is-info", "check"),
+    "in_review": ("Submitted for evaluation", "is-wait", "send"),
+    "returned": ("Returned", "is-bad", "refresh"),
+    "accepted": ("Completed", "is-good", "award"),
+}
+
+
+def _goal_chip(text: str, cls: str = "", icon: str = "") -> str:
+    return f'<span class="gl-chip {cls}">{get_icon(icon, 13) if icon else ""}<span>{escape(text)}</span></span>'
+
+
+def _goal_status_chips(g: Dict[str, Any], mgr_name: str, points_in_chip: bool = True) -> List[str]:
+    """The chips that describe where a goal is in its life (shared by the cosmonaut page and the manager's window)."""
+    st = g["status"]
+    label, cls, icon = _GOAL_STATUS[st]
+    chips = []
+    if st == "pending":
+        chips.append(_goal_chip(f"Pending approval by {mgr_name}", cls, icon))
+    elif st == "approved":
+        chips.append(_goal_chip(f"Approved by {_uname(g['decided_by']) or mgr_name}", cls, icon))
+    elif st == "rejected":
+        chips.append(_goal_chip(f"Rejected by {_uname(g['decided_by']) or mgr_name}", cls, icon))
+    elif st == "completed":
+        chips.append(_goal_chip(f"Completed {format_ist(g.get('completed_at', ''), year=False)} - not submitted yet", cls, icon))
+    elif st == "in_review":
+        chips.append(_goal_chip(f"Submitted {format_ist(g.get('submitted_at', ''), year=False)} - awaiting approval by {mgr_name}", cls, icon))
+    elif st == "returned":
+        chips.append(_goal_chip(f"Returned by {_uname(g['evaluated_by']) or mgr_name}", cls, icon))
+    elif st == "accepted":
+        chips.append(_goal_chip(f"Completed - approved by {_uname(g['evaluated_by']) or mgr_name}" + (f" - +{g['points']} points" if points_in_chip else ""), cls, icon))
+    return chips
+
+
+def _goal_date_chips(g: Dict[str, Any]) -> List[str]:
+    """When the manager acted on a goal (approved / rejected / returned / approved as completed), with the date and the time in IST."""
+    ts = {"approved": g.get("decided_at"), "rejected": g.get("decided_at"), "returned": g.get("evaluated_at"), "accepted": g.get("evaluated_at")}.get(g["status"], "")
+    txt = format_ist(ts) if ts else ""
+    return [_goal_chip(txt, "", "calendar")] if txt else []
+
+
+def _goal_meta_chips(g: Dict[str, Any]) -> List[str]:
+    """A contribution goal shows its criteria and the points it is worth (taken from the Guardian's list when it was picked)."""
+    if not g.get("catalog_id"):
+        return []
+    return [_goal_chip(g.get("criteria", ""), "", "layers"), _goal_chip(f"{g.get('point_value', 0)} points", "is-points", "star")]
+
+
+def _goal_tree_parent(title: str, gs: List[Dict[str, Any]], branches: str, to_review: int = 0) -> str:
+    """A parent glass card (same as the reviewer's Upcoming Reviews) with its goals on the connected-dot tree below it."""
+    earned = sum(x.get("points", 0) for x in gs if x["status"] == "accepted")
+    possible = sum(x.get("point_value", 0) for x in gs)
+    review = (f'<div class="rv-fact is-attn"><div class="rv-fact-lbl">To review</div><div class="rv-fact-val">{to_review}</div></div>' if to_review else "")
+    return f"""
+        <div class="rv-badge-card cg-parent">
+            <div class="rv-badge-head is-static">
+                <div class="rv-badge-id"><div class="rv-badge-title" role="heading" aria-level="4">{escape(title)}</div></div>
+                <div class="rv-badge-facts">
+                    {review}
+                    <div class="rv-fact"><div class="rv-fact-lbl">Goals</div><div class="rv-fact-val">{len(gs)}</div></div>
+                    <div class="rv-fact"><div class="rv-fact-lbl">Points</div><div class="rv-fact-val">{earned} / {possible}</div></div>
+                </div>
+            </div>
+            <div class="rv-tree"><div class="asm-tree-cosmo-list cg-tree">{branches}</div></div>
+        </div>"""
+
+
+def _goal_times(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """catalog_id -> ({goal_id: nth}, how many): which time of a repeated contribution a goal is."""
+    times: Dict[str, Any] = {}
+    for cat_id in {x["catalog_id"] for x in items if x.get("catalog_id")}:
+        same = sorted((x for x in items if x.get("catalog_id") == cat_id), key=lambda x: (x["created_at"], x["id"]))
+        times[cat_id] = ({x["id"]: n for n, x in enumerate(same, 1)}, len(same))
+    return times
+
+
+def _manager_goal_branch(g: Dict[str, Any], times: Dict[str, Any], editable: bool, mgr_name: str) -> str:
+    """One goal of a reportee on the tree: what it is and where it stands on the left; its points and the manager's buttons on the right."""
+    st = g["status"]
+    gid = escape(g["id"])
+    chips = _goal_status_chips(g, mgr_name, points_in_chip=False) + _goal_date_chips(g)
+    if g.get("catalog_id") and times.get(g["catalog_id"], ({}, 0))[1] > 1:
+        chips.insert(0, _goal_chip(f"Time {times[g['catalog_id']][0].get(g['id'], 1)} of {times[g['catalog_id']][1]}", "is-info", "refresh"))
+    acts = []
+    if editable and st == "pending":
+        acts.append(f'<button type="button" class="btn-metal gl-complete" onclick="window.StarAppBridge.dispatchAction(\'approve_cosmonaut_goal\', \'{gid}\')">{get_icon("check_circle", 15)}<span>Approve</span></button>')
+        acts.append(f'<button type="button" class="btn-secondary gl-complete is-danger" onclick="window.StarAppBridge.dispatchAction(\'open_goal_review_modal\', JSON.stringify({{goal_id:\'{gid}\', mode:\'reject\'}}))">{get_icon("x", 15)}<span>Reject</span></button>')
+    elif editable and st == "in_review":
+        acts.append(f'<button type="button" class="btn-metal gl-complete" onclick="window.StarAppBridge.dispatchAction(\'open_goal_verify_modal\', \'{gid}\')">{get_icon("eye", 15)}<span>Review submission</span></button>')
+    earned = st == "accepted"
+    pts = f'<span class="cg-pts{" is-earned" if earned else ""}" title="{"Points awarded" if earned else "Points when approved"}">{"+" if earned else ""}{g.get("points") if earned else g.get("point_value", 0)} <small>pts</small></span>'
+    return f"""
+            <div class="asm-tree-cosmo-branch is-{st}">
+                <span class="asm-elbow" aria-hidden="true"></span>
+                <div class="cg-card is-{st}">
+                    <div class="gl-item-main">
+                        <div class="gl-item-title">{escape(g["title"])}</div>
+                        {_goal_note_block(g)}
+                        <div class="gl-chips">{"".join(chips)}{_goal_file_button(g)}</div>
+                    </div>
+                    <div class="cg-side">{pts}<div class="gl-actions cg-actions">{"".join(acts)}</div></div>
+                </div>
+            </div>"""
+
+
+def _manager_goal_tree(items: List[Dict[str, Any]], key: str, label: str, editable: bool, mgr_name: str) -> List[str]:
+    """The manager's goals of one section on the connected-dot tree: a parent per criteria (Contribution) or one for the section (Learning / Earning)."""
+    times = _goal_times(items)
+    if key == "contribution":
+        from starapp.storage import store as _store
+        crit_order: List[str] = []
+        for o in _store.get_contribution_catalog(include_inactive=True):
+            if o["criteria"] not in crit_order:
+                crit_order.append(o["criteria"])
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        for g in sorted(items, key=lambda x: (x["created_at"], x["id"])):
+            groups.setdefault(g.get("criteria") or g.get("detail") or "Other", []).append(g)
+        ordered = [(k, groups[k]) for k in sorted(groups, key=lambda k: (crit_order.index(k) if k in crit_order else 999, k))]
+    else:
+        prio = {"pending": 0, "in_review": 1, "returned": 2, "rejected": 3, "approved": 4, "completed": 5, "accepted": 6}
+        ordered = [(label, sorted(items, key=lambda x: (prio.get(x["status"], 9), x["created_at"])))] if items else []
+    return [_goal_tree_parent(title, gs, "".join(_manager_goal_branch(g, times, editable, mgr_name) for g in gs),
+                              to_review=sum(1 for g in gs if g["status"] in ("pending", "in_review"))) for title, gs in ordered]
+
+
+def _goal_note_block(g: Dict[str, Any]) -> str:
+    out = ""
+    if g["status"] == "rejected" and g.get("decision_note"):
+        out += f'<div class="gl-reason is-bad"><b>Why it was rejected</b><span>{escape(g["decision_note"])}</span></div>'
+    if g["status"] == "returned" and g.get("evaluation_note"):
+        out += f'<div class="gl-reason is-bad"><b>Why it was returned</b><span>{escape(g["evaluation_note"])}</span></div>'
+    if g.get("completion_note") and g["status"] in ("completed", "in_review", "returned", "accepted"):
+        out += f'<div class="gl-item-note">{escape(g["completion_note"])}</div>'
+    return out
+
+
+def _goal_file_button(g: Dict[str, Any]) -> str:
+    if not g.get("proof_name"):
+        return ""
+    return (f'<button type="button" class="gl-file" title="View the submitted file" onclick="window.StarAppBridge.dispatchAction(\'open_goal_proof_modal\', \'{escape(g["id"])}\')">'
+            f'{get_icon("file_text", 13)}<span>{escape(g["proof_name"])}</span></button>')
+
+
+def _goal_tabs(items_by_cat: Dict[str, List[Dict[str, Any]]], active_tab: str, action: str, count_statuses: tuple) -> str:
+    tabs = []
+    for key, label, icon, _desc, _ph in _GOAL_SECTIONS:
+        n = sum(1 for g in items_by_cat[key] if g["status"] in count_statuses)
+        is_on = key == active_tab
+        tabs.append(
+            f'<button type="button" class="gl-tab{" is-active" if is_on else ""}" role="tab" aria-selected="{"true" if is_on else "false"}" '
+            f'onclick="window.StarAppBridge.dispatchAction(\'{action}\', \'{key}\')">'
+            f'<span class="gl-tab-ico">{get_icon(icon, 18)}</span><span class="gl-tab-lbl">{label}</span>'
+            f'<span class="gl-tab-count" title="{n} need attention">{n}</span></button>')
+    return f'<div class="gl-tabs" role="tablist" aria-label="Goal sections">{"".join(tabs)}</div>'
+
+
+def _goal_points_card(summary: Dict[str, Any], key: str = "learning") -> str:
+    """The Points pill (same pill style as the section tabs) for the OPEN section only: Learning, Earning and Contribution each show their own points."""
+    cat = (summary.get("categories") or {}).get(key) or {"total": 0, "accepted": 0, "points": 0, "possible": 0}
+    done = cat["total"] > 0 and cat["accepted"] == cat["total"]
+    label = {"learning": "Learning", "earning": "Earning", "contribution": "Contribution"}.get(key, "")
+    tip = ("Each Learning and Earning goal is worth 10 points." if key != "contribution" else "A Contribution goal is worth the points listed for it.") + \
+          " Points are awarded when your reporting manager approves the goal."
+    return (f'<div class="gl-points{" is-done" if done else ""}" role="status" aria-label="{label} points" title="{tip}">'
+            f'<span class="gl-tab-ico">{get_icon("star", 18)}</span><span class="gl-tab-lbl">{label} points</span>'
+            f'<span class="gl-tab-count">{cat["points"]} / {cat["possible"]}</span></div>')
+
+
+def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True,
+                           manager_name: str = "your reporting manager", summary: Optional[Dict[str, Any]] = None) -> str:
+    """
+    Set Goals page: Learning / Earning / Contribution as pill tabs and a Points card (top right). Add a goal (no date: it belongs to the active cycle and
+    is due when the cycle ends) -> it goes to the reporting manager -> approved (or rejected with a reason: edit and resubmit) -> Complete it with a
+    file or image and a note -> that goes straight to the manager, who verifies it and approves it (+10 points) and the goal shows Completed.
+    """
+    import datetime as _dt
+    summary = summary or {"total": 0, "accepted": 0, "points": 0, "possible": 0, "set_status": "none", "counts": {}}
+    today = _dt.date.today().isoformat()
+    keys = [k for k, *_ in _GOAL_SECTIONS]
+    active_tab = active_tab if active_tab in keys else "learning"
+    by_cat = {k: [g for g in goals if g.get("category") == k] for k in keys}
+    try:
+        due_txt = _dt.date.fromisoformat(cycle_end).strftime("%d %b %Y") if cycle_end else ""
+    except Exception:
+        due_txt = cycle_end or ""
+    overdue_all = bool(cycle_end) and cycle_end < today
+
+    key, label, icon, _desc, placeholder = next(sec for sec in _GOAL_SECTIONS if sec[0] == active_tab)
+    items = by_cat[key]
+    order = {"rejected": 0, "returned": 1, "approved": 2, "pending": 3, "in_review": 4, "completed": 4, "accepted": 5}
+
+    times: Dict[str, Any] = {}                                                      # catalog_id -> ({goal_id: nth}, how many in this cycle)
+    for cat_id in {x["catalog_id"] for x in items if x.get("catalog_id")}:
+        same = sorted((x for x in items if x.get("catalog_id") == cat_id), key=lambda x: (x["created_at"], x["id"]))
+        times[cat_id] = ({x["id"]: n for n, x in enumerate(same, 1)}, len(same))
+
+    def row_html(g: Dict[str, Any], grouped: bool = False) -> str:
+        st = g["status"]
+        gid = escape(g["id"])
+        chips = _goal_status_chips(g, manager_name, points_in_chip=not grouped) + ([] if grouped else _goal_meta_chips(g)) + _goal_date_chips(g)
+        if g.get("catalog_id") and times.get(g["catalog_id"], (0, 0))[1] > 1:          # the same contribution done more than once: which time is this?
+            chips.insert(0, _goal_chip(f"Time {times[g['catalog_id']][0].get(g['id'], 1)} of {times[g['catalog_id']][1]}", "is-info", "refresh"))
+        if st in ("approved", "returned", "pending") and due_txt:
+            chips.append(_goal_chip(f'{"Overdue - " if overdue_all else "Due "}{due_txt}', "is-overdue" if overdue_all else "", "calendar"))
+        action_html = ""
+        if editable and st in ("approved", "returned"):
+            action_html = (f'<button type="button" class="btn-metal gl-complete" onclick="window.StarAppBridge.dispatchAction(\'open_goal_complete_modal\', \'{gid}\')">'
+                           f'{get_icon("check_circle", 15)}<span>{"Redo" if st == "returned" else "Complete"}</span></button>')
+        elif editable and st == "rejected":
+            action_html = (f'<button type="button" class="btn-metal gl-complete" onclick="window.StarAppBridge.dispatchAction(\'open_goal_resubmit_modal\', \'{gid}\')">'
+                           f'{get_icon("edit", 15)}<span>Edit &amp; resubmit</span></button>')
+        icon_name = "check" if st == "accepted" else ("x" if st == "rejected" else "target")
+        pts_html = ""
+        if grouped:
+            earned = st == "accepted"
+            pts_html = f'<span class="cg-pts{" is-earned" if earned else ""}" title="{"Points earned" if earned else "Points when approved"}">{"+" if earned else ""}{g.get("points") if earned else g.get("point_value", 0)} <small>pts</small></span>'
+        side = f'<div class="cg-side">{pts_html}{action_html}</div>' if grouped else action_html
+        if grouped:                                    # a branch of the connected-dot tree: elbow + dot on the line, the goal as a card
+            return f"""
+            <div class="asm-tree-cosmo-branch is-{st}">
+                <span class="asm-elbow" aria-hidden="true"></span>
+                <div class="cg-card is-{st}">
+                    <div class="gl-item-main">
+                        <div class="gl-item-title">{escape(g["title"])}</div>
+                        {_goal_note_block(g)}
+                        <div class="gl-chips">{"".join(chips)}{_goal_file_button(g)}</div>
+                    </div>
+                    {side}
+                </div>
+            </div>"""
+        return f"""
+        <div class="gl-item is-{st}">
+            <span class="gl-state">{get_icon(icon_name, 16)}</span>
+            <div class="gl-item-main">
+                <div class="gl-item-title">{escape(g["title"])}</div>
+                {_goal_note_block(g)}
+                <div class="gl-chips">{"".join(chips)}{_goal_file_button(g)}</div>
+            </div>
+            {side}
+        </div>"""
+
+    ordered_items = sorted(items, key=lambda x: (order.get(x["status"], 9), x["created_at"]))
+    if key == "contribution":
+        # contribution goals: one card per criteria (the Guardian's order), each with its goals, their points and the group's points
+        from starapp.storage import store as _store
+        crit_order = []
+        for o in _store.get_contribution_catalog(include_inactive=True):
+            if o["criteria"] not in crit_order:
+                crit_order.append(o["criteria"])
+        groups: Dict[str, List[Dict[str, Any]]] = {}
+        for g in sorted(items, key=lambda x: (x["created_at"], x["id"])):        # in the order they were picked, so "Time 1 of 3 / 2 of 3 / 3 of 3" read in sequence
+            groups.setdefault(g.get("criteria") or g.get("detail") or "Other", []).append(g)
+        rows = []
+        for criteria in sorted(groups, key=lambda k: (crit_order.index(k) if k in crit_order else 999, k)):
+            gs = groups[criteria]
+            earned = sum(x.get("points", 0) for x in gs if x["status"] == "accepted")
+            possible = sum(x.get("point_value", 0) for x in gs)
+            rows.append(_goal_tree_parent(criteria, gs, "".join(row_html(g, True) for g in gs)))
+    else:
+        rows = [row_html(g) for g in ordered_items]
+    empty = f"""
+        <div class="gl-empty">
+            <span class="gl-empty-ico">{get_icon(icon, 26)}</span>
+            <div class="gl-empty-title">No {escape(label.lower())} yet</div>
+            <p>{("Click Add contribution to choose from the list. Each one goes to " + escape(manager_name) + " for approval." if key == "contribution" else "Add your first goal above. It goes to " + escape(manager_name) + " for approval.") if editable else "No goals were set in this cycle."}</p>
+        </div>"""
+    form = f"""
+            <form class="gl-form" onsubmit="event.preventDefault(); var f=this; window.StarAppBridge.dispatchAction('add_cosmonaut_goal', JSON.stringify({{category:'{key}', title:f.elements['title'].value}}));">
+                <input class="liquid-glass-control gl-in-title" name="title" type="text" maxlength="120" required placeholder="{escape(placeholder)}" aria-label="Goal title" autocomplete="off">
+                <button type="submit" class="btn-metal gl-add">{get_icon("plus", 15)}<span>Add goal</span></button>
+            </form>""" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>'
+
+    if key == "contribution" and editable:
+        form = (f'<div class="gl-addbar"><span class="gl-addbar-txt">Choose from the contribution goals set by the Guardian. You can pick the same goal again later and earn its points every time.</span>'
+                f'<button type="button" class="btn-metal gl-add" onclick="window.StarAppBridge.dispatchAction(\'open_contribution_picker\', \'{{}}\')">{get_icon("plus", 15)}<span>Add contribution</span></button></div>')
+    return f"""
+    <div class="gl-page">
+        <h2 class="gl-page-title">Set Goals</h2>
+        <div class="gl-toprow">
+            {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"))}
+            {_goal_points_card(summary, active_tab)}
+        </div>
+
+        <section class="gl-panel" role="tabpanel">
+            <div class="gl-panel-head">
+                <span class="gl-panel-ico">{get_icon(icon, 22)}</span>
+                <div class="gl-panel-txt"><div class="gl-panel-title" role="heading" aria-level="3">{escape(label)}</div></div>
+            </div>
+            {form}
+            <div class="gl-list">{"".join(rows) if rows else empty}</div>
+        </section>
+    </div>
+    """
+
+
+def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]], selected: Optional[Any], goals: List[Dict[str, Any]], summary: Dict[str, Any],
+                          active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True, manager_id: str = "",
+                          query: str = "", mode: str = "all", limit: int = 15) -> str:
+    """
+    Direct Reports (B2-B6, and the Guardian for B6 / unmapped people): pick a reportee on the left; their goals open in the window on the right,
+    where the manager monitors, approves / rejects new goals, and evaluates (accept = 10 points / return) what was submitted.
+    """
+    keys = [k for k, *_ in _GOAL_SECTIONS]
+    active_tab = active_tab if active_tab in keys else "learning"
+    if not reports:
+        return f"""
+    <div class="dr-page">
+        <h2 class="gl-page-title">Direct Reports</h2>
+        <div class="gl-empty"><span class="gl-empty-ico">{get_icon("users", 26)}</span><div class="gl-empty-title">No one reports to you yet</div>
+        <p>People who report to you appear here, with the goals they set for approval and evaluation.</p></div>
+    </div>"""
+    def attn(u) -> int:
+        cn = counts.get(u.id, {})
+        return cn.get("pending", 0) + cn.get("in_review", 0)
+
+    # people who need the manager first, then by name; then the search / filter, then the page size (the list stays light with 100+ people)
+    ordered = sorted(reports, key=lambda u: (-attn(u), str(u.name).lower()))
+    total_attn = sum(1 for u in ordered if attn(u))
+    pending_all = sum(counts.get(u.id, {}).get("pending", 0) for u in ordered)
+    review_all = sum(counts.get(u.id, {}).get("in_review", 0) for u in ordered)
+    q = (query or "").strip().lower()
+    matches = [u for u in ordered if (not q or q in f"{u.name} {getattr(u, 'band', '')} {getattr(u, 'learning_track', '')} {getattr(u, 'role', '')}".lower())
+               and (mode != "attention" or attn(u))]
+    shown = matches[:max(1, limit)]
+    cards = []
+    for u in shown:
+        cn = counts.get(u.id, {})
+        chips = []
+        if cn.get("pending"):
+            chips.append(f'<span class="dr-pill is-wait">{cn["pending"]} to approve</span>')
+        if cn.get("in_review"):
+            chips.append(f'<span class="dr-pill is-wait">{cn["in_review"]} to evaluate</span>')
+        if not chips:
+            tot = sum(cn.values())
+            chips.append(f'<span class="dr-pill">{tot} goal{"s" if tot != 1 else ""}</span>' if tot else '<span class="dr-pill">No goals yet</span>')
+        initials = "".join(w[0] for w in str(u.name).split()[:2]).upper() or "?"
+        on = selected is not None and u.id == selected.id
+        cards.append(
+            f'<button type="button" class="dr-card{" is-active" if on else ""}{" has-attn" if attn(u) else ""}" onclick="window.StarAppBridge.dispatchAction(\'select_reportee\', \'{escape(u.id)}\')">'
+            f'<span class="dr-avatar">{escape(initials)}</span><span class="dr-card-txt"><b>{escape(u.name)}</b>'
+            f'<small>{escape(str(getattr(u, "band", "")))} &middot; {escape(str(getattr(u, "learning_track", "") or getattr(u, "role", "")))}</small>'
+            f'<span class="dr-pills">{"".join(chips)}</span></span></button>')
+    more = ""
+    if len(matches) > len(shown):
+        more = (f'<button type="button" class="btn-secondary dr-more" onclick="window.StarAppBridge.dispatchAction(\'show_more_reportees\', \'{{}}\')">'
+                f'Show more ({len(matches) - len(shown)} left)</button>')
+    no_match = '<div class="dr-nomatch">No one matches. Clear the search or the filter.</div>' if not matches else ""
+
+    def chip(label: str, value: str, n: int) -> str:
+        on = (mode == "attention") == (value == "attention")
+        return (f'<button type="button" class="dr-chip{" is-on" if on else ""}" onclick="window.StarAppBridge.dispatchAction(\'set_reportee_filter\', '
+                f'JSON.stringify({{q:{escape(json.dumps(query or ""))}, mode:\'{value}\'}}))">{label} <b>{n}</b></button>')
+
+    clear = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'set_reportee_filter\', JSON.stringify({{q:\'\', mode:\'{"attention" if mode == "attention" else "all"}\'}}))">'
+             f'{get_icon("x", 14)}</button>') if query else ""
+    side = f"""
+            <aside class="dr-side" aria-label="Direct reports">
+                <div class="dr-side-head">
+                    <div class="dr-totals"><b>{len(reports)}</b> reportee{"s" if len(reports) != 1 else ""}
+                        &middot; <span class="{"is-attn" if (pending_all or review_all) else ""}">{pending_all} to approve &middot; {review_all} to evaluate</span></div>
+                    <form class="dr-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('set_reportee_filter', JSON.stringify({{q:this.elements['q'].value, mode:'{"attention" if mode == "attention" else "all"}'}}));">
+                        <span class="dr-search-ico">{get_icon("search", 15)}</span>
+                        <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search name, band or role" aria-label="Search reportees" autocomplete="off">
+                        {clear}
+                    </form>
+                    <div class="dr-chips">{chip("All", "all", len(reports))}{chip("Needs attention", "attention", total_attn)}</div>
+                </div>
+                <div class="dr-list">{"".join(cards)}{no_match}{more}</div>
+            </aside>"""
+
+    by_cat = {k: [g for g in goals if g.get("category") == k] for k in keys}
+    key, label, icon, desc, _ph = next(sec for sec in _GOAL_SECTIONS if sec[0] == active_tab)
+    order = {"pending": 0, "in_review": 1, "returned": 2, "rejected": 3, "approved": 4, "completed": 5, "accepted": 6}
+    rows = _manager_goal_tree(by_cat[key], key, label, editable, _uname(manager_id))
+    empty = f'<div class="gl-empty"><span class="gl-empty-ico">{get_icon(icon, 26)}</span><div class="gl-empty-title">No {escape(label.lower())} set yet</div></div>'
+    try:
+        import datetime as _dt
+        due_txt = _dt.date.fromisoformat(cycle_end).strftime("%d %b %Y") if cycle_end else ""
+    except Exception:
+        due_txt = cycle_end or ""
+    window = ""
+    if selected is not None:
+        initials = "".join(w[0] for w in str(selected.name).split()[:2]).upper() or "?"
+        window = f"""
+        <section class="dr-window" aria-label="Goals of {escape(selected.name)}">
+            <div class="dr-window-head">
+                <span class="dr-avatar is-lg">{escape(initials)}</span>
+                <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div></div>
+                {_goal_points_card(summary, active_tab)}
+            </div>
+            {_goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"))}
+            {"" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>'}
+            <div class="gl-list">{"".join(rows) if rows else empty}</div>
+        </section>"""
+    return f"""
+    <div class="dr-page">
+        <h2 class="gl-page-title">Direct Reports</h2>
+        <div class="dr-layout">
+            {side}
+            {window}
+        </div>
+    </div>
+    """
+
+
+def render_cosmonaut_goal_complete_modal(goal: Dict[str, Any]) -> str:
+    """The Complete Goal dialog: upload a file or image and/or write a note, then Submit (StarAppBridge.submitGoalCompletion)."""
+    why = (f'<div class="gl-reason is-bad"><b>Returned by {escape(_uname(goal.get("evaluated_by", "")))}</b><span>{escape(goal.get("evaluation_note", ""))}</span></div>'
+           if goal.get("status") == "returned" and goal.get("evaluation_note") else "")
+    return f"""
+    <div class="sd-wrap">
+        <div class="sd-head">
+            <span class="sd-head-ico">{get_icon("check_circle", 22)}</span>
+            <div class="sd-heading" role="heading" aria-level="3">{escape(goal["title"])}</div>
+        </div>
+        {why}
+        <form id="goal-complete-form" onsubmit="event.preventDefault(); window.StarAppBridge.submitGoalCompletion();">
+            <input type="hidden" id="goal-complete-id" value="{escape(goal["id"])}">
+            {_sd_file_field("goal-proof-file", "Upload file or image", "file_text", "image/*,.pdf,.doc,.docx,.txt,.zip", "violet")}
+            <label class="sd-row sd-link" for="goal-note">
+                <span class="sd-ico is-dark">{get_icon("edit", 22)}</span>
+                <span class="sd-row-txt"><b>Note</b>
+                    <textarea id="goal-note" class="sd-input sd-note" rows="4" maxlength="1000" placeholder="What did you do to reach this goal?"></textarea></span>
+            </label>
+            <div class="sd-error" id="goal-complete-error" role="alert" hidden></div>
+            <div class="sd-footer">
+                <button type="submit" class="btn-metal sd-submit">{get_icon("send", 15)}<span>Submit</span></button>
+            </div>
+        </form>
+    </div>
+    """
+
+
+def render_goal_resubmit_modal(goal: Dict[str, Any]) -> str:
+    """A rejected goal: read the manager's reason, fix the title, send it for approval again."""
+    gid = escape(goal["id"])
+    return f"""
+    <div class="sd-wrap">
+        <div class="sd-head"><span class="sd-head-ico">{get_icon("edit", 22)}</span><div class="sd-heading" role="heading" aria-level="3">Update your goal</div></div>
+        <div class="gl-reason is-bad"><b>Rejected by {escape(_uname(goal.get("decided_by", "")))}</b><span>{escape(goal.get("decision_note", "")) or "No reason was given."}</span></div>
+        <form onsubmit="event.preventDefault(); var f=this; window.StarAppBridge.dispatchAction('resubmit_cosmonaut_goal', JSON.stringify({{goal_id:'{gid}', title:f.elements['title'].value}}));">
+            <label class="sd-row sd-link" for="goal-resubmit-title">
+                <span class="sd-ico is-dark">{get_icon("target", 22)}</span>
+                <span class="sd-row-txt"><b>Goal</b>
+                    <input id="goal-resubmit-title" name="title" class="sd-input" type="text" maxlength="120" required value="{escape(goal["title"])}" autocomplete="off"{" readonly" if goal.get("catalog_id") else ""}></span>
+            </label>
+            <div class="sd-footer"><button type="submit" class="btn-metal sd-submit">{get_icon("send", 15)}<span>Resubmit for approval</span></button></div>
+        </form>
+    </div>
+    """
+
+
+def render_contribution_picker_modal(catalog: List[Dict[str, Any]], mine: Dict[str, int], manager_name: str) -> str:
+    """Pick contribution goals from the Guardian's list (checkboxes, grouped by criteria, with their points). Each ticked goal becomes a goal for the manager to approve."""
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for o in catalog:
+        groups.setdefault(o["criteria"], []).append(o)
+    sections = []
+    for criteria, items in groups.items():
+        rows = "".join(f"""
+                <div class="cp-opt">
+                    <label class="cp-opt-main">
+                        <input type="checkbox" name="opt" value="{escape(o['id'])}" data-points="{o['points']}" onchange="window.StarAppBridge.updateContributionPick(this.form)">
+                        <span class="cp-opt-name">{escape(o['name'])}</span>
+                    </label>
+                    {f'<span class="cp-opt-times" title="Already picked this cycle">picked {mine[o["id"]]}x</span>' if mine.get(o['id']) else ''}
+                    <span class="cp-qty" title="How many times you will do it">
+                        <button type="button" class="cp-qty-btn" aria-label="Fewer" onclick="window.StarAppBridge.stepContributionQty(this, -1)">&minus;</button>
+                        <input type="number" class="cp-qty-in" name="qty" min="1" max="10" value="1" aria-label="Times" onchange="window.StarAppBridge.updateContributionPick(this.form)">
+                        <button type="button" class="cp-qty-btn" aria-label="More" onclick="window.StarAppBridge.stepContributionQty(this, 1)">+</button>
+                    </span>
+                    <span class="cp-opt-pts">{o['points']} pts</span>
+                </div>""" for o in items)
+        sections.append(f'<section class="cp-group"><div class="cp-group-title" role="heading" aria-level="4">{escape(criteria)}</div><div class="cp-opts">{rows}</div></section>')
+    empty = '<div class="gl-empty"><div class="gl-empty-title">No contribution goals are available yet</div><p>The Guardian has not added any.</p></div>'
+    return f"""
+    <div class="sd-wrap cp-wrap">
+        <div class="sd-head"><span class="sd-head-ico">{get_icon("users", 22)}</span><div class="sd-heading" role="heading" aria-level="3">Choose your contribution goals</div></div>
+        <p class="cp-hint">Tick what you want to work on and set how many times you will do it (for example Process Optimization twice). Each one goes to <b>{escape(manager_name)}</b> for approval and pays the points shown every time it is completed and approved.</p>
+        <form class="cp-form" onsubmit="event.preventDefault(); var items=Array.prototype.map.call(this.querySelectorAll('.cp-opt'), function(r){{var c=r.querySelector('input[name=opt]'); return c&&c.checked?{{id:c.value, qty:parseInt(r.querySelector('input[name=qty]').value,10)||0}}:null;}}).filter(Boolean); window.StarAppBridge.dispatchAction('add_contribution_goals', JSON.stringify({{items:items}}));">
+            <div class="cp-groups">{"".join(sections) if sections else empty}</div>
+            <div class="sd-footer cp-footer">
+                <span class="cp-summary" id="cp-summary">Nothing selected</span>
+                <button type="submit" class="btn-metal sd-submit" id="cp-submit" disabled>{get_icon("plus", 15)}<span>Add selected</span></button>
+            </div>
+        </form>
+    </div>
+    """
+
+
+def render_goal_review_modal(goal: Dict[str, Any], mode: str) -> str:
+    """The manager rejects a new goal / returns a submitted one: a reason is required so the cosmonaut knows what to change."""
+    reject = mode == "reject"
+    action = "reject_cosmonaut_goal" if reject else "return_cosmonaut_goal"
+    gid = escape(goal["id"])
+    context = ""
+    if not reject:
+        context = (f'<div class="gl-item-note">{escape(goal.get("completion_note", ""))}</div>' if goal.get("completion_note") else "") + (_goal_file_button(goal))
+    return f"""
+    <div class="sd-wrap">
+        <div class="sd-head"><span class="sd-head-ico">{get_icon("x" if reject else "refresh", 22)}</span><div class="sd-heading" role="heading" aria-level="3">{escape(goal["title"])}</div></div>
+        {context}
+        <form onsubmit="event.preventDefault(); var f=this; window.StarAppBridge.dispatchAction('{action}', JSON.stringify({{goal_id:'{gid}', note:f.elements['note'].value}}));">
+            <label class="sd-row sd-link" for="goal-review-note">
+                <span class="sd-ico is-dark">{get_icon("edit", 22)}</span>
+                <span class="sd-row-txt"><b>{"Why is it rejected?" if reject else "What needs to be redone?"}</b>
+                    <textarea id="goal-review-note" name="note" class="sd-input sd-note" rows="4" maxlength="500" required placeholder="A short reason the cosmonaut can act on"></textarea></span>
+            </label>
+            <div class="sd-footer"><button type="submit" class="btn-metal sd-submit">{get_icon("send", 15)}<span>{"Reject goal" if reject else "Return goal"}</span></button></div>
+        </form>
+    </div>
+    """
+
+
+_MOUNT_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+
+def render_goal_proof_modal(goal: Dict[str, Any], name: str, data_url: str, verify: bool = False) -> str:
+    """
+    Shows what was submitted for a goal (the data is only put in a page when someone asks to see it): images inline, PDFs and text files in an inline
+    viewer (StarAppBridge.mountProof turns the data into a blob URL), any other file as a card with Download. verify=True: the manager's review,
+    with Approve (+10 points) / Return under the file.
+    """
+    who = _uname(goal.get("cosmonaut_id", ""))
+    note = (f'<div class="gl-verify-note"><b>Note from {escape(who)}</b><span>{escape(goal.get("completion_note", ""))}</span></div>' if goal.get("completion_note")
+            else (f'<div class="gl-verify-note is-empty">{escape(who)} did not add a note.</div>' if verify else ""))
+    mime = data_url[5:data_url.find(";")] if data_url.startswith("data:") and ";" in data_url else ""
+    download = ""
+    if not data_url:
+        preview = '<div class="gl-verify-note is-empty">No file was uploaded with this goal.</div>' if verify else ""
+    else:
+        download = f'<a class="btn-secondary sd-submit gl-download" href="{escape(data_url)}" download="{escape(name)}">{get_icon("download", 15)}<span>Download {escape(name)}</span></a>'
+        if mime.startswith("image/"):
+            preview = f'<img class="gl-proof-img" src="{escape(data_url)}" alt="{escape(name)}">'
+        elif mime == "application/pdf" or mime.startswith("text/"):
+            preview = (f'<div class="gl-proof-viewer"><div class="gl-proof-loading">Loading {escape(name)}...</div>'
+                       f'<iframe class="gl-proof-frame" title="{escape(name)}" hidden></iframe>'
+                       f'<img class="gl-mount" alt="" src="{_MOUNT_GIF}" onload="window.StarAppBridge.mountProof(this)"></div>')
+        else:
+            preview = (f'<div class="gl-empty"><span class="gl-empty-ico">{get_icon("file_text", 26)}</span><div class="gl-empty-title">{escape(name)}</div>'
+                       f'<p>This file type cannot be previewed here. Download it to open it.</p></div>')
+    gid = escape(goal["id"])
+    footer = ""
+    if verify:
+        footer = (f'<div class="sd-footer gl-verify-actions">'
+                  f'<button type="button" class="btn-secondary is-danger" onclick="window.StarAppBridge.dispatchAction(\'open_goal_review_modal\', JSON.stringify({{goal_id:\'{gid}\', mode:\'return\'}}))">{get_icon("refresh", 15)}<span>Return</span></button>'
+                  f'<button type="button" class="btn-metal sd-submit" onclick="window.StarAppBridge.dispatchAction(\'accept_cosmonaut_goal\', \'{gid}\')">{get_icon("check_circle", 15)}<span>Approve (+{goal.get("point_value", 10)} points)</span></button>'
+                  f'</div>')
+    head = (f'<div class="gl-verify-meta"><span>Submitted by <b>{escape(who)}</b></span>'
+            + (f'<span>{escape(format_ist(goal.get("submitted_at", ""), year=False))}</span>' if goal.get("submitted_at") else "") + "</div>") if verify else ""
+    return f"""
+    <div class="sd-wrap">
+        <div class="sd-head"><span class="sd-head-ico">{get_icon("file_text", 22)}</span><div class="sd-heading" role="heading" aria-level="3">{escape(goal["title"])}</div></div>
+        {head}
+        {note}
+        {preview}
+        {download}
+        {footer}
+    </div>
+    """
+
 
 def render_cosmonaut_extensions(
     assigned_badges: List[Badge],

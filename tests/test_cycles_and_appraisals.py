@@ -289,7 +289,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.ctrl.handle_event("nav_guardian", "g_earning")
         self.assertIn("Cycle 2 Global Filter", self.ctrl.render())
         self.ctrl.handle_event("nav_guardian", "g_contribution")
-        self.assertIn("Cycle 2 Global Filter", self.ctrl.render())
+        self.assertIn("Contributions taken", self.ctrl.render())                       # the people table is per selected cycle (no cycle banner any more)
         self.ctrl.handle_event("nav_guardian", "g_learning")
         lrn_html = self.ctrl.render()
         self.assertIn("Cycle 2 Global Filter", lrn_html)

@@ -7,6 +7,7 @@ SQLite is the primary structured database; exports/imports binary snapshots to I
 import json
 import datetime
 import time
+import uuid
 import re
 import hmac
 import contextvars
@@ -1643,6 +1644,273 @@ class DataStore:
             self._write_failed("deleting assessment", e)
         self.mark_dirty()
         return True
+
+    # --- Cosmonaut goals (Set Goals page) ---
+    # pending -> approved | rejected -> (resubmit) pending ... approved -> in_review (completed + sent to the manager) -> accepted (shown as Completed, +10) | returned -> in_review ...
+    GOAL_CATEGORIES = ("learning", "earning", "contribution")
+    GOAL_POINTS = 10                      # every accepted goal is worth 10 points
+    GOAL_OPEN_STATUSES = ("pending", "approved", "rejected", "completed", "returned")        # not yet handed over / not yet accepted
+    _GOAL_COLS = ("id, cosmonaut_id, category, title, detail, target_date, status, created_at, updated_at, completed_at, cycle_id, completion_note, proof_name, "
+                  "manager_id, decided_by, decided_at, decision_note, submitted_at, evaluated_by, evaluated_at, evaluation_note, points, point_value, catalog_id, criteria")      # never the proof file itself
+    _GOAL_SETTABLE = frozenset({"title", "status", "completed_at", "completion_note", "proof_name", "proof_payload", "manager_id", "decided_by", "decided_at",
+                                "decision_note", "submitted_at", "evaluated_by", "evaluated_at", "evaluation_note", "points"})
+
+    def _goal_rows(self, sql: str, params: tuple) -> List[Dict[str, Any]]:
+        cur = self.db.conn.execute(sql, params)
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def resolve_goal_manager(self, cosmonaut_id: str) -> str:
+        """Who approves and evaluates this person's goals: their reporting manager; the Guardian when they have none (or it is not a valid user)."""
+        u = self.get_user_by_id(cosmonaut_id)
+        mid = (getattr(u, "reporting_manager_id", "") or "") if u else ""
+        if mid and mid != cosmonaut_id and self.get_user_by_id(mid):
+            return mid
+        return "guardian_1"
+
+    def is_auto_managed(self, cosmonaut_id: str) -> bool:
+        """True when nobody sits above this person but the Guardian (B6 / no reporting manager): their goals approve and pay themselves."""
+        return self.resolve_goal_manager(cosmonaut_id) == "guardian_1"
+
+    def get_direct_reports(self, manager_id: str) -> List[Any]:
+        """People whose goals this manager handles: everyone reporting to them; for the Guardian also anyone with no manager (fallback approver)."""
+        out = []
+        for u in self.get_all_users():
+            if u.id == manager_id:
+                continue
+            if getattr(u, "reporting_manager_id", "") == manager_id:
+                out.append(u)
+            elif manager_id == "guardian_1" and not getattr(u, "reporting_manager_id", "") and getattr(u, "role", "") == "cosmonaut":
+                out.append(u)
+        return sorted(out, key=lambda x: (str(getattr(x, "band", "")), x.name))
+
+    def get_goals(self, cosmonaut_id: str, cycle_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        return self._goal_rows(
+            f"SELECT {self._GOAL_COLS} FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? ORDER BY created_at, id", (cosmonaut_id, cid))
+
+    def get_goal(self, goal_id: str) -> Optional[Dict[str, Any]]:
+        rows = self._goal_rows(f"SELECT {self._GOAL_COLS} FROM cosmonaut_goals WHERE id = ?", (goal_id,))
+        return rows[0] if rows else None
+
+    def get_goal_proof(self, goal_id: str) -> tuple:
+        row = self.db.conn.execute("SELECT proof_name, proof_payload FROM cosmonaut_goals WHERE id = ?", (goal_id,)).fetchone()
+        return (row[0], row[1]) if row else ("", "")
+
+    # --- Contribution catalog (the predefined contribution goals; only the Guardian adds / switches them) ---
+    def get_contribution_catalog(self, include_inactive: bool = False) -> List[Dict[str, Any]]:
+        where = "" if include_inactive else "WHERE active = 1 "
+        return self._goal_rows(f"SELECT id, criteria, name, points, active, sort_order, created_by, created_at FROM contribution_catalog {where}ORDER BY sort_order, id", ())
+
+    def get_contribution_option(self, option_id: str) -> Optional[Dict[str, Any]]:
+        rows = self._goal_rows("SELECT id, criteria, name, points, active, sort_order, created_by, created_at FROM contribution_catalog WHERE id = ?", (option_id,))
+        return rows[0] if rows else None
+
+    def update_contribution_option(self, option_id: str, criteria: str, name: str, points: int, active: bool) -> str:
+        """Edits a contribution goal in the Guardian's list: 'ok', 'missing' or 'duplicate' (another item already has that criteria + name). Goals already picked keep their points."""
+        if not self.get_contribution_option(option_id):
+            return "missing"
+        dup = self.db.conn.execute("SELECT 1 FROM contribution_catalog WHERE lower(criteria) = lower(?) AND lower(name) = lower(?) AND id != ?", (criteria, name, option_id)).fetchone()
+        if dup:
+            return "duplicate"
+        row = self.db.conn.execute("SELECT criteria FROM contribution_catalog WHERE lower(criteria) = lower(?) AND id != ? LIMIT 1", (criteria, option_id)).fetchone()
+        criteria = row[0] if row else criteria
+        try:
+            with self.db.conn:
+                self.db.conn.execute("UPDATE contribution_catalog SET criteria = ?, name = ?, points = ?, active = ?, updated_at = ? WHERE id = ?",
+                                     (criteria, name, points, 1 if active else 0, current_iso_timestamp(), option_id))
+        except Exception as e:
+            self._write_failed("editing contribution goal", e)
+            return "missing"
+        self.mark_dirty()
+        return "ok"
+
+    def get_contribution_overview(self, cycle_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Everyone who sets goals (all bands): contribution goals taken, completed (approved by the manager), the points earned and WHICH categories they came from.
+        Highest points first (then most completed, then name). Two grouped queries, both on idx_cosmonaut_goals_category."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        stats = {r[0]: (r[1], r[2]) for r in self.db.conn.execute(
+            "SELECT cosmonaut_id, COUNT(*), COALESCE(SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END), 0) FROM cosmonaut_goals "
+            "WHERE category = 'contribution' AND cycle_id = ? GROUP BY cosmonaut_id", (cid,)).fetchall()}
+        cats: Dict[str, List[Any]] = {}
+        for cosmo, criteria, pts in self.db.conn.execute(
+                "SELECT cosmonaut_id, criteria, SUM(points) FROM cosmonaut_goals WHERE category = 'contribution' AND cycle_id = ? AND status = 'accepted' AND criteria != '' "
+                "GROUP BY cosmonaut_id, criteria ORDER BY 3 DESC", (cid,)).fetchall():
+            cats.setdefault(cosmo, []).append({"criteria": criteria, "points": pts})
+        rows = []
+        for u in self.get_all_users():
+            if getattr(u, "role", "") != "cosmonaut":
+                continue
+            taken, done = stats.get(u.id, (0, 0))
+            by_cat = cats.get(u.id, [])
+            rows.append({"id": u.id, "name": u.name, "band": str(getattr(u, "band", "") or ""), "taken": taken, "completed": done,
+                         "points": sum(x["points"] for x in by_cat), "categories": by_cat})
+        return sorted(rows, key=lambda r: (-r["points"], -r["completed"], -r["taken"], r["band"], r["name"].lower()))
+
+    def add_contribution_option(self, criteria: str, name: str, points: int, created_by: str) -> Optional[Dict[str, Any]]:
+        """A new contribution goal. Returns None when that criteria + name already exists (case-insensitive)."""
+        dup = self.db.conn.execute("SELECT 1 FROM contribution_catalog WHERE lower(criteria) = lower(?) AND lower(name) = lower(?)", (criteria, name)).fetchone()
+        if dup:
+            return None
+        now = current_iso_timestamp()
+        nxt = self.db.conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM contribution_catalog").fetchone()[0]
+        # keep a new item next to its criteria: reuse the exact spelling of an existing criteria
+        row = self.db.conn.execute("SELECT criteria FROM contribution_catalog WHERE lower(criteria) = lower(?) LIMIT 1", (criteria,)).fetchone()
+        criteria = row[0] if row else criteria
+        oid = f"cc_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}"
+        try:
+            with self.db.conn:
+                self.db.conn.execute(
+                    "INSERT INTO contribution_catalog (id, criteria, name, points, active, sort_order, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
+                    (oid, criteria, name, points, nxt, created_by, now, now))
+        except Exception as e:
+            self._write_failed("adding contribution goal", e)
+            return None
+        self.mark_dirty()
+        return self.get_contribution_option(oid)
+
+    def set_contribution_active(self, option_id: str, active: bool) -> bool:
+        try:
+            with self.db.conn:
+                cur = self.db.conn.execute("UPDATE contribution_catalog SET active = ?, updated_at = ? WHERE id = ?", (1 if active else 0, current_iso_timestamp(), option_id))
+        except Exception as e:
+            self._write_failed("updating contribution goal", e)
+            return False
+        self.mark_dirty()
+        return cur.rowcount > 0
+
+    def count_goals(self, cosmonaut_id: str, category: str, cycle_id: Optional[str] = None) -> int:
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        return self.db.conn.execute(
+            "SELECT COUNT(*) FROM cosmonaut_goals WHERE cosmonaut_id = ? AND category = ? AND cycle_id = ?", (cosmonaut_id, category, cid)).fetchone()[0]
+
+    def _goal_event(self, goal_id: str, cosmonaut_id: str, cycle_id: str, event: str, actor_id: str, note: str = ""):
+        self.db.conn.execute(
+            "INSERT INTO cosmonaut_goal_events (id, goal_id, cosmonaut_id, cycle_id, event, actor_id, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (f"ge_{int(datetime.datetime.now().timestamp() * 1000000)}_{uuid.uuid4().hex[:6]}", goal_id, cosmonaut_id, cycle_id, event, actor_id, note, current_iso_timestamp()))
+
+    def get_goal_events(self, goal_id: str) -> List[Dict[str, Any]]:
+        return self._goal_rows("SELECT id, goal_id, cosmonaut_id, cycle_id, event, actor_id, note, at FROM cosmonaut_goal_events WHERE goal_id = ? ORDER BY at, id", (goal_id,))
+
+    def add_goal(self, goal_id: str, cosmonaut_id: str, category: str, title: str, target_date: str, detail: str = "", point_value: int = 0, catalog_id: str = "", criteria: str = "") -> Dict[str, Any]:
+        """A new goal always starts as `pending`: it belongs to the ACTIVE cycle and waits for the reporting manager's approval. Learning / Earning goals
+        are worth 10 points; a Contribution goal carries the points of the catalog item it was picked from (a snapshot)."""
+        now = current_iso_timestamp()
+        cid = self.get_active_cycle_id()
+        try:
+            with self.db.conn:
+                self.db.conn.execute(
+                    f"INSERT INTO cosmonaut_goals (id, cosmonaut_id, category, title, detail, target_date, status, created_at, updated_at, cycle_id, manager_id, point_value, catalog_id, criteria) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
+                    (goal_id, cosmonaut_id, category, title, detail, target_date, now, now, cid, self.resolve_goal_manager(cosmonaut_id), point_value or self.GOAL_POINTS, catalog_id, criteria))
+                self._goal_event(goal_id, cosmonaut_id, cid, "created", cosmonaut_id)
+        except Exception as e:
+            self._write_failed("adding goal", e)
+        self.mark_dirty()
+        return self.get_goal(goal_id) or {}
+
+    def goal_update(self, goal_id: str, expect: tuple, fields: Dict[str, Any], event: str, actor_id: str, note: str = "") -> bool:
+        """One guarded step in a goal's life: applies `fields` only if the goal is still in one of the `expect` statuses, and writes the audit event."""
+        assert set(fields) <= self._GOAL_SETTABLE, set(fields) - self._GOAL_SETTABLE
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        marks = ", ".join("?" for _ in expect)
+        try:
+            with self.db.conn:
+                cur = self.db.conn.execute(
+                    f"UPDATE cosmonaut_goals SET {sets}, updated_at = ? WHERE id = ? AND status IN ({marks})",
+                    (*fields.values(), current_iso_timestamp(), goal_id, *expect))
+                if cur.rowcount:
+                    row = self.db.conn.execute("SELECT cosmonaut_id, cycle_id FROM cosmonaut_goals WHERE id = ?", (goal_id,)).fetchone()
+                    self._goal_event(goal_id, row[0], row[1], event, actor_id, note)
+        except Exception as e:
+            self._write_failed("updating goal", e)
+            return False
+        self.mark_dirty()
+        return cur.rowcount > 0
+
+    def goal_summary(self, cosmonaut_id: str, cycle_id: Optional[str] = None) -> Dict[str, Any]:
+        """Counts, points and the state of the whole goal set. set_status: none | in_progress | submitted | completed (every goal accepted)."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        counts: Dict[str, int] = {}
+        possible = 0
+        earned = 0
+        cats: Dict[str, Dict[str, int]] = {k: {"total": 0, "accepted": 0, "points": 0, "possible": 0} for k in self.GOAL_CATEGORIES}
+        for cat, status, n, value, pts in self.db.conn.execute(
+                "SELECT category, status, COUNT(*), COALESCE(SUM(point_value), 0), COALESCE(SUM(points), 0) FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? GROUP BY category, status",
+                (cosmonaut_id, cid)).fetchall():
+            counts[status] = counts.get(status, 0) + n
+            possible += value
+            earned += pts if status == "accepted" else 0
+            b_ = cats.setdefault(cat, {"total": 0, "accepted": 0, "points": 0, "possible": 0})
+            b_["total"] += n
+            b_["possible"] += value
+            if status == "accepted":
+                b_["accepted"] += n
+                b_["points"] += pts
+        total = sum(counts.values())
+        accepted = counts.get("accepted", 0)
+        if total == 0:
+            set_status = "none"
+        elif accepted == total:
+            set_status = "completed"
+        elif sum(counts.get(s, 0) for s in self.GOAL_OPEN_STATUSES) == 0:
+            set_status = "submitted"
+        else:
+            set_status = "in_progress"
+        return {"total": total, "counts": counts, "accepted": accepted, "points": earned,
+                "possible": possible, "set_status": set_status, "categories": cats}
+
+    def goal_breakdown(self, cosmonaut_id: str, cycle_id: Optional[str] = None) -> Dict[str, Any]:
+        """For the dashboard: status counts per goal section and the contribution points per criteria."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        by_status: Dict[str, Dict[str, int]] = {k: {} for k in self.GOAL_CATEGORIES}
+        for cat, status, n in self.db.conn.execute(
+                "SELECT category, status, COUNT(*) FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? GROUP BY category, status", (cosmonaut_id, cid)).fetchall():
+            by_status.setdefault(cat, {})[status] = n
+        crit = [{"criteria": r[0], "taken": r[1], "done": r[2], "points": r[3], "possible": r[4]} for r in self.db.conn.execute(
+            "SELECT criteria, COUNT(*), SUM(CASE WHEN status = 'accepted' THEN 1 ELSE 0 END), COALESCE(SUM(CASE WHEN status = 'accepted' THEN points ELSE 0 END), 0), COALESCE(SUM(point_value), 0) "
+            "FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? AND category = 'contribution' AND criteria != '' GROUP BY criteria ORDER BY 4 DESC, 1", (cosmonaut_id, cid)).fetchall()]
+        return {"by_status": by_status, "criteria": crit}
+
+    def goal_points_rank(self, cosmonaut_id: str, cycle_id: Optional[str] = None) -> Dict[str, Any]:
+        """Goal points of everybody in the same band this cycle (one grouped query): my rank, how many people, and the band's average."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        pts = {r[0]: r[1] for r in self.db.conn.execute(
+            "SELECT cosmonaut_id, COALESCE(SUM(points), 0) FROM cosmonaut_goals WHERE cycle_id = ? AND status = 'accepted' GROUP BY cosmonaut_id", (cid,)).fetchall()}
+        me = self.get_user_by_id(cosmonaut_id)
+        band = str(getattr(me, "band", "") or "")
+        peers = [u.id for u in self.get_all_users() if getattr(u, "role", "") == "cosmonaut" and str(getattr(u, "band", "") or "") == band]
+        mine = pts.get(cosmonaut_id, 0)
+        better = sum(1 for p in peers if pts.get(p, 0) > mine)
+        avg = (sum(pts.get(p, 0) for p in peers) / len(peers)) if peers else 0
+        return {"band": band, "rank": better + 1, "people": len(peers), "points": mine, "average": round(avg, 1)}
+
+    def manager_goal_counts(self, manager_id: str, cycle_id: Optional[str] = None) -> Dict[str, Dict[str, int]]:
+        """{cosmonaut_id: {status: n}} for everything this manager handles in the cycle (one grouped query)."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        out: Dict[str, Dict[str, int]] = {}
+        for cosmo, status, n in self.db.conn.execute(
+                "SELECT cosmonaut_id, status, COUNT(*) FROM cosmonaut_goals WHERE manager_id = ? AND cycle_id = ? GROUP BY cosmonaut_id, status", (manager_id, cid)).fetchall():
+            out.setdefault(cosmo, {})[status] = n
+        return out
+
+    def manager_goal_points(self, manager_id: str, cycle_id: Optional[str] = None) -> Dict[str, int]:
+        """{cosmonaut_id: points this manager has awarded them} in the cycle."""
+        cid = self.get_effective_read_cycle_id(cycle_id)
+        return {r[0]: r[1] for r in self.db.conn.execute(
+            "SELECT cosmonaut_id, COALESCE(SUM(points), 0) FROM cosmonaut_goals WHERE manager_id = ? AND cycle_id = ? AND status = 'accepted' GROUP BY cosmonaut_id", (manager_id, cid)).fetchall()}
+
+    def count_manager_attention(self, manager_id: str) -> int:
+        """Goals waiting for this manager right now (to approve + to evaluate), in the active cycle: the sidebar badge."""
+        return self.db.conn.execute(
+            "SELECT COUNT(*) FROM cosmonaut_goals WHERE manager_id = ? AND cycle_id = ? AND status IN ('pending', 'in_review')",
+            (manager_id, self.get_active_cycle_id())).fetchone()[0]
+
+    def count_goals_needing_action(self, cosmonaut_id: str) -> int:
+        """Goals the cosmonaut has to act on (approved: do it; rejected / returned: fix it), in the active cycle: the sidebar badge."""
+        return self.db.conn.execute(
+            "SELECT COUNT(*) FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? AND status IN ('approved', 'rejected', 'returned')",
+            (cosmonaut_id, self.get_active_cycle_id())).fetchone()[0]
 
     # --- Materials ---
     def get_materials(self, badge_id: Optional[str] = None, cycle_id: Optional[str] = None) -> List[LearningMaterial]:
