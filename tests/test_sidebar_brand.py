@@ -16,10 +16,17 @@ class TestGuardianSidebarBrand(unittest.TestCase):
         c.render()
         sb = c.last_rendered_regions["sidebarHtml"]
         self.assertIn("sidebar-brand", sb)
-        self.assertIn(">StarApp</span>", sb)                                              # one word in camel case, not split into parts
+        self.assertIn(">StarApp 2.0</span>", sb)                                              # camel case, with the version, in one run
         self.assertIn("<svg", sb.split("sidebar-brand-name")[0])                           # the star mark
         self.assertLess(sb.index("sidebar-brand"), sb.index("sidebar-nav"))
         self.assertLess(sb.index("sidebar-brand"), sb.index("sidebar-header"))
+
+    def test_the_login_page_says_starapp_2_0(self):
+        c = StarAppController()
+        c.initialize()
+        html = c.render_login_view()
+        self.assertIn(">StarApp 2.0</h1>", html)
+        self.assertNotIn(">STARAPP</h1>", html)
 
     def test_the_cosmonaut_sidebar_is_unchanged(self):
         c = StarAppController()

@@ -10563,3 +10563,5 @@ textarea,
 .db-kpi-ico { flex: 0 0 auto; width: 38px; height: 38px; margin: 0; }
 .db-kpi-val { margin-top: 0; min-width: 0; }
 @media (max-width: 560px) { .db-kpi { padding: 13px; gap: 10px; } .db-kpi-ico { width: 32px; height: 32px; } .db-kpi-top { gap: 8px; } }
+.app-strip-title.is-pillar-title { font-size: 2.75rem; letter-spacing: -0.5px; }
+@media (max-width: 520px) { .app-strip-title.is-pillar-title { font-size: 1.875rem; } }

@@ -772,8 +772,9 @@ def hoist_page_title(main_html: str, max_offset: int = 1600):
 
 def render_global_back_bar(title: str = "") -> str:
     """Universal top strip: the page title (when the view provides one) on the left, the Back button on the right."""
+    pillar = " is-pillar-title" if title.strip() in ("Learning", "Earning", "Contribution") else ""      # the three Guardian pillar pages: a larger title
     title_html = (
-        f'<div class="app-strip-title" aria-hidden="true" title="{html.escape(title, quote=True)}">{html.escape(title)}</div>'
+        f'<div class="app-strip-title{pillar}" aria-hidden="true" title="{html.escape(title, quote=True)}">{html.escape(title)}</div>'
         if title else ""
     )
     return f"""

@@ -1,6 +1,6 @@
 # Logics — how the important mechanisms work (and why)
 
-Each entry: **what / how / why / where**. Use it to avoid re-inventing (or accidentally undoing) the optimisations from Stage 1 and 2. State as of 2026-11-29 (asset `?v=199`, 488 tests).
+Each entry: **what / how / why / where**. Use it to avoid re-inventing (or accidentally undoing) the optimisations from Stage 1 and 2. State as of 2026-11-29 (asset `?v=201`, 488 tests).
 Full "previous → new → reason" history: [WORK_DONE_AND_STATUS.md §6](WORK_DONE_AND_STATUS.md#6-change-log-append-here).
 
 ## A. Data layer & caching

@@ -221,9 +221,9 @@ def render_guardian_sidebar(
     header_cls = "sidebar-header" if show_band else "sidebar-header is-empty"
 
     brand_html = ("" if hidden else
-                  '<div class="sidebar-brand" aria-label="StarApp"><span class="sidebar-brand-ico"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">'
+                  '<div class="sidebar-brand" aria-label="StarApp 2.0"><span class="sidebar-brand-ico"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">'
                   '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg></span>'
-                  '<span class="sidebar-brand-name">StarApp</span></div>')
+                  '<span class="sidebar-brand-name">StarApp 2.0</span></div>')
 
     return f"""
     <aside id="starapp-shell-sidebar"{sidebar_hidden_attr} data-portal-role="guardian" data-user-id="{escape(current_user.id)}" data-pillar-mode="{'pillars' if is_pillar_home else 'learning'}">

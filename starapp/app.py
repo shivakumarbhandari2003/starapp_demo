@@ -6443,7 +6443,7 @@ if __name__ == "__main__":
                     <div class="brand-badge" style="width:52px; height:52px; margin:0 auto 12px;">
                         <svg viewBox="0 0 24 24" style="width:28px; height:28px; fill:var(--snow-white);"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                     </div>
-                    <h1 style="font-size:2.9rem; font-weight:900; color:var(--frost-navy); letter-spacing:1.2px; margin:0; line-height:1.1;">STARAPP</h1>
+                    <h1 style="font-size:2.9rem; font-weight:900; color:var(--frost-navy); letter-spacing:0.2px; margin:0; line-height:1.1;">StarApp 2.0</h1>
                 </div>
 
                 <div class="lg-login-card">
