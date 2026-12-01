@@ -312,7 +312,7 @@ class TestBadgeReviewWorkflow(unittest.TestCase):
     def test_ui_polish_vertical_hierarchy_sidebar_mapping_allotment(self):
         """Verify enlarged STARAPP header, Liquid-Glass sidebar profile without icons, vertical taxonomy trees, Saved Badges, Mapping & Allotment cards."""
         login_html = self.ctrl.render_login_view()
-        self.assertIn("STARAPP", login_html)
+        self.assertIn("StarApp 2.0", login_html)
         self.assertNotIn("Autonomous Training", login_html)
 
         # Login as Guardian CEO & verify sidebar and views

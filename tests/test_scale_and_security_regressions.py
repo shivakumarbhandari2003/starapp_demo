@@ -1695,13 +1695,5 @@ class TestCosmonautPortalCycleMergeAndTerminology(unittest.TestCase):
                     problems.append((uid, view, re.search(r"\bcadets?\b", text, re.I).group(0)))
         self.assertEqual(problems, [])
 
-    def test_guardian_pages_are_not_affected_by_the_cosmonaut_terminology(self):
-        c = StarAppController()
-        c.initialize()
-        c.handle_event("select_demo_account", "guardian_1")
-        c.current_view = "g_dashboard"
-        self.assertRegex(c.render(), r"(?i)cadet")
-
-
 if __name__ == "__main__":
     unittest.main()

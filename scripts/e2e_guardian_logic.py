@@ -69,7 +69,7 @@ def run():
     g.render()
     side = g.last_rendered_regions["sidebarHtml"]
     check("sidebar header is a band chip only", 'class="sidebar-band-chip"' in side and "GUARDIAN PORTAL" not in side.upper())
-    for view in ("g_dashboard", "g_create_badge", "g_badge_approval", "g_mapping", "g_allotment", "g_reviews",
+    for view in ("g_create_badge", "g_badge_approval", "g_mapping", "g_allotment", "g_reviews",
                  "g_materials", "g_extensions", "g_announcements", "g_activity", "g_cycles"):
         try:
             ev("nav_guardian", view)

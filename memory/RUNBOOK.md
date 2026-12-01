@@ -72,7 +72,7 @@ python tests/test_backend_fullstack.py         # fast backend smoke (only on a t
 ## 6. After changing code
 
 1. `python tests/run_tests.py` (skip for a tiny UI-only tweak unless a test asserts the changed text/markup)
-2. If you touched `css/` or `js/`: bump `?v=N` in `index.html` + `sw.js` (+ the SW cache name, + asserts in `tests/test_backend_fullstack.py`, `tests/test_ui_remediation.py`; now `v=201` / `starapp-runtime-cache-v158`) — otherwise browsers keep the old files for up to 24 h. Then hard-refresh (Ctrl+F5) to see it.
+2. If you touched `css/` or `js/`: bump `?v=N` in `index.html` + `sw.js` (+ the SW cache name, + asserts in `tests/test_backend_fullstack.py`, `tests/test_ui_remediation.py`; now `v=206` / `starapp-runtime-cache-v163`) — otherwise browsers keep the old files for up to 24 h. Then hard-refresh (Ctrl+F5) to see it.
 3. Workflow / business-rule change: `python scripts/e2e_full_lifecycle.py` → expect `0 failed`; UI / workflow change: `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian_browser.py` (Chrome needed; `CHROME_PATH` if not in the default location) → expect `0 failed`
 4. `git checkout data/starapp.db` (running the app / e2e scripts modifies the tracked binary), **then** `python scripts/pack_py.py` if you touched `starapp/` → regenerates `js/starapp_bundle.js` (which embeds the DB, so it must be built from the clean one)
 5. Update `memory/` docs + change log (README §3)

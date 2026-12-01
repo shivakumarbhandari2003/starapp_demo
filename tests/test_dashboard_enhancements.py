@@ -2,7 +2,7 @@ import unittest
 import json
 from starapp.app import StarAppController, store
 from starapp.dashboard_demo import get_dashboard_demo_cosmonauts, get_demo_cosmonaut_by_id
-from starapp.analytics import get_guardian_cohort_profiles, calculate_guardian_cohort_analytics
+from starapp.analytics import get_guardian_cohort_profiles
 
 class TestDashboardEnhancements(unittest.TestCase):
     def setUp(self):
@@ -74,78 +74,22 @@ class TestDashboardEnhancements(unittest.TestCase):
         # 6. Guardian Control Restrictions: No scope selector dropdown
         self.assertNotIn("Analytics Scope Selector", html)
 
-    def test_guardian_dashboard_aggregate_and_sections(self):
-        """Verify Guardian dashboard renders required sections and cohort aggregate from SQLite."""
+    def test_the_old_batch_overview_dashboard_is_gone(self):
+        """The Guardian "Batch Overview" button and the old Academy Command Center page (g_dashboard) are removed."""
+        import starapp.views_guardian as vg
         self.app.handle_event("select_demo_account", "guardian_1")
-        self.assertEqual(self.app.current_user.id, "guardian_1")
         self.assertEqual(self.app.current_view, "g_cycles")
-        self.app.handle_event("nav_guardian", "g_dashboard")
-        self.assertEqual(self.app.current_view, "g_dashboard")
-
+        self.assertFalse(hasattr(vg, "render_guardian_dashboard"))
+        self.assertNotIn("g_dashboard", self.app._GUARDIAN_VIEWS)
+        self.app.handle_event("nav_guardian", "g_learning")
         html = self.app.render()
+        self.assertIn("Select Band Workspace", html)
+        self.assertNotIn("Batch Overview", html)
+        self.assertNotIn("g_dashboard", html)
+        self.app.handle_event("nav_guardian", "g_dashboard")                         # a stale link can no longer open it
+        self.assertNotEqual(self.app.current_view, "g_dashboard")
+        self.assertNotIn("Academy Command Center", self.app.render())
 
-        # Section A: Header & Scope Selector
-        self.assertIn("Command Center", html)
-        self.assertIn("Analytics Scope Selector", html)
-
-        # Section B: 5 High-Value KPI Cards
-        self.assertIn("Enrolled Cadets", html)
-        self.assertIn("Average Score", html)
-        self.assertIn("Pending Submissions", html)
-        self.assertIn("Cadets For Attention", html)
-        self.assertIn("First-Attempt Pass Rate", html)
-
-        # Section C & Top Command Deck: Velocity, Action Center & Leaderboard
-        self.assertIn("Weekly Curriculum Velocity & Pacing", html)
-        self.assertIn("Guardian Action Command Center", html)
-        self.assertIn("Academic Leaderboard", html)
-        self.assertIn("Evaluate Pending Deliverable", html)
-        self.assertIn("Milestone Deadline Extensions", html)
-
-        # Section E: Risk and Intervention Monitoring Table
-        self.assertIn("Cadet Risk & Intervention Monitoring Matrix", html)
-        self.assertIn("Aarav Sharma", html)
-        self.assertIn("Inspect Dossier", html)
-
-    def test_guardian_individual_scope_switching(self):
-        """Verify Guardian can switch scope to inspect Aarav Sharma."""
-        self.app.handle_event("select_demo_account", "guardian_1")
-        self.app.handle_event("nav_guardian", "g_dashboard")
-
-        # 1. Inspect Aarav Sharma
-        self.app.handle_event("select_guardian_cosmo_filter", "cosmo_1")
-        html_actual = self.app.render()
-        self.assertIn("Aarav Sharma", html_actual)
-        self.assertIn("Back to Cohort Aggregate Analytics", html_actual)
-        self.assertIn("Cohort Leaderboard Rank", html_actual)
-        self.assertIn("Milestone Performance & Rubric Marks Comparison", html_actual)
-        self.assertIn("Official Evaluated Marksheets", html_actual)
-        self.assertIn("View Review Marksheet", html_actual)
-        self.assertIn("Verified Skills & Competency Matrix", html_actual)
-        self.assertIn("Official Certifications & Verified Credentials", html_actual)
-        self.assertIn("Pedagogical Diagnostics & Mentoring Pathway", html_actual)
-        self.assertIn("Guardian Mentoring Action Plan", html_actual)
-
-        # 2. Return to Cohort Aggregate
-        self.app.handle_event("select_guardian_cosmo_filter", "all")
-        html_all = self.app.render()
-        self.assertIn("Academic Leaderboard", html_all)
-        self.assertIn("Cadet Risk & Intervention Monitoring Matrix", html_all)
-
-    def test_guardian_risk_filtering(self):
-        """Verify Guardian can filter monitoring table by risk status."""
-        self.app.handle_event("select_demo_account", "guardian_1")
-        self.app.handle_event("nav_guardian", "g_dashboard")
-
-        # Filter for Attention
-        self.app.handle_event("filter_guardian_risk", "attention")
-        html_att = self.app.render()
-        self.assertIn("Cadet Risk & Intervention Monitoring Matrix", html_att)
-
-        # Filter for On Track
-        self.app.handle_event("filter_guardian_risk", "track")
-        html_trk = self.app.render()
-        self.assertIn("Cadet Risk & Intervention Monitoring Matrix", html_trk)
 
 if __name__ == "__main__":
     unittest.main()
