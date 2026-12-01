@@ -723,7 +723,7 @@ def render_cosmonaut_dashboard(
         pending_review_cnt = len([r for r in user_reqs if r.get("workflow_status") == "pending_review" or r.get("assignment_status") == "pending"])
         if pending_review_cnt > 0:
             review_alert_banner = f"""
-            <div class="liquid-glass-card" style="padding:16px 20px; border-left:4px solid #F59E0B; margin-bottom:20px; background:linear-gradient(135deg, rgba(254,243,199,0.95) 0%, rgba(255,255,255,0.98) 100%); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-radius:var(--radius-md); box-shadow:0 4px 14px rgba(245,158,11,0.12);">
+            <div class="liquid-glass-card" style="padding:16px 20px; border-left:4px solid #F59E0B; margin-bottom:20px; background:linear-gradient(135deg, rgba(254,243,199,0.95) 0%, rgba(255,255,255,0.98) 100%); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-radius:var(--radius-md); box-shadow:var(--shd, 0 4px 14px rgba(245,158,11,0.12));">
                 <div>
                     <div style="font-size:0.71875rem; font-weight:800; color:#B45309; text-transform:uppercase; letter-spacing:0.5px;">Institutional Peer Review Assignment</div>
                     <div style="font-size:0.84375rem; color:var(--frost-navy); font-weight:700; margin-top:2px;">
@@ -742,7 +742,7 @@ def render_cosmonaut_dashboard(
     <div>
         {review_alert_banner}
         <!-- SECTION A: Personal Welcome / Dossier Header -->
-        <div class="liquid-glass-card" style="padding:22px 28px; margin-bottom:24px; border-radius:var(--radius-lg); border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.91); box-shadow:0 6px 20px rgba(7,22,41,0.05);">
+        <div class="liquid-glass-card" style="padding:22px 28px; margin-bottom:24px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.91); box-shadow:var(--shd, 0 6px 20px rgba(7,22,41,0.05));">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
                 <div style="display:flex; align-items:center; gap:16px;">
                     <div class="user-avatar" style="width:52px; height:52px; font-size:1.125rem; font-weight:800; border:2px solid var(--icy-steel);">{escape(current_user.avatar)}</div>
@@ -836,7 +836,7 @@ def render_cosmonaut_dashboard(
         </div>
 
         <!-- SECTION C: Personalized Next Action Card -->
-        <div class="liquid-glass-card" style="padding:22px 28px; margin-bottom:24px; border-radius:var(--radius-lg); border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.94); box-shadow:0 6px 20px rgba(7,22,41,0.06);">
+        <div class="liquid-glass-card" style="padding:22px 28px; margin-bottom:24px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.94); box-shadow:var(--shd, 0 6px 20px rgba(7,22,41,0.06));">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
                 <div style="display:flex; align-items:center; gap:8px;">
                     <span style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; background:var(--deep-frozen-midnight); color:var(--snow-white); padding:3px 9px; border-radius:var(--radius-xs);">YOUR NEXT ACTION</span>
@@ -1029,7 +1029,7 @@ def render_cosmonaut_profile(
         c_issuer = c.get("issuer", "")
         c_year = c.get("year", "")
         certs_items.append(f"""
-        <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 18px; background:rgba(255, 255, 255, 0.85); border-radius:var(--radius-md); border:1px solid var(--icy-steel-50); box-shadow:0 2px 8px rgba(7,22,41,0.03); margin-bottom:10px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 18px; background:rgba(255, 255, 255, 0.85); border-radius:var(--radius-md); border:1px solid var(--icy-steel-50); box-shadow:var(--shd, 0 2px 8px rgba(7,22,41,0.03)); margin-bottom:10px;">
             <div style="display:flex; align-items:center; gap:14px;">
                 <div style="width:40px; height:40px; border-radius:var(--radius-sm); background:rgba(23,52,92,0.08); display:flex; align-items:center; justify-content:center; color:var(--deep-frozen-midnight); font-size:1.25rem;">
                     {get_icon("file_text", 20)}
@@ -1073,7 +1073,7 @@ def render_cosmonaut_profile(
 
                 <!-- Sign Out Button in Profile Header -->
                 <div>
-                    <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('logout', '{{}}')" style="display:inline-flex; align-items:center; gap:8px; font-weight:700; color:var(--deep-frozen-midnight); border:1.5px solid var(--icy-steel); padding:8px 18px; border-radius:var(--radius-md); box-shadow:0 2px 8px rgba(7,22,41,0.04);">
+                    <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('logout', '{{}}')" style="display:inline-flex; align-items:center; gap:8px; font-weight:700; color:var(--deep-frozen-midnight); border:1.5px solid var(--icy-steel); padding:8px 18px; border-radius:var(--radius-md); box-shadow:var(--shd, 0 2px 8px rgba(7,22,41,0.04));">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                         <span>Sign Out of Session</span>
                     </button>
@@ -1099,7 +1099,7 @@ def render_cosmonaut_profile(
             </div>
 
             <!-- Hidden Add Skill Form (Revealed on Click) -->
-            <div id="add-skill-form-box" style="display:none; margin-bottom:20px; padding:18px 20px; border-radius:var(--radius-md); background:rgba(255,255,255,0.95); border:1.5px solid var(--deep-frozen-midnight); box-shadow:0 4px 16px rgba(23,52,92,0.1);">
+            <div id="add-skill-form-box" style="display:none; margin-bottom:20px; padding:18px 20px; border-radius:var(--radius-md); background:rgba(255,255,255,0.95); border:1.5px solid var(--deep-frozen-midnight); box-shadow:var(--shd, 0 4px 16px rgba(23,52,92,0.1));">
                 <form onsubmit="event.preventDefault(); const inp=document.getElementById('new-skill-input'); if(inp.value.trim()){{ window.StarAppBridge.dispatchAction('add_skill', inp.value.trim()); inp.value=''; document.getElementById('add-skill-form-box').style.display='none'; }}" style="display:flex; gap:10px; align-items:center;">
                     <div style="flex:1;">
                         <input type="text" id="new-skill-input" class="liquid-glass-control" placeholder="Enter skill or framework (e.g. Apache Spark, Kafka, Distributed SQL, dbt)" style="background:#FFFFFF;" required>
@@ -1128,7 +1128,7 @@ def render_cosmonaut_profile(
             </div>
 
             <!-- Hidden Add Certificate Form (Revealed on Click) -->
-            <div id="add-cert-form-box" style="display:none; margin-bottom:20px; padding:20px 22px; border-radius:var(--radius-md); background:rgba(255,255,255,0.95); border:1.5px solid var(--deep-frozen-midnight); box-shadow:0 4px 16px rgba(23,52,92,0.1);">
+            <div id="add-cert-form-box" style="display:none; margin-bottom:20px; padding:20px 22px; border-radius:var(--radius-md); background:rgba(255,255,255,0.95); border:1.5px solid var(--deep-frozen-midnight); box-shadow:var(--shd, 0 4px 16px rgba(23,52,92,0.1));">
                 <form onsubmit="event.preventDefault(); const n=document.getElementById('cert-name-input'); const i=document.getElementById('cert-issuer-input'); const y=document.getElementById('cert-year-input'); if(n.value.trim()){{ window.StarAppBridge.dispatchAction('add_certification', JSON.stringify({{name:n.value.trim(), issuer:i.value.trim(), year:y.value.trim()}})); n.value=''; i.value=''; y.value=''; document.getElementById('add-cert-form-box').style.display='none'; }}" style="display:grid; grid-template-columns:2fr 2fr 1fr auto auto; gap:12px; align-items:center;">
                     <div>
                         <input type="text" id="cert-name-input" class="liquid-glass-control" placeholder="Certification Name (e.g. AWS Data Engineer Associate)" style="background:#FFFFFF;" required>
@@ -1234,7 +1234,7 @@ def render_gamified_roadmap(
             code_style = "color: #92400E; font-weight: 800; font-family: var(--font-family-mono); font-size: 0.71875rem;"
             title_style = "color: #78350F; font-weight: 800; font-size: 0.875rem; margin: 3px 0 2px;"
             desc_style = "color: #92400E; font-size: 0.6875rem; font-weight: 600;"
-            status_html = '<span class="status-pill status-approved" style="font-size:0.65625rem; padding:2px 8px; border-radius:12px; font-weight:800; background:#F59E0B; color:#451A03; border:1px solid #D97706; box-shadow:0 2px 6px rgba(245,158,11,0.4); display:inline-flex; align-items:center; gap:3px;">★ Completed</span>'
+            status_html = '<span class="status-pill status-approved" style="font-size:0.65625rem; padding:2px 8px; border-radius:12px; font-weight:800; background:#F59E0B; color:#451A03; border:1px solid #D97706; box-shadow:var(--shd, 0 2px 6px rgba(245,158,11,0.4)); display:inline-flex; align-items:center; gap:3px;">★ Completed</span>'
         elif state == "active":
             card_style = (
                 "background: linear-gradient(135deg, rgba(234, 244, 255, 0.96) 0%, rgba(255, 255, 255, 0.98) 100%); "
@@ -1875,7 +1875,7 @@ def render_cosmonaut_badge_card_expanded_content(
             <div style="flex-shrink:0;">
                 <button type="button" id="topic-toggle-btn-{idx}" class="{btn_class}"
                     onclick="window.StarAppBridge.toggleTopicCompletion({idx})"
-                    style="background:{btn_bg}; color:{btn_color}; border:1.5px solid {btn_border}; box-shadow:{btn_shadow}; font-size:0.75rem; font-weight:800; padding:8px 16px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:border-color 0.25s ease, background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;">
+                    style="background:{btn_bg}; color:{btn_color}; border:1.5px solid {btn_border}; box-shadow:{btn_shadow}; font-size:0.75rem; font-weight:800; padding:8px 16px; border-radius:20px;corner-shape:var(--corner-shape); cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:border-color 0.25s ease, background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;">
                     {btn_content}
                 </button>
             </div>
@@ -1970,7 +1970,7 @@ def render_cosmonaut_badge_card_expanded_content(
         top_card_style = "border:2px solid #F59E0B; background:linear-gradient(135deg, rgba(255,255,255,0.99) 0%, rgba(254,243,199,0.92) 100%); box-shadow:0 12px 36px rgba(245,158,11,0.25);"
         top_icon_style = "background:linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%); border:2px solid #F59E0B; color:#B45309;"
         top_icon_svg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>'
-        meta_chip = '<span style="background:linear-gradient(135deg, #F59E0B, #D97706); color:#451A03; border:1px solid #D97706; font-size:0.6875rem; font-weight:800; padding:3px 12px; border-radius:12px; display:inline-flex; align-items:center; gap:4px; box-shadow:0 2px 6px rgba(245,158,11,0.4);">🏆 Badge Earned • Completed</span>'
+        meta_chip = '<span style="background:linear-gradient(135deg, #F59E0B, #D97706); color:#451A03; border:1px solid #D97706; font-size:0.6875rem; font-weight:800; padding:3px 12px; border-radius:12px; display:inline-flex; align-items:center; gap:4px; box-shadow:var(--shd, 0 2px 6px rgba(245,158,11,0.4));">🏆 Badge Earned • Completed</span>'
 
         tot_m = earned_asm.total_marks if earned_asm else 45.0
         pct_m = earned_asm.percentage if earned_asm else 90.0
@@ -2026,7 +2026,7 @@ def render_cosmonaut_badge_card_expanded_content(
 
         earn_section_html = f"""
         <!-- SECTION 2: BADGE EARNED & ALLOCATED MARKS (GOLD) -->
-        <div id="badge-section-earn" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:2px solid #F59E0B; padding:20px 24px; background:linear-gradient(135deg, rgba(254,243,199,0.98) 0%, rgba(253,230,138,0.7) 100%); box-shadow:0 6px 20px rgba(245,158,11,0.25);">
+        <div id="badge-section-earn" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:2px solid #F59E0B; padding:20px 24px; background:linear-gradient(135deg, rgba(254,243,199,0.98) 0%, rgba(253,230,138,0.7) 100%); box-shadow:var(--shd, 0 6px 20px rgba(245,158,11,0.25));">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:14px; border-bottom:1.5px solid rgba(245,158,11,0.3); padding-bottom:12px;">
                 <div style="display:flex; align-items:center; gap:12px;">
                     <span style="width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg, #F59E0B, #D97706); color:#451A03; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1.125rem; box-shadow:0 2px 8px rgba(245,158,11,0.4);">
@@ -2039,7 +2039,7 @@ def render_cosmonaut_badge_card_expanded_content(
                 </div>
                 <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                     {project_allocated_btn_html}
-                    <span style="font-family:var(--font-family-mono); font-size:0.90625rem; font-weight:900; color:#78350F; background:#FFFFFF; border:2px solid #F59E0B; padding:6px 16px; border-radius:20px; box-shadow:0 2px 8px rgba(245,158,11,0.2);">
+                    <span style="font-family:var(--font-family-mono); font-size:0.90625rem; font-weight:900; color:#78350F; background:#FFFFFF; border:2px solid #F59E0B; padding:6px 16px; border-radius:20px;corner-shape:var(--corner-shape); box-shadow:var(--shd, 0 2px 8px rgba(245,158,11,0.2));">
                         Allocated Marks: {tot_m:.1f} / 50.0 ({pct_m:.1f}%)
                     </span>
                 </div>
@@ -2180,7 +2180,7 @@ def render_cosmonaut_badge_card_expanded_content(
             <span>Back to All Badges</span>
         </button>
         """
-        wrapper_style = f"padding:28px 32px; border-radius:var(--radius-lg); {top_card_style} transition:all 0.25s ease;"
+        wrapper_style = f"padding:28px 32px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); {top_card_style} transition:all 0.25s ease;"
         wrapper_classes = "liquid-glass-card badge-detail-page-card"
     else:
         location_right_btn = f"""
@@ -2195,7 +2195,7 @@ def render_cosmonaut_badge_card_expanded_content(
             <span>▲</span>
         </button>
         """
-        wrapper_style = f"grid-column: 1 / -1; padding:28px 32px; border-radius:var(--radius-lg); {top_card_style} transition:all 0.25s ease;"
+        wrapper_style = f"grid-column: 1 / -1; padding:28px 32px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); {top_card_style} transition:all 0.25s ease;"
         wrapper_classes = "liquid-glass-card badge-card-item expanded-badge-card"
 
     if is_earned:
@@ -2257,7 +2257,7 @@ def render_cosmonaut_badge_card_expanded_content(
             {retake_banner}
 
             <!-- SECTION 1: OUTCOMES -->
-            <div id="badge-section-outcomes" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #10B981; overflow:hidden; background:rgba(255,255,255,0.98);">
+            <div id="badge-section-outcomes" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #10B981; overflow:hidden; background:rgba(255,255,255,0.98);">
                 <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('outcomes')">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <span style="width:28px; height:28px; border-radius:6px; background:rgba(16,185,129,0.12); color:#047857; display:flex; align-items:center; justify-content:center;">
@@ -2276,7 +2276,7 @@ def render_cosmonaut_badge_card_expanded_content(
             {allocated_project_section_html}
 
             <!-- SECTION 3: PRACTICE PROJECT -->
-            <div id="badge-section-practice" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #F97316; overflow:hidden; background:rgba(255,255,255,0.98);">
+            <div id="badge-section-practice" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #F97316; overflow:hidden; background:rgba(255,255,255,0.98);">
                 <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('practice')">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <span style="width:28px; height:28px; border-radius:6px; background:rgba(249,115,22,0.12); color:#F97316; display:flex; align-items:center; justify-content:center;">
@@ -2302,7 +2302,7 @@ def render_cosmonaut_badge_card_expanded_content(
             </div>
 
             <!-- SECTION 4: LEARNING TOPICS -->
-            <div id="badge-section-topics" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #06B6D4; overflow:hidden; background:rgba(255,255,255,0.98);">
+            <div id="badge-section-topics" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #06B6D4; overflow:hidden; background:rgba(255,255,255,0.98);">
                 <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('topics')">
                     <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                         <span style="width:28px; height:28px; border-radius:6px; background:rgba(6,182,212,0.12); color:#0E7490; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
@@ -2327,7 +2327,7 @@ def render_cosmonaut_badge_card_expanded_content(
             </div>
 
             <!-- SECTION 5: LEARNING RESOURCES -->
-            <div id="badge-section-resources" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #3B82F6; overflow:hidden; background:rgba(255,255,255,0.98);">
+            <div id="badge-section-resources" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #3B82F6; overflow:hidden; background:rgba(255,255,255,0.98);">
                 <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('resources')">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <span style="width:28px; height:28px; border-radius:6px; background:rgba(59,130,246,0.12); color:#1D4ED8; display:flex; align-items:center; justify-content:center;">
@@ -2353,7 +2353,7 @@ def render_cosmonaut_badge_card_expanded_content(
             </div>
 
             <!-- SECTION 6: RELATED SKILLS, CAPABILITIES & POWERS -->
-            <div id="badge-section-related" class="liquid-glass-card" style="margin-bottom:20px; border-radius:var(--radius-lg); border:1.5px solid #8B5CF6; overflow:hidden; background:rgba(255,255,255,0.98);">
+            <div id="badge-section-related" class="liquid-glass-card" style="margin-bottom:20px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #8B5CF6; overflow:hidden; background:rgba(255,255,255,0.98);">
                 <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('related')">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <span style="width:28px; height:28px; border-radius:6px; background:rgba(139,92,246,0.12); color:#8B5CF6; display:flex; align-items:center; justify-content:center;">
@@ -2367,15 +2367,15 @@ def render_cosmonaut_badge_card_expanded_content(
                     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:20px;">
                         <div>
                             <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy-50); letter-spacing:0.5px; margin-bottom:6px;">Skills</div>
-                            <span style="background:rgba(6,182,212,0.12); color:#0891B2; padding:5px 14px; border-radius:20px; font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(6,182,212,0.25);">{escape(active_skill)}</span>
+                            <span style="background:rgba(6,182,212,0.12); color:#0891B2; padding:5px 14px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(6,182,212,0.25);">{escape(active_skill)}</span>
                         </div>
                         <div>
                             <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy-50); letter-spacing:0.5px; margin-bottom:6px;">Capabilities</div>
-                            <span style="background:rgba(59,130,246,0.12); color:#1D4ED8; padding:5px 14px; border-radius:20px; font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(59,130,246,0.25);">{escape(active_cap)}</span>
+                            <span style="background:rgba(59,130,246,0.12); color:#1D4ED8; padding:5px 14px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(59,130,246,0.25);">{escape(active_cap)}</span>
                         </div>
                         <div>
                             <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy-50); letter-spacing:0.5px; margin-bottom:6px;">Powers</div>
-                            <span style="background:rgba(139,92,246,0.12); color:#7C3AED; padding:5px 14px; border-radius:20px; font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(139,92,246,0.25);">{escape(active_power)}</span>
+                            <span style="background:rgba(139,92,246,0.12); color:#7C3AED; padding:5px 14px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(139,92,246,0.25);">{escape(active_power)}</span>
                         </div>
                     </div>
                 </div>
@@ -2762,7 +2762,7 @@ def render_cosmonaut_submission_workspace(
 
             # Initial collapsed card: strictly BAND, code, Allocated Project, hierarchy, and title
             badge_cards.append(f"""
-            <div class="liquid-glass-card badge-card-item collapsed-badge-card{gold_cls}" id="badge-card-{b.id}" data-badge-id="{b.id}" onclick="{open_page_onclick}" role="button" tabindex="0" style="padding:22px; border-radius:var(--radius-lg); {card_border_style} display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; cursor:pointer;" onmouseover="this.style.transform='translateY(-2px)';" onmouseout="this.style.transform='none';">
+            <div class="liquid-glass-card badge-card-item collapsed-badge-card{gold_cls}" id="badge-card-{b.id}" data-badge-id="{b.id}" onclick="{open_page_onclick}" role="button" tabindex="0" style="padding:22px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); {card_border_style} display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; cursor:pointer;" onmouseover="this.style.transform='translateY(-2px)';" onmouseout="this.style.transform='none';">
                 <div>
                     <!-- Badge name first (left), status chip on the top-right -->
                     <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px;">
@@ -2796,7 +2796,7 @@ def render_cosmonaut_submission_workspace(
         """
     else:
         badges_grid_html = """
-        <div class="liquid-glass-card" style="padding:32px 24px; text-align:center; border-radius:var(--radius-lg); border:1.5px dashed var(--icy-steel-30); background:rgba(244, 250, 255, 0.81); margin-bottom:32px;">
+        <div class="liquid-glass-card" style="padding:32px 24px; text-align:center; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px dashed var(--icy-steel-30); background:rgba(244, 250, 255, 0.81); margin-bottom:32px;">
             <div style="width:48px; height:48px; border-radius:50%; background:rgba(6,182,212,0.12); color:#0891B2; display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto;">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                     <circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
@@ -3021,7 +3021,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
             <div style="flex-shrink:0;">
                 <button type="button" id="topic-toggle-btn-{idx}" class="{btn_class}"
                     onclick="window.StarAppBridge.toggleTopicCompletion({idx})"
-                    style="background:{btn_bg}; color:{btn_color}; border:1.5px solid {btn_border}; box-shadow:{btn_shadow}; font-size:0.75rem; font-weight:800; padding:8px 16px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:border-color 0.25s ease, background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;">
+                    style="background:{btn_bg}; color:{btn_color}; border:1.5px solid {btn_border}; box-shadow:{btn_shadow}; font-size:0.75rem; font-weight:800; padding:8px 16px; border-radius:20px;corner-shape:var(--corner-shape); cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:border-color 0.25s ease, background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;">
                     {btn_content}
                 </button>
             </div>
@@ -3060,7 +3060,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
         modal_top_style = "border:2px solid #F59E0B; background:linear-gradient(135deg, rgba(255,255,255,0.99) 0%, rgba(254,243,199,0.92) 100%);"
         top_icon_style = "background:linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%); border:2px solid #F59E0B; color:#B45309;"
         top_icon_svg = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>'
-        meta_chip = '<span style="background:linear-gradient(135deg, #F59E0B, #D97706); color:#451A03; border:1px solid #D97706; font-size:0.6875rem; font-weight:800; padding:3px 12px; border-radius:12px; display:inline-flex; align-items:center; gap:4px; box-shadow:0 2px 6px rgba(245,158,11,0.4);">🏆 Badge Earned • Completed</span>'
+        meta_chip = '<span style="background:linear-gradient(135deg, #F59E0B, #D97706); color:#451A03; border:1px solid #D97706; font-size:0.6875rem; font-weight:800; padding:3px 12px; border-radius:12px; display:inline-flex; align-items:center; gap:4px; box-shadow:var(--shd, 0 2px 6px rgba(245,158,11,0.4));">🏆 Badge Earned • Completed</span>'
 
         tot_m = earned_asm.total_marks if earned_asm else 45.0
         pct_m = earned_asm.percentage if earned_asm else 90.0
@@ -3075,7 +3075,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
 
         earn_section_html = f"""
         <!-- SECTION 2: BADGE EARNED & ALLOCATED MARKS (GOLD) -->
-        <div id="badge-section-earn" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:2px solid #F59E0B; padding:20px 24px; background:linear-gradient(135deg, rgba(254,243,199,0.98) 0%, rgba(253,230,138,0.7) 100%); box-shadow:0 6px 20px rgba(245,158,11,0.25);">
+        <div id="badge-section-earn" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:2px solid #F59E0B; padding:20px 24px; background:linear-gradient(135deg, rgba(254,243,199,0.98) 0%, rgba(253,230,138,0.7) 100%); box-shadow:var(--shd, 0 6px 20px rgba(245,158,11,0.25));">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; margin-bottom:14px; border-bottom:1.5px solid rgba(245,158,11,0.3); padding-bottom:12px;">
                 <div style="display:flex; align-items:center; gap:12px;">
                     <span style="width:36px; height:36px; border-radius:50%; background:linear-gradient(135deg, #F59E0B, #D97706); color:#451A03; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-size:1.125rem; box-shadow:0 2px 8px rgba(245,158,11,0.4);">
@@ -3087,7 +3087,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
                     </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:10px;">
-                    <span style="font-family:var(--font-family-mono); font-size:0.90625rem; font-weight:900; color:#78350F; background:#FFFFFF; border:2px solid #F59E0B; padding:6px 16px; border-radius:20px; box-shadow:0 2px 8px rgba(245,158,11,0.2);">
+                    <span style="font-family:var(--font-family-mono); font-size:0.90625rem; font-weight:900; color:#78350F; background:#FFFFFF; border:2px solid #F59E0B; padding:6px 16px; border-radius:20px;corner-shape:var(--corner-shape); box-shadow:var(--shd, 0 2px 8px rgba(245,158,11,0.2));">
                         Allocated Marks: {tot_m:.1f} / 50.0 ({pct_m:.1f}%)
                     </span>
                 </div>
@@ -3192,7 +3192,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
         </div>
 
         <!-- SECTION 1: OUTCOMES -->
-        <div id="badge-section-outcomes" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #10B981; overflow:hidden; background:rgba(255,255,255,0.98);">
+        <div id="badge-section-outcomes" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #10B981; overflow:hidden; background:rgba(255,255,255,0.98);">
             <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('outcomes')">
                 <div style="display:flex; align-items:center; gap:10px;">
                     <span style="width:28px; height:28px; border-radius:6px; background:rgba(16,185,129,0.12); color:#047857; display:flex; align-items:center; justify-content:center;">
@@ -3210,7 +3210,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
         {earn_section_html}
 
         <!-- SECTION 3: PRACTICE PROJECT -->
-        <div id="badge-section-practice" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #F97316; overflow:hidden; background:rgba(255,255,255,0.98);">
+        <div id="badge-section-practice" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #F97316; overflow:hidden; background:rgba(255,255,255,0.98);">
             <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('practice')">
                 <div style="display:flex; align-items:center; gap:10px;">
                     <span style="width:28px; height:28px; border-radius:6px; background:rgba(249,115,22,0.12); color:#F97316; display:flex; align-items:center; justify-content:center;">
@@ -3236,7 +3236,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
         </div>
 
         <!-- SECTION 4: LEARNING TOPICS -->
-        <div id="badge-section-topics" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #06B6D4; overflow:hidden; background:rgba(255,255,255,0.98);">
+        <div id="badge-section-topics" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #06B6D4; overflow:hidden; background:rgba(255,255,255,0.98);">
             <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('topics')">
                 <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                     <span style="width:28px; height:28px; border-radius:6px; background:rgba(6,182,212,0.12); color:#0E7490; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
@@ -3261,7 +3261,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
         </div>
 
         <!-- SECTION 5: LEARNING RESOURCES -->
-        <div id="badge-section-resources" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg); border:1.5px solid #3B82F6; overflow:hidden; background:rgba(255,255,255,0.98);">
+        <div id="badge-section-resources" class="liquid-glass-card" style="margin-bottom:18px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #3B82F6; overflow:hidden; background:rgba(255,255,255,0.98);">
             <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('resources')">
                 <div style="display:flex; align-items:center; gap:10px;">
                     <span style="width:28px; height:28px; border-radius:6px; background:rgba(59,130,246,0.12); color:#1D4ED8; display:flex; align-items:center; justify-content:center;">
@@ -3287,7 +3287,7 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
         </div>
 
         <!-- SECTION 6: RELATED SKILLS, CAPABILITIES & POWERS -->
-        <div id="badge-section-related" class="liquid-glass-card" style="margin-bottom:20px; border-radius:var(--radius-lg); border:1.5px solid #8B5CF6; overflow:hidden; background:rgba(255,255,255,0.98);">
+        <div id="badge-section-related" class="liquid-glass-card" style="margin-bottom:20px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid #8B5CF6; overflow:hidden; background:rgba(255,255,255,0.98);">
             <div style="padding:14px 20px; display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none;" onclick="window.StarAppBridge.toggleBadgeSection('related')">
                 <div style="display:flex; align-items:center; gap:10px;">
                     <span style="width:28px; height:28px; border-radius:6px; background:rgba(139,92,246,0.12); color:#8B5CF6; display:flex; align-items:center; justify-content:center;">
@@ -3301,15 +3301,15 @@ def render_cosmonaut_badge_preview_modal(badge: Badge, current_user: Optional[Us
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:20px;">
                     <div>
                         <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy-50); letter-spacing:0.5px; margin-bottom:6px;">Skills</div>
-                        <span style="background:rgba(6,182,212,0.12); color:#0891B2; padding:5px 14px; border-radius:20px; font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(6,182,212,0.25);">{escape(active_skill)}</span>
+                        <span style="background:rgba(6,182,212,0.12); color:#0891B2; padding:5px 14px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(6,182,212,0.25);">{escape(active_skill)}</span>
                     </div>
                     <div>
                         <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy-50); letter-spacing:0.5px; margin-bottom:6px;">Capabilities</div>
-                        <span style="background:rgba(59,130,246,0.12); color:#1D4ED8; padding:5px 14px; border-radius:20px; font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(59,130,246,0.25);">{escape(active_cap)}</span>
+                        <span style="background:rgba(59,130,246,0.12); color:#1D4ED8; padding:5px 14px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(59,130,246,0.25);">{escape(active_cap)}</span>
                     </div>
                     <div>
                         <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy-50); letter-spacing:0.5px; margin-bottom:6px;">Powers</div>
-                        <span style="background:rgba(139,92,246,0.12); color:#7C3AED; padding:5px 14px; border-radius:20px; font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(139,92,246,0.25);">{escape(active_power)}</span>
+                        <span style="background:rgba(139,92,246,0.12); color:#7C3AED; padding:5px 14px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.78125rem; font-weight:700; display:inline-block; border:1px solid rgba(139,92,246,0.25);">{escape(active_power)}</span>
                     </div>
                 </div>
             </div>
@@ -5643,7 +5643,7 @@ def render_reviewer_assessment_detail(
     <div class="review-detail-workspace">
         <div class="review-workspace-grid">
             <!-- Column 1: PDF and Code Viewer -->
-            <div class="review-left-column" style="background:#FFFFFF; border:1.5px solid var(--icy-steel); border-radius:var(--radius-md); box-shadow:0 4px 18px rgba(7,22,41,0.06); display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;">
+            <div class="review-left-column" style="background:#FFFFFF; border:1.5px solid var(--icy-steel); border-radius:var(--radius-md); box-shadow:var(--shd, 0 4px 18px rgba(7,22,41,0.06)); display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;">
                 <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 12px; background:rgba(234,244,255,0.7); border-bottom:1px solid var(--icy-steel-50); flex-shrink:0; height:42px; box-sizing:border-box;">
                     <div style="display:flex; align-items:center; gap:10px;">
                         <button type="button" class="btn-secondary btn-sm" style="font-weight:700; font-size:0.71875rem; padding:4px 10px; display:inline-flex; align-items:center; gap:4px;" onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', 'c_badge_reviews')">
@@ -5666,7 +5666,7 @@ def render_reviewer_assessment_detail(
             </div>
 
             <!-- Column 2: 50-Mark Rubric for Reviewer (Exact 100vh Zero-Scroll Fit) -->
-            <div class="review-right-column" style="background:#FFFFFF; border:1.5px solid var(--deep-frozen-midnight); border-radius:var(--radius-md); box-shadow:0 4px 20px rgba(23,52,92,0.1); display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;">
+            <div class="review-right-column" style="background:#FFFFFF; border:1.5px solid var(--deep-frozen-midnight); border-radius:var(--radius-md); box-shadow:var(--shd, 0 4px 20px rgba(23,52,92,0.1)); display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;">
                 <div style="padding:8px 14px; border-bottom:1.5px solid var(--icy-steel-30); background:linear-gradient(135deg, rgba(234,244,255,0.9) 0%, #FFFFFF 100%); display:flex; justify-content:space-between; align-items:center; flex-shrink:0; height:42px; box-sizing:border-box;">
                     <div style="display:flex; align-items:center; gap:8px;">
                         <div style="font-size:0.6875rem; font-weight:800; background:#06B6D4; color:var(--snow-white); padding:2px 7px; border-radius:var(--radius-xs);">REVIEWER RUBRIC</div>

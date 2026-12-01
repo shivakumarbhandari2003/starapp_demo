@@ -188,7 +188,7 @@ class TestServerStaysFast(unittest.TestCase):
             rev.handle_event("sync_badge_reviews")
         per_poll_ms = (time.perf_counter() - t) * 100
         self.assertLess(per_poll_ms, 250, per_poll_ms)
-        for uid, views in (("guardian_1", ("g_dashboard", "g_mapping", "g_reviews")), ("m_b1_1", ("c_submission", "c_results", "c_dashboard"))):
+        for uid, views in (("guardian_1", ("g_cycles", "g_mapping", "g_reviews")), ("m_b1_1", ("c_submission", "c_results", "c_dashboard"))):
             c = _login(uid)
             for v in views:
                 c.current_view = v

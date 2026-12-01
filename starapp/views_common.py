@@ -612,7 +612,7 @@ def render_cycle_context_bar(
         """
 
     return f"""
-    <div id="starapp-cycle-topbar" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:18px; padding:10px 16px; border-radius:var(--radius-md); background:rgba(244, 250, 255, 0.87); border:1px solid var(--icy-steel-50); box-shadow:0 3px 12px rgba(7,22,41,0.04);">
+    <div id="starapp-cycle-topbar" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:18px; padding:10px 16px; border-radius:var(--radius-md); background:rgba(244, 250, 255, 0.87); border:1px solid var(--icy-steel-50); box-shadow:var(--shd, 0 3px 12px rgba(7,22,41,0.04));">
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span style="display:inline-flex; align-items:center; gap:6px; font-size:0.75rem; font-weight:800; color:var(--deep-frozen-midnight);">
                 {get_icon("calendar", 14)}
@@ -906,7 +906,7 @@ def render_learning_materials_view(
                         <iframe src="{escape(pdf_src)}" title="{escape(m.title)}" style="pointer-events:none; width:100%; height:100%;"></iframe>
                     </object>
                     <div style="position:absolute; inset:0; z-index:10; cursor:pointer; background:rgba(7,22,41,0.03); display:flex; align-items:flex-end; justify-content:center; padding-bottom:8px; transition:background 0.2s ease;">
-                        <span style="font-size:0.6875rem; font-weight:800; color:var(--deep-frozen-midnight); background:rgba(255,255,255,0.95); padding:5px 12px; border-radius:20px; box-shadow:0 2px 8px rgba(7,22,41,0.18); border:1px solid var(--icy-steel-50); display:flex; align-items:center; gap:5px; cursor:pointer;">
+                        <span style="font-size:0.6875rem; font-weight:800; color:var(--deep-frozen-midnight); background:rgba(255,255,255,0.95); padding:5px 12px; border-radius:20px;corner-shape:var(--corner-shape); box-shadow:var(--shd, 0 2px 8px rgba(7,22,41,0.18)); border:1px solid var(--icy-steel-50); display:flex; align-items:center; gap:5px; cursor:pointer;">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Click to Read in Large Window
                         </span>
                     </div>
@@ -979,7 +979,7 @@ def render_learning_materials_view(
 
         badge_sections.append(f"""
         <!-- Badge Section: {escape(b.code)} -->
-        <div class="badge-resource-section" style="background:#FFFFFF; border:1.5px solid var(--icy-steel-50); border-radius:var(--radius-md); padding:18px 20px; margin-bottom:24px; box-shadow:0 4px 16px rgba(7,22,41,0.04);">
+        <div class="badge-resource-section" style="background:#FFFFFF; border:1.5px solid var(--icy-steel-50); border-radius:var(--radius-md); padding:18px 20px; margin-bottom:24px; box-shadow:var(--shd, 0 4px 16px rgba(7,22,41,0.04));">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; padding-bottom:12px; border-bottom:1.5px solid var(--icy-steel-30); flex-wrap:wrap; gap:10px;">
                 <div style="display:flex; align-items:center; gap:10px;">
                     <span style="font-family:var(--font-family-mono); font-size:0.78125rem; font-weight:800; color:var(--snow-white); background:var(--deep-frozen-midnight); padding:3px 10px; border-radius:var(--radius-xs); letter-spacing:0.5px;">{escape(b.code)}</span>

@@ -189,7 +189,7 @@ def _topics_block(topics: List[Dict[str, Any]], is_editing: bool, show_progress:
                 <div style="flex-shrink:0;">
                     <button type="button" id="topic-toggle-btn-{idx}" class="{btn_class}"
                         onclick="window.StarAppBridge.toggleTopicCompletion({idx})"
-                        style="background:{btn_bg}; color:{btn_color}; border:1.5px solid {btn_border}; box-shadow:{btn_shadow}; font-size:0.8125rem; font-weight:800; padding:9px 18px; border-radius:20px; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:border-color 0.25s ease, background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;">
+                        style="background:{btn_bg}; color:{btn_color}; border:1.5px solid {btn_border}; box-shadow:{btn_shadow}; font-size:0.8125rem; font-weight:800; padding:9px 18px; border-radius:20px;corner-shape:var(--corner-shape); cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:border-color 0.25s ease, background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;">
                         {btn_content}
                     </button>
                 </div>"""
@@ -293,7 +293,7 @@ def render_badge_document(
                 </div>
             </div>
             <div>
-                <span style="background:rgba(245,158,11,0.16); color:#B45309; padding:5px 14px; border-radius:20px; font-size:0.78125rem; font-weight:800; border:1px solid rgba(217,119,6,0.34);">
+                <span style="background:rgba(245,158,11,0.16); color:#B45309; padding:5px 14px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.78125rem; font-weight:800; border:1px solid rgba(217,119,6,0.34);">
                     Pending Review
                 </span>
             </div>
@@ -464,15 +464,15 @@ def render_badge_document(
                     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:20px;">
                         <div>
                             <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy); letter-spacing:0.5px; margin-bottom:7px;">Skills</div>
-                            <span style="background:rgba(8,145,178,0.12); color:#0E7490; padding:6px 15px; border-radius:20px; font-size:0.84375rem; font-weight:700; display:inline-block; border:1px solid rgba(8,145,178,0.28);">{escape(skill)}</span>
+                            <span style="background:rgba(8,145,178,0.12); color:#0E7490; padding:6px 15px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.84375rem; font-weight:700; display:inline-block; border:1px solid rgba(8,145,178,0.28);">{escape(skill)}</span>
                         </div>
                         <div>
                             <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy); letter-spacing:0.5px; margin-bottom:7px;">Capabilities</div>
-                            <span style="background:rgba(37,99,235,0.12); color:#1D4ED8; padding:6px 15px; border-radius:20px; font-size:0.84375rem; font-weight:700; display:inline-block; border:1px solid rgba(37,99,235,0.28);">{escape(capability)}</span>
+                            <span style="background:rgba(37,99,235,0.12); color:#1D4ED8; padding:6px 15px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.84375rem; font-weight:700; display:inline-block; border:1px solid rgba(37,99,235,0.28);">{escape(capability)}</span>
                         </div>
                         <div>
                             <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; color:var(--frost-navy); letter-spacing:0.5px; margin-bottom:7px;">Powers</div>
-                            <span style="background:rgba(124,58,237,0.12); color:#6D28D9; padding:6px 15px; border-radius:20px; font-size:0.84375rem; font-weight:700; display:inline-block; border:1px solid rgba(124,58,237,0.28);">{escape(power)}</span>
+                            <span style="background:rgba(124,58,237,0.12); color:#6D28D9; padding:6px 15px; border-radius:20px;corner-shape:var(--corner-shape); font-size:0.84375rem; font-weight:700; display:inline-block; border:1px solid rgba(124,58,237,0.28);">{escape(power)}</span>
                         </div>
                     </div>
                 </div>

@@ -90,12 +90,13 @@
   --space-12: 3rem;     /* 48px */
 
   /* --- Radii --- */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --radius-full: 9999px;
+  --corner-shape: superellipse(2.3);   /* iOS-style squircle: the curve eases into the straight edge (exponent about 5) */
 
   /* --- Transitions --- */
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -103,3 +104,11 @@
   --transition-smooth: 350ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Squircle corners (iOS "continuous" corners) on every surface with a radius of 16px or more (cards, panels, modals, big tiles; below 16px a squircle differs from a circle by less than a pixel):
+   those declarations carry `corner-shape: var(--corner-shape)` next to their `border-radius`, and the shape is ALWAYS applied (it never switches while
+   things move or load). Smaller radii, pills and circles stay plain round, where a squircle is invisible but costs a lot to paint. */
+
+/* While the sidebar slides (the page is pushed every frame) bridge.js adds `html.ui-sliding` for ~0.5 s. The SOFT drop shadows of squircle surfaces are
+   written as `var(--shd, <shadow>)`; here the variable becomes an invisible shadow, because blurring a shadow around a squircle outline on every
+   animation frame is what makes the push stutter. Corners, borders, rings and inset highlights never change. */
+html.ui-sliding { --shd: 0 0 0 0 transparent; }

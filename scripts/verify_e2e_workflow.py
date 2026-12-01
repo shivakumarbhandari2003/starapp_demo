@@ -80,7 +80,7 @@ def run_e2e_verification():
     g_ctrl.initialize()
     g_user = store.get_user_by_id("admin") or store.get_user_by_id("guardian_1")
     g_ctrl.current_user = g_user
-    g_ctrl.current_view = "g_dashboard"
+    g_ctrl.current_view = "g_cycles"
 
     # -------------------------------------------------------------------------
     # STEP 1: Guardian Creates Badge in Band B1

@@ -771,6 +771,7 @@
     toggleSidebar() {
       const sb = document.getElementById("starapp-shell-sidebar");
       if (!sb) return;
+      if (this.uiSliding) this.uiSliding(520);
       const isPinned = sb.classList.toggle("pinned-expanded");
       sb.classList.toggle("collapsed", !isPinned);
       try {
@@ -988,7 +989,7 @@
       card.className = "liquid-glass-card";
       card.style.cssText = [
         "width:100%", "max-width:460px", "padding:24px",
-        "border-radius:20px",
+        "border-radius:20px;corner-shape:var(--corner-shape)",
         "background:rgba(255,255,255,0.95)",
         "border:1.5px solid var(--icy-steel)",
         "box-shadow:0 24px 60px rgba(7,22,41,0.22)"
@@ -3030,4 +3031,20 @@ Return ONLY valid JSON matching this exact schema:
     window.addEventListener("resize", function () { if (window.innerWidth > 768) setOpen(false); }, { passive: true });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initMobileMenu); else initMobileMenu();
+
+  // ------------------------------------------------------------------
+  // While the sidebar slides (and the page is pushed every frame) the soft drop shadows of squircle surfaces are paused (css: html.ui-sliding, see
+  // css/design_tokens.css). Corners never change. They return ~0.5 s after the slide.
+  // ------------------------------------------------------------------
+  let uiSlideTimer = 0;
+  function uiSliding(ms) {
+    const root = document.documentElement;
+    if (!root.classList.contains("ui-sliding")) root.classList.add("ui-sliding");
+    clearTimeout(uiSlideTimer);
+    uiSlideTimer = setTimeout(function () { root.classList.remove("ui-sliding"); }, ms || 520);
+  }
+  window.StarAppBridge.uiSliding = uiSliding;
+  function inSidebar(n) { return !!(n && n.closest && n.closest("#starapp-shell-sidebar")); }
+  document.addEventListener("mouseover", function (e) { if (inSidebar(e.target) && !inSidebar(e.relatedTarget)) uiSliding(520); }, { passive: true });
+  document.addEventListener("mouseout", function (e) { if (inSidebar(e.target) && !inSidebar(e.relatedTarget)) uiSliding(520); }, { passive: true });
 })();

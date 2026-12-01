@@ -470,7 +470,7 @@ body::before {
   border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.9);
   border: 1.5px solid rgba(157, 183, 213, 0.45);
-  box-shadow: 0 4px 12px rgba(7, 22, 41, 0.06);
+  box-shadow: var(--shd, 0 4px 12px rgba(7, 22, 41, 0.06));
 }
 
 .lg-sidebar-profile-meta {
@@ -700,7 +700,7 @@ body::before {
   display: flex;
   flex-direction: column;
   background: #EAF4FF;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-lg);corner-shape:var(--corner-shape);
   overflow: hidden;
   min-height: 0;
 }
@@ -780,7 +780,7 @@ body::before {
 /* ---- Guardian sidebar brand: a glass tile with the star cut out in the sidebar's own colour (the only thing on the collapsed rail); "STAR" + a glass "APP" chip beside it when the sidebar opens; the options start below ---- */
 .sidebar-brand { height: 80px; min-height: 80px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid rgba(157, 183, 213, 0.32); overflow: hidden; }
 .sidebar-brand-ico { position: relative; width: 44px; height: 44px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; color: #eef6ff;
-    background: linear-gradient(150deg, #2a5ca8 0%, #17345c 55%, #071629 100%); box-shadow: 0 6px 16px rgba(7, 22, 41, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.12); overflow: hidden; }
+    background: linear-gradient(150deg, #2a5ca8 0%, #17345c 55%, #071629 100%); box-shadow: var(--shd, 0 6px 16px rgba(7, 22, 41, 0.32)), inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.12); overflow: hidden; }
 .sidebar-brand-ico::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 48%; background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)); pointer-events: none; }
 .sidebar-brand-ico svg { position: relative; filter: drop-shadow(0 1px 2px rgba(7, 22, 41, 0.35)); }
 .sidebar-brand-name { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1; color: #17345c; opacity: 0; }

@@ -371,11 +371,11 @@ class TestMandatoryScenariosAToH(unittest.TestCase):
 
         # Guardian reviews batch overview
         controller.handle_event("select_demo_account", "guardian_1")
-        controller.handle_event("nav_guardian", "g_dashboard")
         html = controller.render()
         
-        # Verify dashboard renders successfully
-        self.assertIn("Academy Command Center", html)
+        # The Guardian landing page renders (the old Academy Command Center page no longer exists)
+        self.assertIn("Cycle", html)
+        self.assertNotIn("Academy Command Center", html)
 
     def test_scenario_h_privacy_and_permissions(self):
         """Scenario H — Cosmonaut cannot access another cadet's private records or guardian actions."""

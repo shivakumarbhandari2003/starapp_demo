@@ -195,7 +195,7 @@ def child(db, uid, mgr, rev):
     # every page of every role renders from the stored data
     bad = []
     leaks = ("Traceback", "NaN", "undefined", "None stars", "None pts", "None%", "{{", "}}")
-    for role_user, views in (("guardian_1", ["g_dashboard", "g_cycles", "g_learning", "g_earning", "g_contribution", "g_contribution_saved", "g_create_badge", "g_badge_approval",
+    for role_user, views in (("guardian_1", ["g_cycles", "g_learning", "g_earning", "g_contribution", "g_contribution_saved", "g_create_badge", "g_badge_approval",
                                               "g_roadmap", "g_allotment", "g_mapping", "g_reviews", "g_materials", "g_extensions", "g_announcements", "g_activity", "g_profile"]),
                              (uid, ["c_submission", "c_results", "c_extensions", "c_goals", "c_insights", "c_profile", "c_choose_cycle", "c_announcements", "c_activity", "c_roadmap"]),
                              (rev, ["c_badge_reviews", "c_requests", "c_reportees", "c_insights", "c_goals", "c_results"])):

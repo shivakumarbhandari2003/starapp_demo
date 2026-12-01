@@ -32,8 +32,7 @@ from starapp.validation import (
     validate_extension_request, validate_announcement_input
 )
 from starapp.analytics import (
-    get_guardian_cohort_profiles, calculate_guardian_cohort_analytics,
-    get_cosmonaut_individual_dossier
+    get_guardian_cohort_profiles
 )
 from starapp.views_common import (
     ist_plain,
@@ -47,7 +46,7 @@ from starapp.views_dashboard import build_dashboard_data, render_cosmonaut_insig
 from starapp.views_guardian import (
     render_decision_revoke_confirm_modal,
     _bi_render_raw_prompt, _fmt_nice_date, render_badge_edit_assignees, _extract_badge_mapping_details,
-    render_guardian_sidebar, render_guardian_dashboard,
+    render_guardian_sidebar,
     render_guardian_badge_allotment, render_guardian_mapping, render_guardian_mapping_badge_detail,
     render_mapping_calendar_modal,
     render_guardian_review_queue, render_guardian_review_detail,
@@ -249,7 +248,7 @@ class StarAppController:
     _GUARDIAN_VIEWS = {
         "g_learning", "g_earning", "g_contribution",
         "g_create_badge", "g_badge_approval",
-        "g_dashboard", "g_roadmap", "g_cosmonauts", "g_allotment", "g_badge_allotment", "g_mapping", "g_mapping_badge_detail", "g_reviews", "g_review_detail",
+        "g_roadmap", "g_cosmonauts", "g_allotment", "g_badge_allotment", "g_mapping", "g_mapping_badge_detail", "g_reviews", "g_review_detail",
         "g_materials", "g_extensions", "g_announcements", "g_activity", "g_cycles", "g_profile", "g_contribution_saved"
     }
     _COSMONAUT_VIEWS = {
@@ -817,7 +816,7 @@ class StarAppController:
         "select_create_badge_band", "close_modal", "toggle_notifications_modal",
         "open_badge_detail_modal", "view_marksheet", "view_material_preview",
         "filter_materials_badge", "filter_materials_type", "view_submission_artifact",
-        "select_guardian_cosmo_filter", "filter_guardian_risk", "filter_guardian_reviews",
+        "filter_guardian_reviews",
         "filter_assessment_power", "filter_assessment_capability",
         "open_assessment_badge", "close_assessment_badge",
         "open_assessment_cosmonaut", "close_assessment_cosmonaut",
@@ -2191,14 +2190,6 @@ class StarAppController:
             self.modal_payload = {"submission_id": submission_id}
 
         # --- Guardian Specific Actions ---
-        elif action == "select_guardian_cosmo_filter":
-            cosmo_id = payload if isinstance(payload, str) else payload.get("cosmo_id")
-            self.selected_guardian_cosmo_id = cosmo_id
-
-        elif action == "filter_guardian_risk":
-            risk = payload if isinstance(payload, str) else payload.get("filter", "all")
-            self.guardian_risk_filter = risk
-
         elif action == "filter_guardian_reviews":
             status = payload if isinstance(payload, str) else payload.get("status")
             self.guardian_review_filter = status
@@ -5743,7 +5734,7 @@ if __name__ == "__main__":
                         <span style="font-size:0.75rem; font-weight:800; color:var(--deep-frozen-midnight);">{escape(badge_label)}</span>
                         <span style="font-size:0.71875rem; font-weight:700; color:var(--frost-navy-50);">Topic: {escape(mat.topic)}</span>
                     </div>
-                    <div class="media-embed-container" style="box-shadow:0 8px 30px rgba(7,22,41,0.25); border-radius:var(--radius-md); overflow:hidden;">
+                    <div class="media-embed-container" style="box-shadow:var(--shd, 0 8px 30px rgba(7,22,41,0.25)); border-radius:var(--radius-md); overflow:hidden;">
                         <iframe src="{escape(embed_url)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen style="border:0;"></iframe>
                     </div>
                     <div style="margin-top:14px; padding:12px 16px; background:#FFFFFF; border-radius:var(--radius-sm); border:1px solid var(--icy-steel-30);">
@@ -5775,7 +5766,7 @@ if __name__ == "__main__":
                             </a>
                         </div>
                     </div>
-                    <div style="background:#FFFFFF; border-radius:var(--radius-md); overflow:hidden; border:1.5px solid var(--icy-steel-50); box-shadow:0 8px 32px rgba(7,22,41,0.12); margin-bottom:12px;">
+                    <div style="background:#FFFFFF; border-radius:var(--radius-md); overflow:hidden; border:1.5px solid var(--icy-steel-50); box-shadow:var(--shd, 0 8px 32px rgba(7,22,41,0.12)); margin-bottom:12px;">
                         <object data="{escape(clean_pdf_url)}" type="application/pdf" style="width:100%; height:72vh; min-height:600px; border:none; display:block;">
                             <iframe class="pdf-preview-box" src="{escape(clean_pdf_url)}" style="width:100%; height:72vh; min-height:600px; border:none; display:block;" title="{escape(mat.title)}"></iframe>
                         </object>
@@ -6702,29 +6693,6 @@ if __name__ == "__main__":
                     status_filter=self.badge_approval_filter,
                     search_query=self.badge_approval_search,
                     selected_band=band_filter
-                )
-
-            elif self.current_view == "g_dashboard":
-                page_title = "Training Batch Overview & Analytics"
-                actual_cosmo = store.get_user_by_id("cosmo_1")
-                assigned_badges = store.get_badges_for_cosmonaut("cosmo_1")
-                u_asms = store.get_assessments_for_cosmonaut("cosmo_1")
-                u_subs = store.get_submissions_for_cosmonaut("cosmo_1")
-                u_exts = store.get_extensions_for_cosmonaut("cosmo_1")
-                cohort_profiles = get_guardian_cohort_profiles(actual_cosmo, assigned_badges, u_asms, u_subs, u_exts)
-                cohort_analytics = calculate_guardian_cohort_analytics(cohort_profiles, all_subs, all_asms)
-
-                selected_cosmo_data = None
-                if self.selected_guardian_cosmo_id != "all":
-                    selected_cosmo_data = get_cosmonaut_individual_dossier(self.selected_guardian_cosmo_id, cohort_profiles)
-
-                risk_filter = getattr(self, "guardian_risk_filter", "all")
-                main_content_html = render_guardian_dashboard(
-                    cohort_analytics=cohort_analytics,
-                    cohort_profiles=cohort_profiles,
-                    selected_cosmo_id=self.selected_guardian_cosmo_id,
-                    selected_cosmo_data=selected_cosmo_data,
-                    risk_filter=risk_filter
                 )
 
             elif self.current_view == "g_roadmap":

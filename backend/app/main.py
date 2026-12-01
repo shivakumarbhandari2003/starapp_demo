@@ -301,7 +301,7 @@ def get_session_controller(session_id: Optional[str] = None, role_hint: Optional
         user = store.get_user_by_id("admin") or store.get_user_by_id("guardian_1")
         if user:
             ctrl.current_user = user
-            ctrl.current_view = "g_dashboard"
+            ctrl.current_view = "g_cycles"
     _session_controllers[sid] = ctrl
     _evict_idle_sessions()
     return ctrl
@@ -440,7 +440,7 @@ def _run_dispatch(req: "ActionDispatchRequest", header_sid: Optional[str]) -> Di
                 user = store.get_user_by_id("admin") or store.get_user_by_id("guardian_1")
                 if user:
                     ctrl.current_user = user
-                    ctrl.current_view = "g_dashboard"
+                    ctrl.current_view = "g_cycles"
 
     # handle_event() already renders at the end of every action; render again only when it did not
     # (boot / get_ui / actions that return early). This removes the duplicate render per click.

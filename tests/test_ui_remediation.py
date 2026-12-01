@@ -45,7 +45,6 @@ class TestUIRemediation(unittest.TestCase):
         self.assertIn("g_allotment", StarAppController._GUARDIAN_VIEWS)
 
         guardian_views = [
-            "g_dashboard",
             "g_allotment",
             "g_mapping",
             "g_reviews",
@@ -210,7 +209,7 @@ class TestUIRemediation(unittest.TestCase):
     def test_tooltip_popover_sibling_structure_and_no_inline_mouseover(self):
         """Tooltip popovers are siblings outside <button>, and roadmap nodes use CSS hover rather than inline JS."""
         self._login("guardian")
-        self.ctrl.handle_event("nav_guardian", "g_dashboard")
+        self.ctrl.handle_event("nav_guardian", "g_cycles")
         g_html = self.captured_regions[-1]["mainContentHtml"]
         self.assertNotRegex(
             g_html,
@@ -262,12 +261,12 @@ class TestUIRemediation(unittest.TestCase):
 
         index_html = (ROOT_DIR / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("glass-svg-defs", index_html)
-        self.assertIn("js/bridge.js?v=201", index_html)
-        self.assertIn("js/starapp_bundle.js?v=201", index_html)
+        self.assertIn("js/bridge.js?v=206", index_html)
+        self.assertIn("js/starapp_bundle.js?v=206", index_html)
 
         sw_js = (ROOT_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("starapp-runtime-cache-v158", sw_js)
-        self.assertIn("./css/liquid_glass.css?v=201", sw_js)
+        self.assertIn("starapp-runtime-cache-v163", sw_js)
+        self.assertIn("./css/liquid_glass.css?v=206", sw_js)
 
     def test_fastapi_ssr_login_and_no_eager_bundle(self):
         """Verify FastAPI index serves SSR login HTML without eager 1MB Pyodide bundle scripts."""

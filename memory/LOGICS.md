@@ -1,6 +1,6 @@
 # Logics — how the important mechanisms work (and why)
 
-Each entry: **what / how / why / where**. Use it to avoid re-inventing (or accidentally undoing) the optimisations from Stage 1 and 2. State as of 2026-11-29 (asset `?v=201`, 488 tests).
+Each entry: **what / how / why / where**. Use it to avoid re-inventing (or accidentally undoing) the optimisations from Stage 1 and 2. State as of 2026-11-29 (asset `?v=206`, 488 tests).
 Full "previous → new → reason" history: [WORK_DONE_AND_STATUS.md §6](WORK_DONE_AND_STATUS.md#6-change-log-append-here).
 
 ## A. Data layer & caching
@@ -68,7 +68,6 @@ Synthetic DB with **3,038 users** (scratch tooling, not in repo), real server, P
 | Cold start / memory | 3.6 s / 515 MB | 1.8 s / 94 MB |
 | New session | seconds | ~15 ms |
 | `g_cycles` | 22 s (6.8 MB) | ~20 ms (65 KB) |
-| `g_dashboard` | 19.6 s (34 MB) | ~300 ms (227 KB) |
 | `c_dashboard` | 68 s (9.8 MB) | ~200 ms (92 KB) |
 | Avg cadet page | 48 ms | 8.7 ms |
 | Throughput (60 concurrent users) | 18 req/s | 66–74 req/s, p50 ≈ 0.6 s, 0 errors |
