@@ -33,6 +33,7 @@ offline **Pyodide** bundle. One authoritative database: `data/starapp.db`.
 | 7 | [DATABASE.md](DATABASE.md) | You touch SQL / tables / seed data |
 | 8 | [WORK_DONE_AND_STATUS.md](WORK_DONE_AND_STATUS.md) | You want history, measured results, known limits and the backlog |
 | 9 | [RUNBOOK.md](RUNBOOK.md) | Setting up a new machine, running, testing, env vars, troubleshooting |
+| 10 | [DIAGRAMS.md](DIAGRAMS.md) | You want the **ER diagrams** (all 43 tables; HD image in `diagrams/starapp_er_diagram.png`, regenerate with `python scripts/gen_er_diagram.py`) or the **sequence diagrams** (badge, mapping, project, assessment, goals, cycles, dispatch) |
 
 Change-by-change detail (previous logic → new logic → reason) lives in [WORK_DONE_AND_STATUS.md §6](WORK_DONE_AND_STATUS.md#6-change-log-append-here).
 The old long-form Stage-1 log, `AGENTS.md` and `docs/` were deleted from the repo; [`../README.md`](../README.md) and `Report.md` are older overviews —

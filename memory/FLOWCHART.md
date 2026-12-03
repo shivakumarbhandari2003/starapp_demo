@@ -1,7 +1,7 @@
 # Flowcharts & State Machines
 
 All flows below describe the **real implemented behaviour** as of 2026-11-28 (verified against `starapp/app.py`, `storage.py`, `database.py`, `cycles.py`).
-Action names in `monospace` are controller actions you can grep.
+Action names in `monospace` are controller actions you can grep. Step-by-step **sequence diagrams** of the same flows (and the ER diagrams) are in [DIAGRAMS.md](DIAGRAMS.md).
 
 ## 1. End-to-end badge lifecycle (text flowchart)
 
