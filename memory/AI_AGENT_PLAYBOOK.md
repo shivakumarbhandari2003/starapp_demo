@@ -27,7 +27,7 @@
 * Reviewer_Band > Badge_Band; 50-mark rubric; pass = badge `passing_percentage` (default 70); attempts append, never overwrite; finalised attempts are immutable.
 * Never leak or commit secrets (`.env`, API keys). `GEMINI_API_KEY` stays server-side.
 * Don't hand-edit `js/starapp_bundle.js`; rebuild via `scripts/pack_py.py`.
-* **Asset cache-bust:** any change under `css/` or `js/` ⇒ bump `?v=N` in `index.html` + `sw.js` (plus the SW cache name and the asserts in `tests/test_backend_fullstack.py` + `tests/test_ui_remediation.py`; now `v=206` / `starapp-runtime-cache-v163`). The server caches versioned assets for 24 h.
+* **Asset cache-bust:** any change under `css/` or `js/` ⇒ bump `?v=N` in `index.html` + `sw.js` (plus the SW cache name and the asserts in `tests/test_backend_fullstack.py` + `tests/test_ui_remediation.py`; now `v=218` / `starapp-runtime-cache-v175`). The server caches versioned assets for 24 h.
 * **Type scale:** font sizes are rem tokens (`--type-page-title 2` (was 1.75 until 2026-11-28), `--type-section-title 1.25`, `--type-subtitle 1`, `--type-body .875`, `--type-small .8125`, `--type-caption .75`); no `px` font sizes; `h1–h4` inside `.app-main` are pinned to the scale with `!important` (for a custom size use `<div role="heading" aria-level="N">`, not a real `h*`).
 * **IST everywhere users look:** all user-visible times are IST (UTC+5:30), storage stays UTC. Use `views_common.format_ist` / `ist_plain` / `to_ist` / `format_utc_stamp`; never print UTC or the word "UTC".
 * **Reviewer recommends, Guardian decides:** reviewer marksheet decision is `recommend_approve | recommend_resubmit | recommend_reject` (legacy `reviewer_assessed`), never `approve`; reviewer marks lock after one submission per attempt; the Guardian's decision is locked until the Guardian revokes it (`revoke_guardian_decision`, Guardian-only). Earned = decision `approve`/`approved` — a Resubmit/Reject sheet never means earned.
@@ -80,7 +80,7 @@ Then run `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian
 
 - [ ] `python tests/run_tests.py` → OK (note the count; 540 on 2026-11-29)
 - [ ] `git checkout data/starapp.db` (running the app / e2e scripts dirties the tracked binary), **then** `python scripts/pack_py.py` if `starapp/` changed (the bundle embeds the DB, so build it from the clean one)
-- [ ] `?v=` bumped in `index.html` + `sw.js` (+ SW cache name, + asserts in `tests/test_backend_fullstack.py` and `tests/test_ui_remediation.py`) if `css/` or `js/` changed — now `v=206` / `starapp-runtime-cache-v163`
+- [ ] `?v=` bumped in `index.html` + `sw.js` (+ SW cache name, + asserts in `tests/test_backend_fullstack.py` and `tests/test_ui_remediation.py`) if `css/` or `js/` changed — now `v=218` / `starapp-runtime-cache-v175`
 - [ ] `python scripts/e2e_full_lifecycle.py`, `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian_browser.py` → 0 failed (after workflow/UI changes)
 - [ ] `git status data/` empty (unless intentional)
 - [ ] `memory/` docs + change log updated

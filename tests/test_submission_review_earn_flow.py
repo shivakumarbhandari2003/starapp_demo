@@ -85,6 +85,7 @@ class TestSubmissionReviewEarnFlow(unittest.TestCase):
         # -------------------------------------------------------------
         self.app.handle_event("select_demo_account", self.cosmonaut.id)
         self.app.current_view = "c_submission"
+        self.app.cosmonaut_badges_tab = "badges"
 
         submit_payload = {
             "badge_id": self.badge.id,
@@ -234,6 +235,7 @@ class TestSubmissionReviewEarnFlow(unittest.TestCase):
         # -------------------------------------------------------------
         self.app.current_user = self.cosmonaut
         self.app.current_view = "c_submission"
+        self.app.cosmonaut_badges_tab = "badges"
         html_cosmo_sub = self.app.render()
 
         # Collapsed badge card is gold styled and shows completed status
@@ -279,6 +281,7 @@ class TestSubmissionReviewEarnFlow(unittest.TestCase):
         # STEP 1: the cosmonaut asks the mapped reviewer for the project
         self.app.handle_event("select_demo_account", self.cosmonaut.id)
         self.app.current_view = "c_submission"
+        self.app.cosmonaut_badges_tab = "badges"
         self.app.handle_event("toggle_cosmonaut_badge_card", self.badge.id)
         locked_html = self.app.render()
         self.assertIn("Project Allocated", locked_html)                  # nothing to request: the button is simply locked
@@ -322,6 +325,7 @@ class TestSubmissionReviewEarnFlow(unittest.TestCase):
         notifs = store.get_notifications(self.cosmonaut.id)
         self.assertTrue(any("High-Throughput Signal Streamer" in n.title for n in notifs), "Cosmonaut must be notified")
         self.app.current_view = "c_submission"
+        self.app.cosmonaut_badges_tab = "badges"
         self.app.handle_event("toggle_cosmonaut_badge_card", self.badge.id)
         received_html = self.app.render()
         self.assertIn("pa-btn is-ready", received_html)                  # the locked button unlocked
@@ -402,6 +406,7 @@ class TestSubmissionReviewEarnFlow(unittest.TestCase):
         # Final check: Badge earned & gold reflection
         self.app.handle_event("select_demo_account", self.cosmonaut.id)
         self.app.current_view = "c_submission"
+        self.app.cosmonaut_badges_tab = "badges"
         final_cosmo_html = self.app.render()
         self.assertIn("Badge Earned", final_cosmo_html)
         self.assertIn("gold-card", final_cosmo_html)

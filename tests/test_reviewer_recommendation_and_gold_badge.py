@@ -172,6 +172,7 @@ class TestGuardianSeesAndDecides(Base):
         self.assertEqual(self.sub().status, "approved")
         c2 = _login(CID)
         c2.handle_event("nav_cosmonaut", "c_submission")
+        c2.handle_event("select_badges_tab", "badges")
         grid = _main(c2)
         self.assertIn("gold-medal", grid)                                                    # gold medal on the badge card ...
         self.assertIn("Badge Earned", grid)

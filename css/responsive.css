@@ -402,6 +402,7 @@ div[style*="min-width:300px"] {
     position: fixed !important; top: 0 !important; bottom: 0 !important; left: 0 !important; right: auto !important;
     width: min(300px, 86vw) !important; min-width: 0 !important; max-width: none !important;
     height: 100vh !important; height: 100dvh !important; padding: 0 !important;
+    clip-path: none !important;                    /* the desktop rail clip (layout.css) must not cut the drawer */
     transform: translateX(-105%); visibility: hidden; z-index: 1050;
     border-right: 1.5px solid rgba(157, 183, 213, 0.55) !important; border-bottom: none !important; box-shadow: none;
     transition: transform 0.2s ease, visibility 0s linear 0.2s !important;
@@ -410,6 +411,7 @@ div[style*="min-width:300px"] {
     transform: translateX(0); visibility: visible; box-shadow: 10px 0 34px rgba(7, 22, 41, 0.28);
     transition: transform 0.2s ease, visibility 0s !important;
   }
+  .app-sidebar::before, .app-sidebar::after { display: none; }   /* desktop rail edge + overlay shadow: the drawer has its own border / shadow */
   body.m-nav-open #starapp-menu-backdrop {
     display: block; position: fixed; inset: 0; z-index: 1040; background: rgba(7, 22, 41, 0.45);
   }

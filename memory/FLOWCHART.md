@@ -61,7 +61,7 @@ Action names in `monospace` are controller actions you can grep.
 └───────────────┬──────────────────────────────────────────────────────────────────────────┘
                 ▼
 ┌─ COSMONAUT ──────────────────────────────────────────────────────────────────────────────┐
-│ 9. LEARN  c_submission (Badges, landing page) / c_roadmap / c_badge_detail / c_materials     │
+│ 9. LEARN  c_submission (Badges: Capabilities map first | Badge cards; landing page) / c_roadmap / c_badge_detail / c_materials     │
 │    (milestone state: completed|active|locked); every card has Reviewer + Timeline buttons;   │
 │    optional: submit_extension_request (once pending at a time) → guardian approves/rejects   │
 │    "Project Allocated" unlocks → open_allocated_project_page → view c_project (its own PAGE; │

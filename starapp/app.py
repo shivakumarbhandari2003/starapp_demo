@@ -65,6 +65,8 @@ from starapp.mapping_data import (
     get_higher_bands, filter_members_by_band_and_roles, filter_reviewers_by_band_and_roles,
     get_consecutive_review_days, get_working_days_between, parse_iso_date
 )
+from starapp.capabilities import build_capability_map
+from starapp.views_capabilities import render_badges_page
 from starapp.views_cosmonaut import (
     render_cosmonaut_sidebar, render_cosmonaut_dashboard,
     render_cosmonaut_profile, render_gamified_roadmap,
@@ -140,6 +142,7 @@ class StarAppController:
         self.reportee_q: str = ""                           # Direct Reports list: search text
         self.reportee_filter: str = "all"                   # ... "all" | "attention" (goals waiting for me)
         self.reportee_limit: int = 15                       # ... how many cards are shown ("Show more" adds 15)
+        self.cosmonaut_badges_tab: str = "capabilities"    # the open tab of the Badges page (capabilities | badges); the Capabilities map is the first thing a cosmonaut sees
         self.cosmonaut_goals_tab: str = "learning"          # the open section of the Set Goals page (learning | earning | contribution)
         self.cosmonaut_results_picked: bool = False        # True once the cosmonaut chose a badge on the marksheet page (else: the newest evaluated badge)
         self.cosmonaut_results_asm_id: str = ""            # the evaluation tab shown on the marksheet page ("" = the newest)
@@ -808,7 +811,7 @@ class StarAppController:
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
-        "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
+        "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle",
@@ -998,6 +1001,7 @@ class StarAppController:
                     self.create_badge_band = None
                 else:
                     self.current_view = self.COSMONAUT_HOME_VIEW
+                    self.cosmonaut_badges_tab = "capabilities"
                 self.set_flash(f"Welcome back, {user.name}!", "success")
             else:
                 self.current_user = None
@@ -1025,6 +1029,7 @@ class StarAppController:
                     self.create_badge_band = None
                 else:
                     self.current_view = self.COSMONAUT_HOME_VIEW
+                    self.cosmonaut_badges_tab = "capabilities"
                 self.set_flash(f"Logged in as {user.name} ({', '.join(user_roles).replace('_', ' ').title()})", "success")
 
         # --- Create Badge & Reviewer Approval Workflow ---
@@ -2091,6 +2096,7 @@ class StarAppController:
                         self.create_badge_band = None
                     elif not is_guard and self.current_view != self.COSMONAUT_HOME_VIEW:
                         self.current_view = self.COSMONAUT_HOME_VIEW
+                    self.cosmonaut_badges_tab = "capabilities"
 
         elif action == "nav_guardian":
             view_id = payload if isinstance(payload, str) else payload.get("view_id")
@@ -2129,6 +2135,11 @@ class StarAppController:
                 self.cosmonaut_results_picked = False
                 self.cosmonaut_results_asm_id = ""
             self.active_modal = None
+
+        elif action == "select_badges_tab":
+            tab = str(payload if isinstance(payload, str) else (payload.get("tab", "") if isinstance(payload, dict) else "")).strip().strip('"')
+            if tab in ("capabilities", "badges"):
+                self.cosmonaut_badges_tab = tab
 
         elif action == "select_goals_tab":
             tab = str(payload if isinstance(payload, str) else (payload.get("tab", "") if isinstance(payload, dict) else "")).strip().strip('"')
@@ -6956,7 +6967,10 @@ if __name__ == "__main__":
 
             elif self.current_view == "c_submission":
                 page_title = "Badges & Technical Milestones"
-                main_content_html = render_cosmonaut_submission_workspace(assigned_badges, self.cosmonaut_submission_badge_id, user_subs, current_user=self.current_user, store=store, expanded_badge_id=None)
+                cap_map = build_capability_map(store, self.current_user.id)
+                _grid = (render_cosmonaut_submission_workspace(assigned_badges, self.cosmonaut_submission_badge_id, user_subs, current_user=self.current_user, store=store, expanded_badge_id=None, grid_only=True)
+                         if self.cosmonaut_badges_tab == "badges" else "")
+                main_content_html = render_badges_page(self.cosmonaut_badges_tab, len(assigned_badges), cap_map, _grid, name=getattr(self.current_user, "name", ""), user_id=self.current_user.id)
 
             elif self.current_view == "c_badge_detail":
                 target_badge = (

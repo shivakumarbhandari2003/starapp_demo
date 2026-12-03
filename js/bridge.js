@@ -771,7 +771,6 @@
     toggleSidebar() {
       const sb = document.getElementById("starapp-shell-sidebar");
       if (!sb) return;
-      if (this.uiSliding) this.uiSliding(520);
       const isPinned = sb.classList.toggle("pinned-expanded");
       sb.classList.toggle("collapsed", !isPinned);
       try {
@@ -2470,7 +2469,96 @@ Return ONLY valid JSON matching this exact schema:
       }
     },
 
+    // Capabilities map (Badges page): open / close a branch and remember it for this browser session; everything starts closed except the root
+    _capKey(el) {
+      const tree = el && el.closest ? el.closest(".cap-tree") : el;
+      return "starapp_cap_open:" + ((tree && tree.dataset && tree.dataset.user) || "");
+    },
+    _capState(el) {
+      try { return JSON.parse(sessionStorage.getItem(this._capKey(el)) || "{}") || {}; } catch (e) { return {}; }
+    },
+    toggleCapNode(btn) {
+      const li = btn && btn.closest ? btn.closest("li.cap-item") : null;
+      if (!li) return;
+      const open = !li.classList.contains("is-open");
+      li.classList.toggle("is-open", open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {                                                       // play the entry animation on THIS branch only, then take the property away again
+        const branch = li.querySelector(":scope > ul.cap-branch");
+        li.classList.add("cap-anim");
+        const done = function () { li.classList.remove("cap-anim"); };
+        if (branch) branch.addEventListener("animationend", done, { once: true });
+        setTimeout(done, 400);
+      }
+      const st = this._capState(li);
+      st[li.dataset.cap] = open;
+      try { sessionStorage.setItem(this._capKey(li), JSON.stringify(st)); } catch (e) {}
+      this.fitCapabilityTree();
+    },
+    // The capability chart always keeps its horizontal org-chart layout (phones <= 760px use the stacked list via css). When the open branches are wider than the box
+    // the chart is scaled down with a GPU transform (never below 72%; the layout footprint is shrunk to match, so there is no re-flow and no sub-pixel line drift);
+    // if it is still wider the box scrolls sideways (the nested scroll box only exists then). It only WRITES to the DOM when the result changed, so repeated calls
+    // (browser zoom, sidebar push, window resize) cost one measurement and cause no repaint.
+    fitCapabilityTree() {
+      const phone = window.innerWidth <= 760;
+      document.querySelectorAll(".cap-tree").forEach(function (tree) {
+        const inner = tree.querySelector(".cap-tree-in");
+        if (!inner) return;
+        let tf = "";
+        let mg = "";
+        let scroll = false;
+        if (!phone) {
+          const cs = getComputedStyle(tree);
+          const avail = tree.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          const w = inner.offsetWidth;                                  // layout size: not affected by the transform or the margins
+          const h = inner.offsetHeight;
+          const z = w > avail ? Math.max(0.72, avail / w) : 1;
+          if (z < 1) {
+            tf = "scale(" + z.toFixed(3) + ")";
+            mg = "0 " + Math.round(-(w * (1 - z))) + "px " + Math.round(-(h * (1 - z))) + "px " + Math.round(Math.max(0, (avail - w * z) / 2)) + "px";
+          }
+          scroll = w * z > avail + 1;
+        }
+        const key = tf + "|" + mg;
+        if (inner.dataset.capFit !== key) {
+          inner.dataset.capFit = key;
+          inner.style.transform = tf;
+          inner.style.margin = mg;
+        }
+        if (tree.classList.contains("is-scroll") !== scroll) {
+          tree.classList.toggle("is-scroll", scroll);
+          if (scroll) tree.scrollLeft = (tree.scrollWidth - tree.clientWidth) / 2;
+        }
+      });
+    },
+    // Re-fit whenever the chart's box changes size: browser zoom, window resize, sidebar expand / collapse
+    _watchCapabilityTree() {
+      if (typeof ResizeObserver === "undefined") return;
+      const self = this;
+      if (!this._capRO) {
+        this._capRO = new ResizeObserver(function () { self.fitCapabilityTree(); });     // delivered before paint: the fitted chart is what gets painted
+      }
+      this._capRO.disconnect();
+      document.querySelectorAll(".cap-tree").forEach(function (t) { self._capRO.observe(t); });
+    },
+    initCapabilityTree() {
+      const items = document.querySelectorAll(".cap-tree li.cap-item[data-cap]");
+      if (!items.length) return;
+      const st = this._capState(items[0]);
+      items.forEach(function (li) {
+        const btn = li.querySelector(":scope > button.cap-node");
+        if (!btn || !li.querySelector(":scope > ul.cap-branch")) return;       // leaves (badges) are links, not toggles
+        const id = li.dataset.cap;
+        const open = Object.prototype.hasOwnProperty.call(st, id) ? !!st[id] : id === "root";
+        li.classList.toggle("is-open", open);
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+      });
+      this.fitCapabilityTree();
+      this._watchCapabilityTree();
+    },
+
     initCycleWidgets() {
+      this.initCapabilityTree();
       this.initAutoGrowTextareas();
       const mount = document.getElementById("lg-cycle-calendar-mount");
       if (!mount) return;
@@ -3032,19 +3120,14 @@ Return ONLY valid JSON matching this exact schema:
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initMobileMenu); else initMobileMenu();
 
-  // ------------------------------------------------------------------
-  // While the sidebar slides (and the page is pushed every frame) the soft drop shadows of squircle surfaces are paused (css: html.ui-sliding, see
-  // css/design_tokens.css). Corners never change. They return ~0.5 s after the slide.
-  // ------------------------------------------------------------------
-  let uiSlideTimer = 0;
-  function uiSliding(ms) {
+  // While the viewport is changing (browser zoom, window resize, rotating a phone) a breakpoint can flip many styles at once; with transitions on, the sidebar labels / badges fade,
+  // nav links change colour and the main area slides. <html> carries .ui-resizing (css/design_tokens.css: transitions off) until 0.2 s after the last resize. Removing it
+  // starts nothing (a transition only runs when a value changes), and nothing else about the look changes.
+  let resizeTimer = 0;
+  window.addEventListener("resize", function () {
     const root = document.documentElement;
-    if (!root.classList.contains("ui-sliding")) root.classList.add("ui-sliding");
-    clearTimeout(uiSlideTimer);
-    uiSlideTimer = setTimeout(function () { root.classList.remove("ui-sliding"); }, ms || 520);
-  }
-  window.StarAppBridge.uiSliding = uiSliding;
-  function inSidebar(n) { return !!(n && n.closest && n.closest("#starapp-shell-sidebar")); }
-  document.addEventListener("mouseover", function (e) { if (inSidebar(e.target) && !inSidebar(e.relatedTarget)) uiSliding(520); }, { passive: true });
-  document.addEventListener("mouseout", function (e) { if (inSidebar(e.target) && !inSidebar(e.relatedTarget)) uiSliding(520); }, { passive: true });
+    if (!root.classList.contains("ui-resizing")) root.classList.add("ui-resizing");
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { root.classList.remove("ui-resizing"); }, 200);
+  }, { passive: true });
 })();

@@ -340,7 +340,10 @@ class TestGuardianMappingFlow(unittest.TestCase):
         layout_css_path = ROOT_DIR / "css" / "layout.css"
         with open(layout_css_path, "r", encoding="utf-8") as f:
             css_content = f.read()
-        self.assertIn(".app-sidebar.collapsed", css_content)
+        # the sidebar is always 256px wide and the collapsed 72px rail is its clipped part; hover / pin only animate the clip
+        self.assertIn(".app-sidebar.pinned-expanded", css_content)
+        self.assertIn("clip-path: inset(0 184px 0 0)", css_content)
+        self.assertNotIn(".app-sidebar.collapsed", css_content)        # the dead width / :hover rules are gone
         self.assertIn(".sidebar-collapse-btn", css_content)
         self.assertIn(".topbar-sidebar-toggle-btn", css_content)
 

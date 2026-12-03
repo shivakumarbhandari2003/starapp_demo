@@ -58,62 +58,97 @@ body::before {
   left: 0;
   bottom: 0;
   height: 100vh;
-  width: 72px;
-  background: rgba(244, 249, 255, 0.96);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  width: 256px;
+  background: rgba(244, 249, 255, 0.98);                 /* 98% opaque: a backdrop blur here is invisible but is re-computed on every scroll frame */
   color: var(--frost-navy);
   display: flex;
   flex-direction: column;
-  border-right: 1.5px solid rgba(157, 183, 213, 0.45);
-  box-shadow: 4px 0 20px rgba(7, 22, 41, 0.06);
+  border-right: 1.5px solid rgba(157, 183, 213, 0.45);   /* sits at x = 256: only visible while expanded (the collapsed rail draws its own edge, ::before below) */
   z-index: 120;
-  overflow-x: hidden;
-  transition: width 0.16s cubic-bezier(0.2, 0, 0, 1),
-              box-shadow 0.16s ease;
-  contain: layout paint;
+  /* OVERLAY, not push: the sidebar is 256px wide at ALL times and the collapsed 72px rail is just the visible part of it. Hover / pin animates
+     the clip (a paint-only change), never a width, so the page behind it is never re-laid out. The right inset goes from 184px (256 - 72) to
+     -48px, the slack that lets the ::after shadow show beyond the edge. clip-path also clips hit-testing: the hidden 184px stays click-through. */
+  clip-path: inset(0 184px 0 0);
+  padding-right: 184px;                                  /* collapsed: the sections stretch to the old 72px-rail width (72 - 1.5px border = 70.5px), so pills, band chip, icons and margins look exactly as before */
+  transition: clip-path 0.16s cubic-bezier(0.2, 0, 0, 1), padding-right 0s linear 0.16s;   /* collapsing: the padding snaps back only after the wipe is done */
+  contain: layout;                                      /* NOT `paint`: paint containment would clip the ::after shadow */
   transform: translateZ(0);
 }
 
-/* The 72px rail is reserved in flow. When the sidebar expands (hover or pinned) the main area SHRINKS with it
-   (margin-left + width follow the sidebar width) instead of being covered. Same easing/duration as the sidebar
-   so both edges move together; only margin/width are animated (no per-frame style churn elsewhere). */
+/* The page keeps its 72px rail margin permanently (no transition, no hover rule): a HOVER-expanded sidebar floats over it. */
 .app-sidebar:not(.band-selection-hidden) + .app-main {
   margin-left: 72px;
   width: calc(100% - 72px);
-  transition: margin-left 0.16s cubic-bezier(0.2, 0, 0, 1),
-              width 0.16s cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* PINNED = push: the page gives up the room, in ONE step (no transition), so there is a single re-layout when the toggle is clicked and none while
+   hovering. Phones (<= 768px) force margin 0 in responsive.css; 769-1100px push exactly as before. */
 .app-sidebar.pinned-expanded:not(.band-selection-hidden) + .app-main {
   margin-left: 256px;
   width: calc(100% - 256px);
 }
 
-/* Hover push. A short delay on ENTER (hover-intent) stops a mouse that merely sweeps across the rail from
-   re-flowing the whole page; collapsing back is immediate. */
-.app-sidebar:hover:not(.band-selection-hidden) + .app-main {
-  margin-left: 256px;
-  width: calc(100% - 256px);
-  transition-delay: 90ms;
-}
-
+/* Hover-intent: a short delay on ENTER stops a mouse that merely sweeps across the rail from opening it; collapsing back is immediate. */
 .app-sidebar:hover:not(.band-selection-hidden) {
   transition-delay: 90ms;
 }
 
-/* Narrow desktops / small tablets: squeezing the page would leave too little room, so the expanded sidebar
-   overlays the content again (rail stays reserved). Phones use the stacked top-bar layout (responsive.css). */
-@media (max-width: 1100px) {
-  .app-sidebar:hover:not(.band-selection-hidden):not(.pinned-expanded) + .app-main {
-    margin-left: 72px;
-    width: calc(100% - 72px);
-  }
+/* Expanded (hover or pinned) */
+.app-sidebar:hover,
+.app-sidebar.pinned-expanded {
+  clip-path: inset(0 -48px 0 0);
+  padding-right: 0;                                      /* expanding is instant (the clip wipe reveals it); only this sidebar's own subtree reflows (contain: layout), never the page */
+}
+
+.app-sidebar.pinned-expanded {
+  transition: clip-path 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Edge + shadow as pseudo-elements so only their OPACITY animates (no box-shadow animation):
+   ::before = the collapsed rail's own right edge, ::after = the expanded sidebar's shadow and inner highlight. */
+.app-sidebar::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 72px;
+  box-sizing: border-box;
+  border-right: 1.5px solid rgba(157, 183, 213, 0.45);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.16s ease;
+}
+
+.app-sidebar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: 12px 0 32px rgba(7, 22, 41, 0.14), inset -1px 0 0 rgba(157, 183, 213, 0.5);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.app-sidebar:hover::before,
+.app-sidebar.pinned-expanded::before {
+  opacity: 0;
+}
+
+.app-sidebar:hover::after,
+.app-sidebar.pinned-expanded::after {
+  opacity: 1;
+}
+
+.app-sidebar:hover:not(.band-selection-hidden)::before,
+.app-sidebar:hover:not(.band-selection-hidden)::after {
+  transition-delay: 90ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .app-sidebar,
-  .app-sidebar:not(.band-selection-hidden) + .app-main {
+  .app-sidebar::before,
+  .app-sidebar::after {
     transition: none;
   }
 }
@@ -126,19 +161,6 @@ body::before {
   min-width: 0 !important;
   max-width: 0 !important;
   overflow: hidden !important;
-}
-
-/* Backward-compatibility support for .app-sidebar.collapsed */
-.app-sidebar.collapsed {
-  width: 72px;
-}
-
-/* Expanded width (hover or pinned); the main area follows it, see the rules above */
-.app-sidebar:hover,
-.app-sidebar.collapsed:hover,
-.app-sidebar.pinned-expanded {
-  width: 256px;
-  box-shadow: 12px 0 32px rgba(7, 22, 41, 0.14), inset -1px 0 0 rgba(157, 183, 213, 0.5);
 }
 
 /* Header: Fixed height so nav links never jump on hover/leave */
@@ -215,8 +237,7 @@ body::before {
 }
 
 .app-sidebar:hover .brand-rest,
-.app-sidebar.pinned-expanded .brand-rest,
-.app-sidebar.collapsed:hover .brand-rest {
+.app-sidebar.pinned-expanded .brand-rest {
   opacity: 1;
   transform: translateX(0);
 }
@@ -235,8 +256,7 @@ body::before {
 }
 
 .app-sidebar:hover .brand-subtitle,
-.app-sidebar.pinned-expanded .brand-subtitle,
-.app-sidebar.collapsed:hover .brand-subtitle {
+.app-sidebar.pinned-expanded .brand-subtitle {
   opacity: 0.78;
 }
 
@@ -266,8 +286,7 @@ body::before {
 }
 
 .app-sidebar:hover .role-badge-pill,
-.app-sidebar.pinned-expanded .role-badge-pill,
-.app-sidebar.collapsed:hover .role-badge-pill {
+.app-sidebar.pinned-expanded .role-badge-pill {
   opacity: 1;
   pointer-events: auto;
 }
@@ -323,15 +342,13 @@ body::before {
 }
 
 .app-sidebar:hover .sidebar-band-switcher .band-switcher-mini,
-.app-sidebar.pinned-expanded .sidebar-band-switcher .band-switcher-mini,
-.app-sidebar.collapsed:hover .sidebar-band-switcher .band-switcher-mini {
+.app-sidebar.pinned-expanded .sidebar-band-switcher .band-switcher-mini {
   opacity: 0;
   pointer-events: none;
 }
 
 .app-sidebar:hover .sidebar-band-switcher .band-switcher-content,
-.app-sidebar.pinned-expanded .sidebar-band-switcher .band-switcher-content,
-.app-sidebar.collapsed:hover .sidebar-band-switcher .band-switcher-content {
+.app-sidebar.pinned-expanded .sidebar-band-switcher .band-switcher-content {
   opacity: 1;
   pointer-events: auto;
 }
@@ -405,8 +422,7 @@ body::before {
 }
 
 .app-sidebar:hover .nav-link span,
-.app-sidebar.pinned-expanded .nav-link span,
-.app-sidebar.collapsed:hover .nav-link span {
+.app-sidebar.pinned-expanded .nav-link span {
   opacity: 1;
   transform: translateX(0);
   pointer-events: auto;
@@ -432,8 +448,7 @@ body::before {
 }
 
 .app-sidebar:hover .nav-badge,
-.app-sidebar.pinned-expanded .nav-badge,
-.app-sidebar.collapsed:hover .nav-badge {
+.app-sidebar.pinned-expanded .nav-badge {
   opacity: 1;
 }
 
@@ -785,7 +800,6 @@ body::before {
 .sidebar-brand-ico svg { position: relative; filter: drop-shadow(0 1px 2px rgba(7, 22, 41, 0.35)); }
 .sidebar-brand-name { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1; color: #17345c; opacity: 0; }
 .app-sidebar:hover .sidebar-brand-name,
-.app-sidebar.pinned-expanded .sidebar-brand-name,
-.app-sidebar.collapsed:hover .sidebar-brand-name { opacity: 1; }
+.app-sidebar.pinned-expanded .sidebar-brand-name { opacity: 1; }
 .sidebar-brand + .sidebar-header { margin-top: 4px; }
 .sidebar-brand ~ .sidebar-nav { padding-top: 10px; }

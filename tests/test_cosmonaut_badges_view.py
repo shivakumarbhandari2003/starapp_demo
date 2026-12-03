@@ -86,17 +86,18 @@ class TestCosmonautBadgesView(unittest.TestCase):
         """Verify mapped cosmonaut (m_b1_1 / Aarav) sees clean collapsed card in 3x3 grid without Target Learning Outcomes or banner clutter."""
         self.ctrl.handle_event("select_demo_account", "m_b1_1")
         self.ctrl.handle_event("nav_cosmonaut", "c_submission")
+        self.ctrl.handle_event("select_badges_tab", "badges")
         html = self.ctrl.render()
 
         # Check Page Title / Header
-        self.assertIn("Allocated Badges &amp; Milestone Projects", html)
+        self.assertIn('class="gl-page cap-page"', html)                                  # the Badges page: title + Badges | Capabilities tabs
         self.assertIn("badges-grid-3x3", html)
 
         # Check Initial Card specific elements
         self.assertNotIn("BAND B1", html)                       # no band / code chips and no skill tree on the card
         self.assertNotIn("B1-SIG-01", html)
         self.assertNotIn("Skill :", html)
-        self.assertIn("Allocated Badge", html)
+        self.assertIn("collapsed-badge-card", html)
         self.assertIn("Signals Foundations", html)
         self.assertIn("open_cosmonaut_badge_page", html)
 
@@ -112,16 +113,18 @@ class TestCosmonautBadgesView(unittest.TestCase):
         for cid in ["m_b1_2", "m_b1_3", "m_b1_4", "m_b1_5"]:
             self.ctrl.handle_event("select_demo_account", cid)
             self.ctrl.handle_event("nav_cosmonaut", "c_submission")
+            self.ctrl.handle_event("select_badges_tab", "badges")
             html = self.ctrl.render()
             self.assertIn("Signals Foundations", html, f"Cosmonaut {cid} should see allocated Signals Foundations badge")
             self.assertNotIn("BAND B1", html)
-            self.assertIn("Allocated Badge", html)
+            self.assertIn("badge-card-item", html)
             self.assertNotIn("Target Learning Outcomes", html)
 
     def test_clicking_badge_opens_dedicated_badge_page_with_project_and_deliverables_modal(self):
         """Verify clicking a badge navigates to c_badge_detail page (not inline grid expansion), shows all sections, Project allocated modal, and Submit Deliverables popup."""
         self.ctrl.handle_event("select_demo_account", "m_b1_1")
         self.ctrl.handle_event("nav_cosmonaut", "c_submission")
+        self.ctrl.handle_event("select_badges_tab", "badges")
 
         # Click badge card -> navigates to dedicated badge detail page
         self.ctrl.handle_event("open_cosmonaut_badge_page", "badge_b1_signals")
@@ -216,6 +219,7 @@ class TestCosmonautBadgesView(unittest.TestCase):
 
         # On c_submission grid: badge card shows 'Project Allocated', but full project view stays inside that badge only
         self.ctrl.handle_event("nav_cosmonaut", "c_submission")
+        self.ctrl.handle_event("select_badges_tab", "badges")
         grid_html = self.ctrl.render()
         self.assertNotIn("Project Allocated", grid_html)                 # no status chip on in-progress cards
         self.assertNotIn("Real-Time Telemetry FFT Analyzer", grid_html)
@@ -273,6 +277,7 @@ class TestCosmonautBadgesView(unittest.TestCase):
         """Verify Back to Badges / nav_cosmonaut c_submission returns cleanly from c_badge_detail to compact card grid."""
         self.ctrl.handle_event("select_demo_account", "m_b1_1")
         self.ctrl.handle_event("nav_cosmonaut", "c_submission")
+        self.ctrl.handle_event("select_badges_tab", "badges")
 
         # Open dedicated badge page
         self.ctrl.handle_event("open_cosmonaut_badge_page", "badge_b1_signals")
@@ -288,6 +293,7 @@ class TestCosmonautBadgesView(unittest.TestCase):
 
         # Navigate back to Badges overview
         self.ctrl.handle_event("nav_cosmonaut", "c_submission")
+        self.ctrl.handle_event("select_badges_tab", "badges")
         self.assertEqual(self.ctrl.current_view, "c_submission")
 
         html = self.ctrl.render()

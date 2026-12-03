@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badges and Capabilities - mock-up (Nisha Menon)</title>
+<!-- DESIGN MOCK-UP ONLY: not part of the app. Real data of Nisha Menon (B2, AI Engineer) read from data/starapp.db. Click any node to expand / collapse it. -->
+<link rel="stylesheet" href="../../css/design_tokens.css">
+<link rel="stylesheet" href="../../css/liquid_glass.css">
+<link rel="stylesheet" href="../../css/components.css">
+<style>
+  :root { --navy:#17345c; --ink:#000; --line:#9db7d5; --c-domain:#7c3aed; --c-tech:#2563eb; --c-lead:#d97706; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; font-family:'Segoe UI',Roboto,Arial,sans-serif; color:var(--ink); background:linear-gradient(160deg,#dbeafe 0%,#eef5ff 55%,#e0ecff 100%); }
+  .page { max-width:1380px; margin:0 auto; padding:22px 28px 36px; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+  .head h1 { margin:0; font-size:2rem; font-weight:900; }
+  .who { display:flex; align-items:center; gap:12px; }
+  .avatar { width:44px; height:44px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:800; background:linear-gradient(145deg,#2a5ca8,#071629); }
+  .who b { font-size:1.05rem; } .who span { display:block; font-size:.85rem; font-weight:700; opacity:.7; }
+  .tabs-row { margin:14px 0 12px; }
+  .stats { display:flex; gap:10px; flex-wrap:wrap; margin:0 0 12px; }
+  .stat { display:inline-flex; align-items:baseline; gap:8px; padding:8px 16px; border-radius:18px; corner-shape:superellipse(2.3); background:rgba(255,255,255,.9); box-shadow:0 0 0 1px rgba(157,183,213,.6); }
+  .stat b { font-size:1.5rem; font-weight:900; font-family:var(--font-family-mono, monospace); } .stat span { font-size:.8rem; font-weight:800; letter-spacing:.05em; text-transform:uppercase; opacity:.7; }
+  .legend { display:flex; gap:18px; flex-wrap:wrap; align-items:center; margin:0 0 10px; font-size:.85rem; font-weight:700; }
+  .legend i { display:inline-block; width:14px; height:14px; border-radius:50%; margin-right:6px; vertical-align:-2px; }
+  .legend .hint { margin-left:auto; opacity:.65; }
+  .map { position:relative; background:rgba(246,250,255,.9); border:1.5px solid rgba(157,183,213,.7); border-radius:22px; corner-shape:superellipse(2.3); box-shadow:0 10px 26px -12px rgba(7,22,41,.22); overflow:auto; }
+  .col-heads { position:absolute; left:0; right:0; top:0; height:40px; border-bottom:1px dashed rgba(157,183,213,.8); }
+  .col-heads span { position:absolute; top:12px; font-size:.75rem; font-weight:900; letter-spacing:.09em; text-transform:uppercase; opacity:.6; }
+  svg.links { position:absolute; left:0; top:0; pointer-events:none; }
+  .node { position:absolute; display:flex; align-items:center; gap:10px; cursor:pointer; user-select:none; transition:transform .12s ease; }
+  .node:hover { transform:translateY(-1px); }
+  .chev { width:22px; height:22px; border-radius:50%; display:grid; place-items:center; flex:none; background:#fff; box-shadow:0 0 0 1.5px rgba(23,52,92,.35); transition:transform .2s ease; }
+  .chev svg { width:12px; height:12px; } .node.open > .chev { transform:rotate(90deg); }
+  .root { left:26px; padding:14px 22px 14px 16px; border-radius:30px; corner-shape:superellipse(2.3); color:#fff; font-weight:900; font-size:1.2rem; background:linear-gradient(145deg,#1d4a86,#071629); box-shadow:0 10px 22px -8px rgba(7,22,41,.55); width:190px; }
+  .root small { display:block; font-size:.72rem; font-weight:700; opacity:.8; letter-spacing:.04em; }
+  .power { padding:11px 16px; border-radius:22px; corner-shape:superellipse(2.3); color:#fff; font-weight:900; font-size:1.1rem; width:190px; box-shadow:0 8px 18px -8px rgba(7,22,41,.45); }
+  .power.domain { background:linear-gradient(145deg,#8b5cf6,#5b21b6); } .power.tech { background:linear-gradient(145deg,#3b82f6,#1d4ed8); } .power.lead { background:linear-gradient(145deg,#f59e0b,#b45309); }
+  .power.locked { filter:saturate(.35) brightness(1.08); opacity:.85; }
+  .power small { display:block; font-size:.74rem; font-weight:700; opacity:.9; }
+  .pill-n { margin-left:auto; min-width:28px; height:28px; padding:0 8px; border-radius:999px; display:grid; place-items:center; background:rgba(255,255,255,.25); font-weight:900; font-family:var(--font-family-mono, monospace); }
+  .cap { padding:10px 16px; border-radius:18px; corner-shape:superellipse(2.3); background:#fff; font-weight:800; font-size:1rem; width:236px; white-space:nowrap; box-shadow:0 0 0 2px var(--cc), 0 6px 14px -8px rgba(7,22,41,.3); }
+  .cap small { display:block; font-size:.74rem; font-weight:700; opacity:.65; } .cap .pill-n { background:var(--cc); color:#fff; }
+  .skill { padding:10px 14px; border-radius:16px; corner-shape:superellipse(2.3); background:#fff; width:290px; box-shadow:0 0 0 1.5px rgba(157,183,213,.9), 0 6px 14px -9px rgba(7,22,41,.3); cursor:default; }
+  .skill:hover { transform:none; }
+  .skill .ic { width:30px; height:30px; border-radius:10px; corner-shape:superellipse(2.3); display:grid; place-items:center; flex:none; color:#fff; background:linear-gradient(145deg,#22c55e,#15803d); }
+  .skill b { display:block; font-size:1rem; font-weight:900; } .skill small { display:block; font-size:.74rem; font-weight:700; opacity:.7; line-height:1.3; }
+  .skill.progress { background:rgba(255,255,255,.65); box-shadow:0 0 0 1.5px dashed #f59e0b; border:1.5px dashed #f59e0b; }
+  .skill.progress .ic { background:linear-gradient(145deg,#fbbf24,#d97706); }
+  .skill.empty { background:transparent; border:1.5px dashed rgba(23,52,92,.4); box-shadow:none; width:290px; }
+  .skill.empty .ic { background:#cbd5e1; }
+  .more { font-size:.72rem; font-weight:800; color:#15803d; }
+  .foot { margin-top:12px; font-size:.85rem; font-weight:700; opacity:.7; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="head">
+    <h1>Badges</h1>
+    <div class="who"><div class="avatar">NM</div><div><b>Nisha Menon</b><span>B2 &middot; AI Engineer &middot; Cycle 1 (Jul&ndash;Dec 2026)</span></div></div>
+  </div>
+
+  <div class="tabs-row">
+    <div class="gl-tabs" role="tablist" aria-label="Badge sections">
+      <button type="button" class="gl-tab" role="tab" aria-selected="false"><span class="gl-tab-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.5 13.5 17 22l-5-3-5 3 1.5-8.5"/></svg></span><span class="gl-tab-lbl">Badges</span><span class="gl-tab-count">6</span></button>
+      <button type="button" class="gl-tab is-active" role="tab" aria-selected="true"><span class="gl-tab-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5 6 16.5M12 11.5l6 5"/></svg></span><span class="gl-tab-lbl">Capabilities</span><span class="gl-tab-count">4</span></button>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>5</b><span>badges earned</span></div>
+    <div class="stat"><b>5</b><span>skills</span></div>
+    <div class="stat"><b>1</b><span>capability</span></div>
+    <div class="stat"><b>2</b><span>of 3 powers</span></div>
+  </div>
+  <div class="legend">
+    <span><i style="background:#22c55e"></i>Earned skill</span>
+    <span><i style="background:#fbbf24"></i>In progress (badge allotted)</span>
+    <span><i style="background:#cbd5e1"></i>Not started</span>
+    <span class="hint">Click any node to expand or collapse it</span>
+  </div>
+
+  <div class="map" id="map"><div class="col-heads" id="heads"></div><svg class="links" id="links"></svg></div>
+  <div class="foot">Mock-up with Nisha Menon's real data (data/starapp.db): 4 badges earned in Cycle 1, 1 in the Previous Cycle; Network Foundations is allotted and in progress.</div>
+</div>
+
+<script>
+const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="#17345c" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>';
+const CHECK = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+const CLOCK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const DASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M6 12h12"/></svg>';
+const STAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="#fff"><polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3"/></svg>';
+
+// Nisha Menon - real data (power -> capability -> skill, from badge_powers / badge_capabilities / badge_skills and her badge_timelines)
+const TREE = { id:'root', kind:'root', label:'Powers', sub:'5 badges earned', open:true, children:[
+  { id:'domain', kind:'power', cls:'domain', label:'Domain', sub:'3 skills earned', n:3, open:true, children:[
+    { id:'domain-dm', kind:'cap', color:'#7c3aed', label:'Data & Machine', sub:'3 of 4 skills', n:3, open:true, children:[
+      { kind:'skill', state:'done', label:'Data Model', sub:'Data Model Foundations<br>B2-DAT-01 &middot; 30 Nov 2026' },
+      { kind:'skill', state:'done', label:'Hardware', sub:'Hardware Foundations<br>B2-HAR-01 &middot; 30 Nov 2026' },
+      { kind:'skill', state:'done', label:'Governance', sub:'Governance Foundations<br>B2-GOV-01 &middot; 30 Nov 2026' },
+      { kind:'skill', state:'progress', label:'Network', sub:'Network Foundations &middot; in progress<br>B2-NET-01 &middot; allotted' } ] } ] },
+  { id:'tech', kind:'power', cls:'tech', label:'Tech', sub:'1 skill earned', n:1, open:true, children:[
+    { id:'tech-dm', kind:'cap', color:'#2563eb', label:'Data & Machine', sub:'1 skill', n:1, open:true, children:[
+      { kind:'skill', state:'done', label:'Curation', sub:'Curation Foundations &middot; B2-CUR-01 &middot; 30 Nov 2026<br><span class="more">+ Enterprise Cloud &amp; Data Curation &middot; 06 Mar 2026</span>' } ] } ] },
+  { id:'lead', kind:'power', cls:'lead locked', label:'Leadership', sub:'none earned yet', n:0, open:false, children:[
+    { id:'lead-none', kind:'skill', state:'empty', label:'Earn a Leadership badge', sub:'its capabilities and skills<br>will grow here' } ] }
+]};
+
+if (location.hash === '#initial') { TREE.children.forEach(p => { p.open = false; p.children.forEach(c => { c.open = false; }); }); }
+const map = document.getElementById('map'), svg = document.getElementById('links');
+const X = { root:26, power:280, cap:540, skill:850 }, TOP = 62, ROWH = 88, GAP = 22;
+const els = {};
+
+function leaves(n) { return (!n.open || !n.children) ? 1 : n.children.reduce((a, c) => a + leaves(c), 0); }
+
+function layout(n, depth, y0, out) {            // y0 = top of the band this subtree owns; returns the band height
+  const rows = leaves(n);
+  n._h = rows * ROWH; n._y = y0 + (n._h - 60) / 2; n._depth = depth; out.push(n);
+  if (n.open && n.children) { let y = y0; for (const c of n.children) { layout(c, depth + 1, y, out); y += c._h; } }
+  return n._h;
+}
+
+function render() {
+  [...map.querySelectorAll('.node')].forEach(e => e.remove());
+  const out = []; const total = layout(TREE, 0, TOP, out);
+  map.style.height = (total + TOP + GAP) + 'px'; map.style.minWidth = '1200px';
+  svg.setAttribute('width', 1200); svg.setAttribute('height', total + TOP + GAP); svg.innerHTML = '';
+  const pos = {};
+  for (const n of out) {
+    const d = document.createElement('div'); d.className = 'node ' + n.kind + (n.cls ? ' ' + n.cls : '') + (n.open ? ' open' : '') + (n.kind === 'skill' ? ' ' + (n.state === 'progress' ? 'progress' : n.state === 'empty' ? 'empty' : '') : '');
+    d.style.top = n._y + 'px'; d.style.left = X[n.kind === 'skill' ? 'skill' : n.kind] + 'px';
+    if (n.kind === 'root') d.innerHTML = '<span class="chev">' + CHEV + '</span><div>' + 'Powers<small>' + n.sub + '</small></div>';
+    else if (n.kind === 'power') d.innerHTML = '<span class="chev">' + CHEV + '</span><div>' + n.label + '<small>' + n.sub + '</small></div><span class="pill-n">' + n.n + '</span>';
+    else if (n.kind === 'cap') { d.style.setProperty('--cc', n.color); d.innerHTML = '<span class="chev">' + CHEV + '</span><div>' + n.label + '<small>' + n.sub + '</small></div><span class="pill-n">' + n.n + '</span>'; }
+    else { const ic = n.state === 'done' ? CHECK : n.state === 'progress' ? CLOCK : DASH; d.innerHTML = '<span class="ic">' + ic + '</span><div><b>' + n.label + '</b><small>' + n.sub + '</small></div>'; }
+    if (n.children && n.kind !== 'skill') d.addEventListener('click', () => { n.open = !n.open; render(); });
+    map.appendChild(d); pos[n._k = Math.random()] = d; n._el = d;
+  }
+  for (const n of out) { if (!n.open || !n.children) continue; for (const c of n.children) link(n, c); }
+  heads();
+}
+
+function link(a, b) {
+  const pa = a._el, pb = b._el;
+  const x1 = pa.offsetLeft + pa.offsetWidth, y1 = pa.offsetTop + pa.offsetHeight / 2, x2 = pb.offsetLeft, y2 = pb.offsetTop + pb.offsetHeight / 2, mx = (x1 + x2) / 2;
+  const earned = !(b.cls || '').includes('locked') && b.state !== 'empty' && b.state !== 'progress';
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', `M${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`); p.setAttribute('fill', 'none');
+  p.setAttribute('stroke', earned ? '#2a5ca8' : b.state === 'progress' ? '#f59e0b' : '#94a3b8'); p.setAttribute('stroke-width', earned ? 2.6 : 2); if (!earned) p.setAttribute('stroke-dasharray', '6 6');
+  svg.appendChild(p);
+  const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); dot.setAttribute('cx', x2); dot.setAttribute('cy', y2); dot.setAttribute('r', 4); dot.setAttribute('fill', earned ? '#2a5ca8' : '#94a3b8'); svg.appendChild(dot);
+}
+
+function heads() {
+  document.getElementById('heads').innerHTML = [['root', 'Start'], ['power', 'Powers'], ['cap', 'Capabilities'], ['skill', 'Skills earned by completing badges']].map(([k, t]) => `<span style="left:${X[k] + 4}px">${t}</span>`).join('');
+}
+render();
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 > **Audience:** any developer or AI assistant (Claude Code, Cursor, Copilot, ChatGPT, Gemini …) opening this repository on a new machine.
 > **Purpose:** give you the *entire* project context — what it is, how it is built, the business rules, the logic, what was already done,
 > what is left — without having to re-read 35,000 lines of code.
-> **Last verified:** 2026-11-29 · branch `main` · **540 automated tests passing** (~80 s) + **330 end-to-end checks** (113 logic/DB + 160 real-browser + **57 full-lifecycle**, `scripts/e2e_*.py`) · DB integrity `ok`, 41 tables + 1 view, 0 FK violations · asset `?v=206`, service-worker cache `starapp-runtime-cache-v163`.
+> **Last verified:** 2026-11-29 · branch `main` · **540 automated tests passing** (~80 s) + **330 end-to-end checks** (113 logic/DB + 160 real-browser + **57 full-lifecycle**, `scripts/e2e_*.py`) · DB integrity `ok`, 41 tables + 1 view, 0 FK violations · asset `?v=218`, service-worker cache `starapp-runtime-cache-v175`.
 
 ## 0. 60-second summary
 
@@ -54,7 +54,7 @@ The old long-form Stage-1 log, `AGENTS.md` and `docs/` were deleted from the rep
 6. **After editing anything in `css/` or `js/` bump the `?v=N` query string** in `index.html` and `sw.js` (plus the asserts in
    `tests/test_backend_fullstack.py` and `tests/test_ui_remediation.py`; `Report.md` is not kept in sync any more). The server sends versioned assets with
    `Cache-Control: max-age=86400`, so without a bump browsers keep showing the old CSS/JS for up to a day (new markup then renders unstyled).
-   Current value: **`v=206`**, service-worker cache `starapp-runtime-cache-v163`. Browsers also cache stylesheets: after a bump do a hard refresh (Ctrl+F5).
+   Current value: **`v=218`**, service-worker cache `starapp-runtime-cache-v175`. Browsers also cache stylesheets: after a bump do a hard refresh (Ctrl+F5).
    `Report.md` and the root `README.md` still mention older versions / test counts: they are older overviews — **`memory/` wins**.
 7. **Every time shown to a user is IST (UTC+5:30); storage stays UTC.** Format through `views_common.format_ist` / `ist_plain` / `to_ist` / `format_utc_stamp`
    (the last name is historical, it prints IST). Never print a raw UTC string or write "UTC" in the UI.

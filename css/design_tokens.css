@@ -108,7 +108,10 @@
    those declarations carry `corner-shape: var(--corner-shape)` next to their `border-radius`, and the shape is ALWAYS applied (it never switches while
    things move or load). Smaller radii, pills and circles stay plain round, where a squircle is invisible but costs a lot to paint. */
 
-/* While the sidebar slides (the page is pushed every frame) bridge.js adds `html.ui-sliding` for ~0.5 s. The SOFT drop shadows of squircle surfaces are
-   written as `var(--shd, <shadow>)`; here the variable becomes an invisible shadow, because blurring a shadow around a squircle outline on every
-   animation frame is what makes the push stutter. Corners, borders, rings and inset highlights never change. */
-html.ui-sliding { --shd: 0 0 0 0 transparent; }
+/* (The `html.ui-sliding { --shd: ... }` override is gone: the sidebar now overlays the page instead of pushing it, so nothing re-lays out while it opens.
+   The `var(--shd, <shadow>)` shadows elsewhere simply use their fallback value.) */
+
+/* No transitions while the viewport is changing (bridge.js adds `html.ui-resizing` on every resize event, removes it 0.2 s after the last one): zoom / resize / rotation must
+   not make the sidebar labels fade, the nav links re-colour or the main area slide. Corners, shadows and everything else stay exactly as they are. */
+/* the class is repeated on purpose: it must out-rank the `!important` transitions of the phone drawer in responsive.css (specificity), which loads after this file */
+html.ui-resizing.ui-resizing.ui-resizing *, html.ui-resizing.ui-resizing.ui-resizing *::before, html.ui-resizing.ui-resizing.ui-resizing *::after { transition: none !important; }

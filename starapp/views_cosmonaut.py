@@ -2666,7 +2666,8 @@ def render_cosmonaut_submission_workspace(
     submissions: List[ProjectSubmission],
     current_user: Optional[User] = None,
     store: Any = None,
-    expanded_badge_id: Optional[str] = None
+    expanded_badge_id: Optional[str] = None,
+    grid_only: bool = False
 ) -> str:
     # Support direct callers passing expanded_badge_id by delegating cleanly to the dedicated badge detail page
     if expanded_badge_id:
@@ -2809,6 +2810,8 @@ def render_cosmonaut_submission_workspace(
         </div>
         """
 
+    if grid_only:                                   # shown inside the Badges tab of the Badges page (starapp/views_capabilities.py)
+        return badges_grid_html
     return f"""
     <div>
         <div style="display:flex; align-items:center; margin-bottom:16px;">
