@@ -1,0 +1,289 @@
+"""StarApp 2.0 views: the band criteria panel (beside Set Goals), the global band-progress card, the cycle rating button / dialog, and the Guardian's Promote
+dialog / table cell. Flat liquid-glass (`.bc-*` in css/components.css), no chart library; the progress bar is the same red -> green star gauge every cosmonaut
+is measured with (`star_ui.star_cell`)."""
+from html import escape
+from typing import Any, Dict, List, Optional
+
+from starapp.band_criteria import (BAND_LABELS, BADGE_SLOTS, CLIENT_OUTCOME_KRAS, CONTRIBUTION_KPIS, EARNING_KPIS, GOAL_PATTERN, POWERS, ROLE_FOCUS, ROLE_NAMES,
+                                   STARS_PER_BADGE, kpi_share, role_order)
+from starapp.cycles import _nice
+from starapp.ratings import KEYS, LABELS
+from starapp.star_ui import star_cell
+from starapp.views_common import get_icon
+
+_TAB_TITLES = {"learning": "Learning", "earning": "Earning", "contribution": "Contribution"}
+
+
+def _num(x: float) -> str:
+    return f"{x:g}"
+
+
+# ============================================================================================================== criteria beside Set Goals
+def _pill(extra_cls: str, icon: str, label: str, title: str, onclick: str = "", disabled: bool = False, badge: str = "", pressed: Optional[bool] = None) -> str:
+    """A pill with exactly the look of the Learning / Earning / Contribution tabs (`.gl-tab`), used for Self Rate and Band criteria."""
+    attrs = f' aria-pressed="{"true" if pressed else "false"}"' if pressed is not None else ""
+    attrs += ' disabled aria-disabled="true"' if disabled else f' onclick="{onclick}"'
+    return (f'<button type="button" class="gl-tab gl-act {extra_cls}{" is-active" if pressed else ""}" title="{escape(title)}"{attrs}>'
+            f'<span class="gl-tab-ico">{get_icon(icon, 18)}</span><span class="gl-tab-lbl">{escape(label)}</span>{badge}</button>')
+
+
+def render_criteria_toggle(is_open: bool) -> str:
+    """Band criteria: opens the criteria in a side column (60 % goals / 40 % criteria); pressing it again closes it."""
+    return _pill("bc-toggle", "target", "Band criteria", "Hide the criteria of your band" if is_open else "Show the criteria of your band beside your goals",
+                 "window.StarAppBridge.dispatchAction('toggle_goals_criteria', '{}')", pressed=bool(is_open))
+
+
+def render_self_rate_button(ctx: Dict[str, Any], subject_id: str) -> str:
+    """Self Rate: same pill as the goal tabs. Enabled on the rating-window days; a check mark once sent; afterwards it opens the ratings read-only. The reason
+    it is not available is in its tooltip (no helper text next to it)."""
+    onclick = f"window.StarAppBridge.dispatchAction('open_rating_modal', JSON.stringify({{user_id:'{escape(subject_id)}'}}))"
+    state, mine = ctx["state"], ctx.get("mine")
+    if ctx["can_submit"]:
+        return _pill("bc-rate-btn", "star", "Self Rate", "Rate this cycle: 1 to 5 for Learning, Earning and Contribution", onclick)
+    if mine:
+        return _pill("bc-rate-btn", "star", "Self Rate", "Submitted and locked. Open to view", onclick, badge=f'<span class="gl-tab-count" aria-hidden="true">{get_icon("check", 13)}</span>')
+    if state in ("after", "closed"):
+        return _pill("bc-rate-btn", "star", "Self Rate", f"View ratings. {ctx.get('why') or ''}".strip(), onclick)
+    return _pill("bc-rate-btn", "lock", "Self Rate", ctx.get("why") or "Rating is not open", disabled=True)
+
+
+def render_goal_actions(*buttons: str) -> str:
+    """Self Rate + Band criteria, in the same line as the Learning / Earning / Contribution pills."""
+    inner = "".join(b for b in buttons if b)
+    return f'<span class="gl-sep" aria-hidden="true"></span><div class="gl-acts" role="group" aria-label="Rating and band criteria">{inner}</div>' if inner else ""
+
+
+def render_cycle_picker(options: List[Any], selected_id: str) -> str:
+    """The cycle dropdown of Set Goals: the active cycle and every previous one. Choosing one reloads the page for that cycle (read-only when it has ended)."""
+    opts = "".join(f'<option value="{escape(cid)}"{" selected" if cid == selected_id else ""}>{escape(label)}</option>' for cid, label in options)
+    return (f'<label class="gl-cyc"><span class="gl-cyc-ico">{get_icon("calendar", 16)}</span><span class="gl-cyc-cap">Cycle</span>'
+            f'<span class="liquid-select-wrapper gl-cyc-wrap"><select class="liquid-glass-control liquid-glass-select gl-cyc-select" aria-label="Choose a cycle" '
+            f'onchange="window.StarAppBridge.dispatchAction(\'select_cycle\', this.value)">{opts}</select></span></label>')
+
+
+def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[str, int]) -> str:
+    """The owner's PDF for THIS person's band, laid out like an official document: a title block, the weightage table, then ONE numbered section for the
+    open tab (1 Learning, 2 Earning, 3 Contribution) made of aligned tables. Shown beside the goal form so goals can be matched to it."""
+    band = str(band or "").upper()
+    lab = BAND_LABELS.get(band, {})
+    tab = tab if tab in _TAB_TITLES else "learning"
+    w = weights.get(tab, 0)
+    wl, we, wc = weights.get("learning", 0), weights.get("earning", 0), weights.get("contribution", 0)
+    num = {"learning": 1, "earning": 2, "contribution": 3}[tab]
+    ON = ' class="is-on"'
+
+    head = (f'<header class="bc-dhead"><div class="bc-kicker">Band criteria</div>'
+            f'<div class="bc-dtitle" role="heading" aria-level="3">{escape(band)} &middot; {escape(lab.get("title", ""))}<small>{escape(lab.get("level", ""))}</small></div>'
+            f'<p class="bc-dprof">{escape(lab.get("proficiency", ""))}</p></header>')
+    weight_table = ('<table class="bc-wt" aria-label="Weightages of your band"><thead><tr>'
+                    + "".join(f'<th scope="col"{ON if k == tab else ""}>{_TAB_TITLES[k]}</th>' for k in ("learning", "earning", "contribution"))
+                    + '</tr></thead><tbody><tr>'
+                    + "".join(f'<td{ON if k == tab else ""}>{v}%</td>' for k, v in (("learning", wl), ("earning", we), ("contribution", wc)))
+                    + '</tr></tbody></table>')
+
+    def kv(rows: List[Any]) -> str:
+        return '<table class="bc-kv"><tbody>' + "".join(f'<tr><th scope="row">{escape(k)}</th><td>{v}</td></tr>' for k, v in rows) + '</tbody></table>'
+
+    sec_title = f'<h4 class="bc-sh"><span class="bc-sn">{num}</span>{_TAB_TITLES[tab]} criteria ({w}%)</h4>'
+    body = ""
+    if tab == "learning":
+        slots = BADGE_SLOTS.get(band, [])
+        if not slots:
+            body = f'<p class="bc-note">There is no Learning weightage at {escape(band)}: badges are optional. Choose the ones that support your enterprise priorities.</p>'
+        else:
+            need = {p: sum(1 for _c, pw, _n in slots if pw == p) for p in POWERS}
+            total = len(slots)
+            nb = BAND_LABELS.get(f"B{int(band[1:]) + 1}", {}) if band[1:].isdigit() and int(band[1:]) < 6 else {}
+            facts = kv([
+                ("This cycle", f"{_num(w)} stars ({w}% of 100) = {_num(w / STARS_PER_BADGE)} badges, at {STARS_PER_BADGE} stars a badge"),
+                (f"To move up{(' to ' + nb.get('title', '')) if nb else ''}",
+                 f"{total} badges: {need['Tech']} Tech, {need['Domain']} Domain, {need['Leadership']} Leadership = {total * STARS_PER_BADGE} stars, over your cycles"),
+                ("Pass mark", "75%+ on each badge, within the agreed timeline"),
+            ])
+            rows, n = [], 0
+            for p in POWERS:
+                if not need[p]:
+                    continue
+                rows.append(f'<tr class="bc-grp"><th colspan="3" scope="colgroup">{p}<em>{need[p]} badge{"s" if need[p] != 1 else ""}</em></th></tr>')
+                for c, pw, name in slots:
+                    if pw == p:
+                        n += 1
+                        rows.append(f'<tr class="bc-slot"><td class="c-no">{n}</td><td>{escape(name)}</td><td class="c-code">{escape(c)}</td></tr>')
+            badges = (f'<h5 class="bc-sub">{num}.2 Mandatory badges</h5><div class="bc-table-wrap"><table class="bc-dt"><thead><tr><th class="c-no" scope="col">No.</th>'
+                      f'<th scope="col">Badge</th><th class="c-code" scope="col">Capabilities</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+                      f'<p class="bc-fine">Period achievement = badges earned with 75%+ within time &divide; badges allocated.</p>')
+            order = role_order(band, track)
+            role_html = ""
+            if order:
+                role = ROLE_NAMES.get(str(track).upper(), "your role")
+                art = "an" if role[:1].lower() in "aeiou" else "a"
+                orows = "".join(f'<tr><td class="c-no">{i}</td><td>{escape(nme)}</td><td class="c-code">{escape(c)}</td></tr>' for i, (c, nme) in enumerate(order, 1))
+                role_html = (f'<h5 class="bc-sub">{num}.3 Suggested order for {art} {escape(role)}</h5>'
+                             f'<p class="bc-fine is-first">{escape(ROLE_FOCUS.get(str(track).upper(), ""))}</p>'
+                             f'<div class="bc-table-wrap"><table class="bc-dt"><thead><tr><th class="c-no" scope="col">Order</th><th scope="col">Badge</th>'
+                             f'<th class="c-code" scope="col">Capabilities</th></tr></thead><tbody>{orows}</tbody></table></div>'
+                             f'<p class="bc-fine">A guide only: every mandatory badge above is still required.</p>')
+            body = f'<h5 class="bc-sub">{num}.1 Summary</h5>{facts}{badges}{role_html}'
+    else:
+        kpis = (EARNING_KPIS if tab == "earning" else CONTRIBUTION_KPIS).get(band, [])
+        share = kpi_share(w, len(kpis))
+        facts = kv([("Weightage", f"{w}% of your cycle"), ("KPIs", f"{len(kpis)}, each carrying {_num(share)}%")])
+        rows = "".join(f'<tr><td class="c-no">{i}</td><td>{escape(k)}</td><td>{escape(m)}</td><td class="c-share">{_num(share)}%</td></tr>' for i, (k, m) in enumerate(kpis, 1))
+        table = (f'<div class="bc-table-wrap"><table class="bc-table bc-dt is-kpi"><thead><tr><th class="c-no" scope="col">No.</th><th scope="col">KPI</th>'
+                 f'<th scope="col">Measured by</th><th class="c-share" scope="col">Share</th></tr></thead><tbody>{rows}</tbody>'
+                 f'<tfoot><tr><td></td><td colspan="2">Total</td><td class="c-share">{_num(round(share * len(kpis), 2))}%</td></tr></tfoot></table></div>')
+        if tab == "earning":
+            notes = '<p class="bc-fine">Earning targets are agreed with your manager or BU leader; do not invent them. Earning is not scored automatically yet.</p>'
+        else:
+            notes = ('<p class="bc-fine">Contribution is chosen from the list the Guardian maintains (Add contribution). Points are earned only when the task is done, '
+                     'the outcome is shown and your manager approves it.</p>')
+        if band in ("B4", "B5", "B6"):
+            notes += f'<p class="bc-fine">Client outcomes to consider at {escape(band)}: {escape(CLIENT_OUTCOME_KRAS)}.</p>'
+        body = f'<h5 class="bc-sub">{num}.1 Summary</h5>{facts}<h5 class="bc-sub">{num}.2 KPIs</h5>{table}{notes}'
+    foot = f'<footer class="bc-dfoot">{get_icon("edit", 14)}<span>{escape(GOAL_PATTERN)}. Share the measure, the timeline and the evidence so your manager can approve it.</span></footer>'
+    return f'<section class="bc-panel" aria-label="Band criteria"><div class="bc-doc">{head}{weight_table}{sec_title}{body}{foot}</div></section>'
+
+
+# ============================================================================================================== global band progress
+def render_band_progress_card(p: Dict[str, Any], pending: Optional[Dict[str, Any]] = None, compact: bool = False) -> str:
+    """The first thing a cosmonaut sees: how far the person is from the next band, carried across cycles. Same red -> green gauge as the star bars."""
+    if not p or p.get("status") == "none":
+        return ""
+    band, title = p["band"], p.get("title", "")
+    if p["status"] == "top":
+        return (f'<section class="bc-progress is-top" aria-label="Band progress"><div class="bc-pg-head"><span class="bc-pg-ico">{get_icon("award", 20)}</span>'
+                f'<div><div class="bc-pg-title" role="heading" aria-level="3">Band progress</div>'
+                f'<div class="bc-pg-sub">{escape(band)} &middot; {escape(title)}: you are in the top band, there is no next band.</div></div></div></section>')
+    gauge = star_cell({"actual": p["stars"], "target": p["stars_need"], "pct": p["pct"], "over": False}, "Band progress")
+    chips = "".join(
+        f'<span class="bc-pw{" is-done" if p["earned"][pw] >= p["need"][pw] else ""}" title="{pw}: {p["earned"][pw]} of {p["need"][pw]} mandatory badges">'
+        f'<b>{p["earned"][pw]} / {p["need"][pw]}</b>{pw}</span>' for pw in POWERS if p["need"][pw])
+    if pending:
+        msg = (f'<div class="bc-pg-msg is-pending">{get_icon("clock", 15)}<span>Promotion decided: you move to {escape(pending["to_band"])} '
+               f'{escape(BAND_LABELS.get(pending["to_band"], {}).get("title", ""))} when the next cycle starts.</span></div>')
+    elif p["status"] == "ready":
+        msg = (f'<div class="bc-pg-msg is-ready">{get_icon("check_circle", 15)}<span>You have earned every mandatory badge of {escape(band)}. '
+               f'The Guardian decides your move to {escape(p["next_band"])}.</span></div>')
+    else:
+        left = p["need_total"] - p["earned_total"]
+        msg = (f'<div class="bc-pg-msg">{get_icon("target", 15)}<span>{left} more mandatory badge{"s" if left != 1 else ""} to go '
+               f'({left * STARS_PER_BADGE} stars). Each badge is {STARS_PER_BADGE} stars and must score 75% or more.</span></div>')
+    return (f'<section class="bc-progress{" is-compact" if compact else ""}" aria-label="Band progress">'
+            f'<div class="bc-pg-head"><span class="bc-pg-ico">{get_icon("layers", 20)}</span>'
+            f'<div><div class="bc-pg-title" role="heading" aria-level="3">Band progress</div>'
+            f'<div class="bc-pg-sub">{escape(band)} &middot; {escape(title)} <i>to</i> {escape(p["next_band"])} &middot; {escape(p["next_title"])}'
+            f' &middot; carried across your cycles until you move</div></div>'
+            f'<div class="bc-pg-count"><b>{p["earned_total"]}</b><span>of {p["need_total"]} badges</span></div></div>'
+            f'<div class="bc-pg-body"><div class="bc-pg-gauge">{gauge}</div><div class="bc-pws">{chips}</div></div>{msg}</section>')
+
+
+def render_progress_mini(p: Dict[str, Any]) -> str:
+    """A compact version for the Guardian's table cell."""
+    if not p or p.get("status") == "none":
+        return '<span class="bc-mini-none">&ndash;</span>'
+    if p["status"] == "top":
+        return f'<div class="bc-mini"><b>{escape(p["band"])}</b><span>top band</span></div>'
+    return (f'<div class="bc-mini" title="{p["earned_total"]} of {p["need_total"]} mandatory badges of {escape(p["band"])}">'
+            f'<div class="bc-mini-top"><b>{p["earned_total"]} / {p["need_total"]}</b><span>{escape(p["band"])} &rarr; {escape(p["next_band"])}</span></div>'
+            f'<div class="bc-mini-bar"><i style="width:{p["pct"]}%"></i></div></div>')
+
+
+def render_promote_cell(user_id: str, name: str, p: Dict[str, Any], pending: Optional[Dict[str, Any]], promotable: bool) -> str:
+    """Progress + the Promote button (always shown unless there is no next band; only the Guardian can use it - the server decides)."""
+    mini = render_progress_mini(p)
+    if pending:
+        act = (f'<div class="bc-pend"><span>{get_icon("clock", 13)}Waiting: {escape(pending["to_band"])} at next cycle</span>'
+               f'<button type="button" class="bc-linkbtn" onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction(\'cancel_promotion\', JSON.stringify({{user_id:\'{escape(user_id)}\'}}))">Cancel</button></div>')
+    elif promotable:
+        act = (f'<button type="button" class="btn-metal bc-promote" onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction(\'open_promote_confirm\', '
+               f'JSON.stringify({{user_id:\'{escape(user_id)}\'}}))" title="Promote {escape(name)} to {escape(p.get("next_band", ""))}">{get_icon("award", 14)}<span>Promote</span></button>')
+    else:
+        act = ""
+    return f'<div class="bc-pcell">{mini}{act}</div>'
+
+
+def render_promote_confirm_modal(user: Any, p: Dict[str, Any], running_cycle_name: str = "") -> str:
+    nb, lab = p["next_band"], BAND_LABELS.get(p["next_band"], {})
+    gauge = star_cell({"actual": p["stars"], "target": p["stars_need"], "pct": p["pct"], "over": False}, "Band progress")
+    short = ""
+    if p["status"] != "ready":
+        left = p["need_total"] - p["earned_total"]
+        short = (f'<div class="rc-note is-warn"><strong>The mandatory badges are not complete</strong>'
+                 f'<span>{escape(user.name)} has {p["earned_total"]} of {p["need_total"]} mandatory badges of {escape(p["band"])} ({left} to go). You can still promote: the decision is yours.</span></div>')
+    when = (f'A cycle is running ({escape(running_cycle_name)}), so the move waits and is applied when the next cycle starts.' if running_cycle_name
+            else "No cycle is running, so the band changes now.")
+    return f"""
+    <div class="cy-warn bc-promote-dlg">
+        <div class="bc-promote-who"><b>{escape(user.name)}</b><span>{escape(p["band"])} &middot; {escape(p["title"])} <i>&rarr;</i> {escape(nb)} &middot; {escape(lab.get("title", ""))}</span></div>
+        <div class="bc-pg-gauge">{gauge}</div>
+        {short}
+        <p class="cy-warn-text">{escape(when)} Their band progress starts again from zero in {escape(nb)}. Past cycles keep the band they were in. A promotion that has already been applied cannot be undone.</p>
+        <div class="cy-new-foot">
+            <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
+            <button type="button" class="btn-metal cy-save" onclick="window.StarAppBridge.dispatchAction('promote_cosmonaut', JSON.stringify({{user_id:'{escape(user.id)}'}}))">{get_icon("award", 15)}<span>Promote to {escape(nb)}</span></button>
+        </div>
+    </div>"""
+
+
+# ============================================================================================================== ratings
+def _scores_line(r: Optional[Dict[str, Any]]) -> str:
+    if not r:
+        return '<span class="bc-none">not given</span>'
+    return "".join(f'<span class="bc-rv"><small>{LABELS[k]}</small><b>{int(r[k])}</b></span>' for k in KEYS)
+
+
+def render_rating_controls(ctx: Dict[str, Any], subject_id: str, subject_name: str = "", own: bool = True) -> str:
+    """The Rating button (Set Goals: 'Rate this cycle' / Direct Reports: 'Rate <name>') and the state chip next to it. Enabled only on the window days."""
+    if not ctx.get("role"):
+        return ""
+    state, mine = ctx["state"], ctx.get("mine")
+    who = "this cycle" if own else subject_name
+    pay = f"JSON.stringify({{user_id:'{escape(subject_id)}'}})"
+    if ctx["can_submit"]:
+        return (f'<span class="bc-rate"><button type="button" class="btn-metal bc-rate-btn" onclick="window.StarAppBridge.dispatchAction(\'open_rating_modal\', {pay})">'
+                f'{get_icon("star", 15)}<span>Rate {escape(who)}</span></button></span>')
+    if mine or state in ("after", "closed"):
+        label = "View ratings" if (state in ("after", "closed") or mine) else "Rating"
+        return (f'<span class="bc-rate"><button type="button" class="btn-secondary bc-rate-btn" onclick="window.StarAppBridge.dispatchAction(\'open_rating_modal\', {pay})">'
+                f'{get_icon("star", 15)}<span>{label}</span></button>'
+                f'<span class="bc-rate-note">{"Submitted and locked" if mine else "The rating window has ended"}</span></span>')
+    note = ctx.get("why") or "Rating is not open"
+    if state == "before":
+        note = note.replace("opens on", "opens on")
+    return (f'<span class="bc-rate"><button type="button" class="btn-secondary bc-rate-btn" disabled aria-disabled="true" title="{escape(note)}">'
+            f'{get_icon("lock", 14)}<span>Rate {escape(who)}</span></button><span class="bc-rate-note">{escape(note)}</span></span>')
+
+
+def render_rating_modal(ctx: Dict[str, Any], subject: Any, cycle: Any, summary_html: str = "") -> str:
+    own = ctx["role"] == "self"
+    title = "your" if own else f"{escape(subject.name)}'s"
+    head = (f'<div class="bc-rate-head"><b>Rating of {title} cycle: {escape(cycle.name)}</b>'
+            f'<span>Rating window {escape(_nice(cycle.rating_start or ""))} to {escape(_nice(cycle.rating_end or ""))} &middot; three numbers from 1 (lowest) to 5 (highest)</span></div>')
+    data = f'<div class="bc-rate-data"><div class="bc-rate-data-h">What the cycle shows</div>{summary_html}</div>' if summary_html else ""
+    if ctx["can_submit"]:
+        rows = ""
+        for k in KEYS:
+            rows += (f'<div class="bc-scale-row"><span class="bc-scale-l">{LABELS[k]}</span><div class="bc-scale" role="radiogroup" aria-label="{LABELS[k]}">'
+                     + "".join(f'<label class="bc-pick"><input type="radio" name="{k}" value="{n}"><span>{n}</span></label>' for n in range(1, 6)) + '</div></div>')
+        js = ("event.preventDefault(); var f=this; function v(n){var e=f.querySelector('input[name='+n+']:checked'); return e ? e.value : ''}; "
+              f"window.StarAppBridge.dispatchAction('submit_cycle_rating', JSON.stringify({{user_id:'{escape(subject.id)}', learning:v('learning'), earning:v('earning'), contribution:v('contribution')}}));")
+        return (f'<form class="bc-rate-form" onsubmit="{js}">{head}{data}{rows}'
+                f'<p class="cy-new-note">Once you send it, it is locked. {"Your manager sees it when the rating window ends." if own else "The person sees it when the rating window ends."}</p>'
+                f'<div class="cy-new-foot"><button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction(\'close_modal\', \'{{}}\')">Cancel</button>'
+                f'<button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Send rating</span></button></div></form>')
+    mine_label = "Your rating" if own else "Your rating of them"
+    other_label = "Your manager's rating" if own else "Their own rating"
+    other_html = ""
+    if ctx.get("other") or ctx["state"] in ("after", "closed"):
+        other_html = f'<div class="bc-rate-line"><span>{other_label}</span><div>{_scores_line(ctx.get("other"))}</div></div>'
+    elif ctx["state"] in ("open", "before"):
+        other_html = '<div class="bc-rate-line is-hidden"><span>The other side</span><div><span class="bc-none">hidden until the rating window ends</span></div></div>'
+    return (f'<div class="bc-rate-form">{head}{data}<div class="bc-rate-line"><span>{mine_label}</span><div>{_scores_line(ctx.get("mine"))}</div></div>{other_html}'
+            f'<p class="cy-new-note">{escape(ctx.get("why") or "")}</p>'
+            f'<div class="cy-new-foot"><button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction(\'close_modal\', \'{{}}\')">Close</button></div></div>')
+
+
+def render_rating_summary(metrics: Dict[str, Any], badges_earned: int) -> str:
+    """The cycle's numbers next to the rating: the three star gauges and the badges earned."""
+    cells = "".join(f'<div class="bc-sum"><div class="bc-sum-h">{LABELS[k]}</div>{star_cell(metrics.get(k), LABELS[k])}</div>' for k in KEYS)
+    return f'<div class="bc-sums">{cells}</div><div class="bc-sum-foot">{get_icon("award", 14)}<span>{badges_earned} badge{"s" if badges_earned != 1 else ""} earned in this cycle</span></div>'

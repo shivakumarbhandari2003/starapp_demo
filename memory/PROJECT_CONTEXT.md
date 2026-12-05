@@ -28,14 +28,14 @@ Two portals, one codebase:
 
 ## 3. Bands, tracks, cycles (committed data)
 
-| Band | Title | Experience | | Track code | Name |
+| Band | Level · title (renamed to the owner's PDF on 2026-12-05) | Experience | | Track code | Name |
 |:-:|:---|:---|-|:-:|:---|
-| B1 | Foundation Associate | 0–2 y | | `SD` | Solutions Designer |
-| B2 | Specialist | 2–4 y | | `AIE` | AI Engineer |
-| B3 | Senior Specialist | 4–7 y | | `SE` | Systems Engineer |
-| B4 | Lead Engineer | 7–10 y | | `EXEC` | Executive Leadership |
-| B5 | Principal Architect | 10–14 y | | | |
-| B6 | Chief / Distinguished Fellow | 14+ y | | | |
+| B1 | Foundational · Trainee | 0–2 y | | `SD` | Solutions Designer |
+| B2 | Applied · Associate | 2–4 y | | `AIE` | AI Engineer |
+| B3 | Independent · Expert | 4–7 y | | `SE` | Systems Engineer |
+| B4 | Advanced · Lead | 7–10 y | | `EXEC` | Executive Leadership |
+| B5 | Expert · Architect | 10–14 y | | | |
+| B6 | Enterprise · Principal | 14+ y | | | |
 | CEO | Executive Council | 20+ y | | | |
 
 Users per band: B1 7, B2–B6 6 each, CEO 1 (38). Cycles: `cycle_0` "Previous Cycle (Jan–Jun 2026)" **closed**, `cycle_1` "Cycle 1 (Jul–Dec 2026)" **active**
@@ -92,14 +92,15 @@ Snapshot of the committed `data/starapp.db` (git `HEAD` = `ccc3156`; it drifts a
 | `starapp/views_common.py`, `views_guardian.py`, `views_cosmonaut.py`, `views_badge_document.py` | HTML renderers, icon system (`iconize_html`), id→name humaniser, IST helpers (`format_ist`…), the shared marksheet (`render_standard_marksheet`) and recommendation helpers |
 | `starapp/views_dashboard.py` | the Cosmonaut **Dashboard** (`c_insights`): `build_dashboard_data` + `render_cosmonaut_insights` (KPI tiles, badge journey donut, score by badge, goals and points, contribution by category, reviewer and manager sections) |
 | `starapp/star_ui.py` | the star-metric drawing shared by the Guardian cycle table and the cosmonaut Dashboard: gauge (`star_cell`), `extra_stars_cell`, `star_color` |
+| `starapp/clock.py`, `band_criteria.py`, `band_progress.py`, `ratings.py`, `views_band.py` | **StarApp 2.0:** `clock` = "today" in IST (`STARAPP_FAKE_TODAY` pins it for tests); `band_criteria` = the owner's PDF as data (bands, mandatory badges per Power, badge slots, Earning / Contribution KPIs, role order); `band_progress` = global progress, Promote, frozen cycle results; `ratings` = the 1-5 rating rules; `views_band` = criteria panel, progress card, rating dialog, Promote dialog / table cell |
 | `starapp/pagination.py` | server-side list pagination |
 | `starapp/repositories/` | small per-aggregate repository helpers |
 | `starapp/seed_data.py`, `mapping_data.py`, `previous_cycle_seed.py` | seed catalogues/users and the closed previous cycle |
 | `js/bridge.js` | browser bridge: dispatch, region patching (`updateRegions`), sidebar signature, modals, 24 h countdown ticker, glass date picker, Edit-Badge assignee helpers, decision list |
 | `js/api.js` | REST client `window.StarAppAPI` |
 | `js/starapp_bundle.js` | **generated** offline Pyodide bundle (32 modules + the embedded DB as base64; `scripts/pack_py.py`) — don't hand-edit; rebuild from a clean `data/starapp.db` |
-| `css/` | design tokens (incl. the `--type-*` rem scale) + liquid-glass styles; versioned `?v=N` in `index.html`/`sw.js` (now 148 / SW cache v105) |
-| `tests/` | 540 tests; always via `tests/run_tests.py` (goals: `test_cosmonaut_set_goals.py`, catalog: `test_contribution_catalog.py`, dashboard / points / ranking: `test_dashboard_and_points.py`) |
+| `css/` | design tokens (incl. the `--type-*` rem scale) + liquid-glass styles; versioned `?v=N` in `index.html`/`sw.js` (now 222 / SW cache v177) |
+| `tests/` | 638 tests; always via `tests/run_tests.py` (goals: `test_cosmonaut_set_goals.py`, catalog: `test_contribution_catalog.py`, dashboard / points / ranking: `test_dashboard_and_points.py`) |
 | `scripts/` | `pack_py.py`, `seed_previous_cycle.py`, `clear_*.py`, `verify_e2e_workflow.py`, **`e2e_guardian_logic.py`**, **`e2e_guardian_browser.py`** (+ `_miniws.py`, a stdlib websocket client for Chrome DevTools), **`e2e_full_lifecycle.py`** (whole cycle→badge→earn→revoke flow on a temp DB copy) |
 | `ER diagram/`, `Star Registry Schema.html` | standalone schema viewers |
 | `data/starapp.db` | **the** database (tracked) |

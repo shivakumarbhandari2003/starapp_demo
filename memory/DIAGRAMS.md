@@ -8,11 +8,11 @@ Mermaid renders on GitHub, in the VS Code Markdown preview (with a Mermaid exten
 
 # Part 1. Entity-relationship diagrams
 
-## The full HD diagram (all 43 tables, every column, every key)
+## The full HD diagram (all 46 tables, every column, every key)
 
 ![StarApp ER diagram](diagrams/starapp_er_diagram.png)
 
-* **[diagrams/starapp_er_diagram.png](diagrams/starapp_er_diagram.png)**: 6764 x 6496 px, for slides, print and zooming. **[diagrams/starapp_er_diagram.svg](diagrams/starapp_er_diagram.svg)**: the same picture as vector (sharp at any zoom, text is searchable; open it in a browser).
+* **[diagrams/starapp_er_diagram.png](diagrams/starapp_er_diagram.png)**: 6944 x 6496 px, for slides, print and zooming. **[diagrams/starapp_er_diagram.svg](diagrams/starapp_er_diagram.svg)**: the same picture as vector (sharp at any zoom, text is searchable; open it in a browser).
 * Five domain panels, one card per table with ALL its columns and types, PK / FK / LK badges, the target of each key written under the column (`-> table.column`, `cascade` when it is ON DELETE CASCADE), row counts, and crow's-foot lines for the 57 declared foreign keys plus 16 logical links (dashed). The other 25 logical references are written on their column instead of drawn (e.g. `cycle_id` on 17 tables).
 * **It is generated from the live schema**: after any table or column change run `python scripts/gen_er_diagram.py` and commit the two files (the script reads a temporary copy of `data/starapp.db`, never the live file). The Mermaid diagrams below are the editable, text-based version.
 
@@ -374,6 +374,11 @@ erDiagram
     users ||--o{ cosmonaut_goals : "cosmonaut_id"
     users ||..o{ cosmonaut_goals : "manager_id (no FK)"
     performance_cycles ||..o{ cosmonaut_goals : "cycle_id (no FK)"
+    users ||--o{ cycle_ratings : "person rated (self / manager)"
+    performance_cycles ||..o{ cycle_ratings : "cycle_id (no FK)"
+    users ||--o{ cycle_results : "frozen result per cycle"
+    performance_cycles ||..o{ cycle_results : "cycle_id (no FK)"
+    users ||--o{ band_moves : "promotion history"
     contribution_catalog ||..o{ cosmonaut_goals : "catalog_id (no FK)"
     cosmonaut_goals ||--o{ cosmonaut_goal_events : "goal_id"
     users ||--o{ star_events : "user_id = reviewer"
@@ -390,6 +395,8 @@ erDiagram
         string end_date
         string status "upcoming / active / evaluating / closed"
         string hike_policy_json "weights + slabs per cycle"
+        string rating_start "first day of the 7-day rating window (inside the cycle)"
+        string rating_end "last day of the window"
         string cloned_from_cycle_id "logical"
         string closed_at
     }
@@ -461,6 +468,35 @@ erDiagram
         string source_id "logical"
         int stars
         string cycle_id
+    }
+    cycle_ratings {
+        string id PK
+        string cycle_id "logical"
+        string user_id FK "the person rated"
+        string rater_role "self / manager"
+        string rater_id
+        int learning "1 to 5"
+        int earning "1 to 5"
+        int contribution "1 to 5"
+    }
+    cycle_results {
+        string id PK
+        string cycle_id "logical"
+        string user_id FK
+        string band
+        int learning_pct "weights of the band"
+        int learning_stars
+        int badges_earned
+        int progress_earned "global bar at close"
+        string details_json "ratings, extra stars"
+    }
+    band_moves {
+        string id PK
+        string user_id FK
+        string from_band
+        string to_band
+        string status "applied / pending / cancelled"
+        string decided_by "Guardian"
     }
     notifications {
         string id PK
@@ -705,7 +741,7 @@ sequenceDiagram
     participant Store as Store / SQLite
     actor P as Every person (cosmonaut / reviewer)
 
-    G->>App: save_cycle (name, id, start date, end date - end after start)
+    G->>App: save_cycle (name, id, start date, end date - end after start - and the first day of the 7-day rating window, inside the cycle)
     App->>Store: performance_cycles (status upcoming - no enrolments, hidden from cosmonauts)
     G->>App: activate_cycle
     alt an open cycle has not reached its end date (IST)
@@ -716,6 +752,7 @@ sequenceDiagram
 
     Note over App,Store: during the cycle every badge, review, goal and notification carries cycle_id - star_events are kept in step by sync_star_events
 
+    Note over G,P: inside the cycle, on the 7 window days: self rating + manager rating (three numbers 1-5, locked)
     G->>App: calculate_cycle_appraisals
     App->>Store: read badges earned, marks, review tasks (cosmo_score x 0.70 + completion x 0.30 - reviewer_score - composite)
     App->>Store: cycle_performance_appraisals (tier, recommended hike %, promotion when composite is 85 or more and a badge is earned)
@@ -724,8 +761,10 @@ sequenceDiagram
         App->>Store: kra_weightages + accepted goal points + badges + star_events (two bulk queries, 25 rows a page)
     end
     G->>App: update_cycle_appraisal (approved hike %, bonus, remarks)
-    G->>App: finalize_and_close_cycle
-    App->>Store: appraisals finalized, cycle closed (read-only from now on)
+    G->>App: finalize_and_close_cycle (or automatically the day after the end date)
+    App->>Store: appraisals finalized, cycle closed (read-only from now on), cycle_results frozen
+    G->>App: promote_cosmonaut (Guardian only; now if no cycle runs, else pending until the next cycle starts)
+    App->>Store: band_moves + users.band, the person's band progress restarts
     App-->>P: notification with the result
 ```
 

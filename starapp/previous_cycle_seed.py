@@ -209,7 +209,7 @@ def build_previous_cycle_dataset(users_by_id: Optional[Dict[str, Any]] = None) -
             "default_timeline": default_tl,
             "created_at": sp["created"],
             "updated_at": sp["reviewed"] or sp["created"],
-            "passing_percentage": 70.0,
+            "passing_percentage": 75.0,
             "published_at": sp["published"],
             "published_by": "guardian_1" if sp["pub"] else "",
             "cycle_id": PREV_CYCLE_ID,
@@ -379,7 +379,7 @@ def build_previous_cycle_dataset(users_by_id: Optional[Dict[str, Any]] = None) -
         if rev_m:
             r_tot = round(sum(rev_m), 2)
             r_pct = round((r_tot / 50.0) * 100.0, 1)
-            r_dec = "approve" if r_tot >= 35.0 else "request_revision"
+            r_dec = "approve" if r_tot >= 37.5 else "request_revision"
             assessments.append({
                 "id": f"asm_{sub_id}_rev",
                 "submission_id": sub_id,
@@ -397,8 +397,8 @@ def build_previous_cycle_dataset(users_by_id: Optional[Dict[str, Any]] = None) -
                 "qa": rev_m[4],
                 "total_marks": r_tot,
                 "percentage": r_pct,
-                "strength_areas": "Modular system design and structured technical explanation." if r_tot >= 35 else "Core problem understanding.",
-                "improvement_areas": "Minor benchmark docs." if r_tot >= 35 else "Complete unit tests & PDF diagrams.",
+                "strength_areas": "Modular system design and structured technical explanation." if r_tot >= 37.5 else "Core problem understanding.",
+                "improvement_areas": "Minor benchmark docs." if r_tot >= 37.5 else "Complete unit tests & PDF diagrams.",
                 "overall_feedback": fb,
                 "assessor_role": "reviewer",
                 "remarks": fb,

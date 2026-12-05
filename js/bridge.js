@@ -484,7 +484,7 @@
       // Reviewer rubric: until the reviewer picks an option themselves, the recommendation follows the pass mark.
       const sel = document.getElementById("rubric-decision");
       if (sel && sel.getAttribute("data-auto") === "1") {
-        const want = pct >= parseFloat(sel.getAttribute("data-thr") || "70") ? "approve" : "resubmission_requested";
+        const want = pct >= parseFloat(sel.getAttribute("data-thr") || "75") ? "approve" : "resubmission_requested";
         const btn = document.querySelector('.lg-dec-opt[data-value="' + want + '"]');
         if (btn) window.StarAppBridge.setReviewDecision(btn, true);
       }
@@ -664,7 +664,7 @@
       const strengths = document.getElementById("rubric-strengths")?.value || "";
       const improvements = document.getElementById("rubric-improvements")?.value || "";
       const feedback = document.getElementById("rubric-feedback")?.value || "";
-      const decision = document.getElementById("rubric-decision")?.value || ((bu + ar + tk + pr + qa) >= 35.0 ? "approve" : "changes_requested");
+      const decision = document.getElementById("rubric-decision")?.value || ((bu + ar + tk + pr + qa) >= 37.5 ? "approve" : "changes_requested");
 
       const payload = {
         submission_id: subId,
@@ -2885,6 +2885,8 @@ Return ONLY valid JSON matching this exact schema:
   // calendar popover instead of the browser's native one. The hidden input keeps the ISO value the forms read.
   //   data-gd-min  = id of another date input; days before it are disabled (an end date can't precede its start)
   //   data-gd-pair = id of another date input that is pushed forward if this date moves past it
+  //   data-gd-max (+ data-gd-max-offset N) = id of another date input; days after (that date - N days) are disabled (a 7-day window must end inside the cycle)
+  //   data-gd-span N + data-gd-span-out = id of an element that shows "first day - first day + N" after the date changes
   // ------------------------------------------------------------------
   (function glassDatePicker() {
     const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -2926,6 +2928,9 @@ Return ONLY valid JSON matching this exact schema:
       const cur = parse(state.input.value);
       const minEl = state.minId ? document.getElementById(state.minId) : null;
       const minD = minEl ? parse(minEl.value) : null;
+      const maxEl = state.maxId ? document.getElementById(state.maxId) : null;
+      const maxD = maxEl ? parse(maxEl.value) : null;
+      if (maxD) maxD.setDate(maxD.getDate() - state.maxOffset);
       const first = new Date(state.year, state.month, 1);
       const gridStart = new Date(state.year, state.month, 1 - first.getDay());
       const todayIso = iso(new Date());
@@ -2939,7 +2944,7 @@ Return ONLY valid JSON matching this exact schema:
         if (d.getMonth() !== state.month) cls.push("is-outside");
         if (cur && v === iso(cur)) cls.push("is-range-start");
         if (v === todayIso) cls.push("is-today");
-        if (minD && d < minD) cls.push("is-disabled");
+        if ((minD && d < minD) || (maxD && d > maxD)) cls.push("is-disabled");
         cells += `<button type="button" class="${cls.join(" ")}" data-gd-day="${v}" aria-label="${v}">${d.getDate()}</button>`;
       }
       pop.innerHTML = `
@@ -2952,6 +2957,30 @@ Return ONLY valid JSON matching this exact schema:
         <div class="lg-cal-grid">${cells}</div>
         <div class="gd-foot"><span class="gd-chosen">${cur ? pretty(state.input.value) : "No date chosen"}</span><button type="button" class="gd-today" data-gd-today>Today</button></div>`;
       place();
+    }
+
+    // keeps every window picker (data-gd-max) inside its cycle when the cycle's own dates move, and writes the "first - last day" text next to it
+    function syncWindows() {
+      document.querySelectorAll(".gd-btn[data-gd-max]").forEach((b) => {
+        const input = document.getElementById(b.getAttribute("data-gd-input"));
+        const minEl = document.getElementById(b.getAttribute("data-gd-min") || "");
+        const maxEl = document.getElementById(b.getAttribute("data-gd-max") || "");
+        if (!input || !maxEl) return;
+        const lo = minEl ? parse(minEl.value) : null;
+        const hi = parse(maxEl.value);
+        if (hi) hi.setDate(hi.getDate() - Number(b.getAttribute("data-gd-max-offset") || 0));
+        let cur = parse(input.value);
+        if (!cur) cur = hi || lo;
+        if (cur && lo && cur < lo) cur = lo;
+        if (cur && hi && cur > hi && (!lo || hi >= lo)) cur = hi;
+        if (!cur) return;
+        input.value = iso(cur);
+        const label = b.querySelector(".gd-label");
+        if (label) label.textContent = pretty(input.value);
+        const out = document.getElementById(b.getAttribute("data-gd-span-out") || "");
+        const span = Number(b.getAttribute("data-gd-span") || 0);
+        if (out) { const e = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + span); out.textContent = `${pretty(input.value)} \u2013 ${pretty(iso(e))}`; }
+      });
     }
 
     function choose(value) {
@@ -2969,6 +2998,7 @@ Return ONLY valid JSON matching this exact schema:
           if (endBtn) endBtn.textContent = pretty(value);
         }
       }
+      syncWindows();
       input.dispatchEvent(new Event("change", { bubbles: true }));
       close();
     }
@@ -2983,6 +3013,8 @@ Return ONLY valid JSON matching this exact schema:
         btn, input,
         minId: btn.getAttribute("data-gd-min") || "",
         pairId: btn.getAttribute("data-gd-pair") || "",
+        maxId: btn.getAttribute("data-gd-max") || "",
+        maxOffset: Number(btn.getAttribute("data-gd-max-offset") || 0),
         year: base.getFullYear(), month: base.getMonth()
       };
       btn.classList.add("is-open");

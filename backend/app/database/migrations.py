@@ -76,7 +76,7 @@ def apply_migrations():
         safe_columns = [
             ("assessment_marksheets", "assessor_role", "TEXT DEFAULT 'guardian'"),
             ("assessment_marksheets", "remarks", "TEXT DEFAULT ''"),
-            ("badges", "passing_percentage", "REAL DEFAULT 70.0"),
+            ("badges", "passing_percentage", "REAL DEFAULT 75.0"),
             ("badges", "published_at", "TEXT DEFAULT ''"),
             ("badges", "published_by", "TEXT DEFAULT ''"),
             ("badge_timelines", "reviewer_id", "TEXT DEFAULT ''"),
@@ -102,7 +102,9 @@ def apply_migrations():
                 closed_at TEXT DEFAULT '',
                 cloned_from_cycle_id TEXT DEFAULT '',
                 hike_policy_json TEXT NOT NULL DEFAULT '{}',
-                notes TEXT DEFAULT ''
+                notes TEXT DEFAULT '',
+                rating_start TEXT DEFAULT '',
+                rating_end TEXT DEFAULT ''
             );
         """)
         cur.execute("""

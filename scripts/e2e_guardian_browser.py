@@ -22,6 +22,8 @@ sys.path.insert(0, SCR)
 sys.path.insert(0, ROOT)
 from _miniws import connect
 
+# cycle dates / rating windows are compared with "today" (IST): pin it so this script never depends on the real date (starapp/clock.py)
+os.environ.setdefault("STARAPP_FAKE_TODAY", "2026-12-05")
 tmp = tempfile.mkdtemp(prefix="starapp_br_")
 DB = os.path.join(tmp, "starapp.db")
 shutil.copy(os.path.join(ROOT, "data", "starapp.db"), DB)
@@ -458,7 +460,7 @@ try:
         return dict(r[0]) if r else {}
     act("select_demo_account", "m_b1_1")
     click('.sidebar-nav [data-nav-id="c_goals"]')
-    check("Set Goals: three section tabs, Learning open first", js("document.querySelectorAll('.gl-tab').length") == 3 and "Learning Goals" in (js("document.querySelector('.gl-tab.is-active').innerText") or ""))
+    check("Set Goals: three section tabs, Learning open first", js("document.querySelectorAll('.gl-tabs .gl-tab').length") == 3 and "Learning Goals" in (js("document.querySelector('.gl-tabs .gl-tab.is-active').innerText") or ""))
     click(".gl-tab", 1)
     check("clicking Earning Goals opens that section", "Earning Goals" in (js("document.querySelector('.gl-tab.is-active').innerText") or "") and "No earning goals yet" in body())
     check("Set Goals: no calendar field, no delete button", not js("!!document.querySelector('.gl-form input[type=date]')") and not js("!!document.querySelector('.gl-del')"))
@@ -592,6 +594,248 @@ try:
     click(".gl-tab", 2)
     check("Set Goals page: no horizontal overflow", (overflow() or 0) <= 1, overflow())
     check("Direct Reports page: no horizontal overflow", (js("(function(){return 0})()") or 0) <= 1)
+    act("select_demo_account", "guardian_1")
+    act("select_create_badge_band", "B1")
+
+    # ---------------------------------------------------------------- cycles: the 7-day rating window, Edit Cycle, automatic-close note (StarApp 2.0, phase 2)
+    import base64
+    import datetime as _dtm
+
+    def shot(name):
+        try:
+            d = os.path.join(tmp, "shots")
+            os.makedirs(d, exist_ok=True)
+            data = call("Page.captureScreenshot", format="png").get("data", "")
+            with open(os.path.join(d, name + ".png"), "wb") as f:
+                f.write(base64.b64decode(data))
+        except Exception as exc:
+            print("shot warn", exc)
+
+    def val(i):
+        return js("(document.getElementById(%s)||{}).value" % json.dumps(i))
+
+    def txt(i):
+        return js("(document.getElementById(%s)||{innerText:''}).innerText" % json.dumps(i)) or ""
+
+    def day_state(day):
+        return js("(function(){var e=document.querySelector('.gd-pop [data-gd-day=\"%s\"]');return e?(e.classList.contains('is-disabled')?'disabled':'enabled'):'missing'})()" % day)
+
+    act("select_demo_account", "guardian_1")
+    act("nav_guardian", "g_cycles")
+    check("cycles page: the running cycle has no window yet, so it says so and offers Edit Cycle",
+          "No rating window set" in body() and "Edit Cycle" in body() and "Closes automatically after 31 Dec 2026" in body())
+    shot("cycles_before_edit")
+    click_text(".cycle-actions-bar button", "Edit Cycle")
+    check("Edit Cycle opens a dialog with the end date and the rating window (start date is fixed once started)",
+          bool(js("!!document.getElementById('edit-cycle-end') && !!document.getElementById('edit-cycle-rating')")) and "fixed once the cycle has started" in modal()
+          and not js("!!document.querySelector('.gd-btn[data-gd-input=\"edit-cycle-start\"]')"))
+    click('.gd-btn[data-gd-input="edit-cycle-rating"]')
+    check("the window's calendar opens on the cycle's last week and only offers days that keep 7 days inside the cycle",
+          bool(js("!!document.querySelector('.gd-pop')")) and day_state("2026-12-25") == "enabled" and day_state("2026-12-26") == "disabled" and day_state("2026-12-31") == "disabled",
+          [day_state("2026-12-25"), day_state("2026-12-26")])
+    click('.gd-pop [data-gd-day="2026-12-20"]')
+    check("choosing Dec 20 sets the window: hidden value, button label and the 'first - last day' text all follow",
+          val("edit-cycle-rating") == "2026-12-20" and "20 Dec 2026" in (js("document.querySelector('.gd-btn[data-gd-input=\"edit-cycle-rating\"] .gd-label').innerText") or "")
+          and "20 Dec 2026" in txt("edit-cycle-rating-range") and "26 Dec 2026" in txt("edit-cycle-rating-range"), txt("edit-cycle-rating-range"))
+    click('.gd-btn[data-gd-input="edit-cycle-end"]')
+    click('.gd-pop [data-gd-nav="1"]')
+    click('.gd-pop [data-gd-day="2027-01-15"]')
+    check("extending the end date to 15 Jan 2027 leaves a window that still fits where it is", val("edit-cycle-end") == "2027-01-15" and val("edit-cycle-rating") == "2026-12-20")
+    click('.gd-btn[data-gd-input="edit-cycle-end"]')
+    click('.gd-pop [data-gd-nav="-1"]')
+    click('.gd-pop [data-gd-day="2026-12-24"]')
+    check("pulling the end date back to Dec 24 drags the window with it (first day Dec 18, shown as 18 - 24 Dec)",
+          val("edit-cycle-end") == "2026-12-24" and val("edit-cycle-rating") == "2026-12-18" and "18 Dec 2026" in txt("edit-cycle-rating-range") and "24 Dec 2026" in txt("edit-cycle-rating-range"),
+          [val("edit-cycle-end"), val("edit-cycle-rating"), txt("edit-cycle-rating-range")])
+    click('.gd-btn[data-gd-input="edit-cycle-end"]')
+    click('.gd-pop [data-gd-nav="1"]')
+    click('.gd-pop [data-gd-day="2027-01-15"]')
+    click('.gd-btn[data-gd-input="edit-cycle-rating"]')
+    click('.gd-pop [data-gd-day="2026-12-20"]')
+    shot("edit_cycle_dialog")
+    js("document.querySelector('.cy-new').requestSubmit()")
+    wait(0.8); settle()
+    cyc_row = q("SELECT end_date, rating_start, rating_end, status FROM performance_cycles WHERE id = (SELECT id FROM performance_cycles WHERE status='active' LIMIT 1)")
+    check("Save changes: end date and window saved in the DB (inside the cycle), dialog closed",
+          len(cyc_row) == 1 and (cyc_row[0]["end_date"], cyc_row[0]["rating_start"], cyc_row[0]["rating_end"]) == ("2027-01-15", "2026-12-20", "2026-12-26") and not modal().strip(),
+          [tuple(r) for r in cyc_row])
+    check("the cycles page now shows the window and the automatic close date",
+          "Rating window" in body() and "Dec 20" in body() and "Closes automatically after 15 Jan 2027" in body() and "No rating window set" not in body())
+    shot("cycles_after_edit")
+
+    click_text(".cycle-actions-bar button", "New Cycle")
+    check("New Cycle dialog: name, id, start, end AND the rating window (three glass calendars)",
+          js("document.querySelectorAll('.cy-new .gd-btn').length") == 3 and bool(js("!!document.getElementById('new-cycle-rating')")) and "Rating window (7 days)" in modal())
+    s_iso, e_iso, w_iso = val("new-cycle-start"), val("new-cycle-end"), val("new-cycle-rating")
+    want_w = max(_dtm.date.fromisoformat(s_iso), _dtm.date.fromisoformat(e_iso) - _dtm.timedelta(days=6)).isoformat()
+    check("the window is pre-filled with the last 7 days of the new cycle", w_iso == want_w and txt("new-cycle-rating-range").strip() != "", [s_iso, e_iso, w_iso])
+    click('.gd-btn[data-gd-input="new-cycle-rating"]')
+    last_ok = (_dtm.date.fromisoformat(e_iso) - _dtm.timedelta(days=6)).isoformat()
+    after_last = (_dtm.date.fromisoformat(last_ok) + _dtm.timedelta(days=1)).isoformat()
+    check("its calendar disables the days after (end - 6) and before the start",
+          day_state(last_ok) == "enabled" and day_state(after_last) in ("disabled", "missing"), [last_ok, day_state(last_ok), day_state(after_last)])
+    js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    js("document.getElementById('new-cycle-name').value = 'Browser Cycle'")
+    js("document.getElementById('new-cycle-code').value = 'BR-NEXT'")
+    shot("new_cycle_dialog")
+    call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    wait(0.6)
+    check("phone (390 px): the New Cycle dialog fits - nothing overflows sideways, all three calendars are reachable",
+          bool(js("(function(){var d=document.querySelector('.modal-dialog');return !!d && d.scrollWidth<=d.clientWidth+1})()")) and (overflow() or 0) <= 1
+          and js("document.querySelectorAll('.cy-new .gd-btn').length") == 3, [overflow()])
+    click('.gd-btn[data-gd-input="new-cycle-rating"]')
+    check("phone (390 px): the window calendar stays inside the screen",
+          bool(js("(function(){var p=document.querySelector('.gd-pop');if(!p)return false;var r=p.getBoundingClientRect();return r.left>=0 && r.right<=window.innerWidth+1})()")))
+    shot("new_cycle_dialog_phone")
+    js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
+    call("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
+    wait(0.6)
+    js("document.querySelector('.cy-new').requestSubmit()")
+    wait(0.8); settle()
+    new_row = q("SELECT status, start_date, end_date, rating_start, rating_end FROM performance_cycles WHERE code = 'BR-NEXT'")
+    check("Save cycle: stored as upcoming WITH its 7-day window inside the cycle, dialog closed",
+          len(new_row) == 1 and new_row[0]["status"] == "upcoming" and new_row[0]["rating_start"] == w_iso
+          and new_row[0]["rating_end"] == (_dtm.date.fromisoformat(w_iso) + _dtm.timedelta(days=6)).isoformat()
+          and new_row[0]["start_date"] <= new_row[0]["rating_start"] and new_row[0]["rating_end"] <= new_row[0]["end_date"] and not modal().strip(),
+          [tuple(r) for r in new_row])
+    check("the saved cycle's card has Edit and Start cycle", js("(function(){var c=document.querySelector('.cycle-item[data-cycle-status=\"upcoming\"]');return !!c && /Edit/.test(c.innerText) && /Start cycle/.test(c.innerText)})()"))
+    click('.cycle-item[data-cycle-status="upcoming"] .cycle-item-foot .btn-secondary')
+    check("Edit on the saved cycle offers its start date too", bool(js("!!document.querySelector('.gd-btn[data-gd-input=\"edit-cycle-start\"]')")) and "Edit Cycle" in modal())
+    click_text(".cy-new-foot button", "Cancel")
+    check("cycles page: no horizontal overflow", (overflow() or 0) <= 1, overflow())
+    act("select_demo_account", "m_b1_1")
+    click('.sidebar-nav [data-nav-id="c_goals"]')
+    check("cosmonaut Set Goals has only the cycle dropdown in that line (no end-date / rating-window chips)",
+          bool(js("!!document.querySelector('.gl-cyc-select')")) and "Cycle ends" not in body() and "Rating opens" not in body() and not js("!!document.querySelector('.gl-cycleline .gl-chip')"))
+    shot("set_goals_window")
+    act("select_demo_account", "guardian_1")
+    act("select_create_badge_band", "B1")
+
+    # ---------------------------------------------------------------- StarApp 2.0 phases 3-6: criteria beside Set Goals, ratings, global band progress, Promote
+    mgr_id = q("SELECT reporting_manager_id FROM users WHERE id = 'm_b1_1'")[0][0]
+    act("select_demo_account", "m_b1_1")
+    click('.sidebar-nav [data-nav-id="c_goals"]')
+    check("Set Goals: a 'Band criteria' button, panel closed by default", bool(js("!!document.querySelector('.bc-toggle')")) and not js("!!document.querySelector('.bc-panel')"))
+    click(".gl-tab", 0)                                                     # the session may still be on another section: start on Learning
+    click(".bc-toggle")
+    check("opening it shows the B1 criteria beside the form: 12 mandatory badges, weightage chips, the goal-writing pattern",
+          bool(js("!!document.querySelector('.bc-panel')")) and js("document.querySelectorAll('.bc-slot').length") == 12 and "Trainee" in body()
+          and "65%" in body() and "Goal = Action" in body() and bool(js("!!document.querySelector('.gl-form, .gl-addbar')")))
+    shot("criteria_learning")
+    ratio = js("(function(){var m=document.querySelector('.gl-split-main'),s=document.querySelector('.gl-split-side');if(!m||!s)return 0;var a=m.getBoundingClientRect().width,b=s.getBoundingClientRect().width;return a/(a+b)})()")
+    check("the criteria open in a SIDE column: goals about 60 % on the left, criteria about 40 % on the right",
+          0.56 <= (ratio or 0) <= 0.64 and js("document.querySelector('.gl-split-side').getBoundingClientRect().left") > js("document.querySelector('.gl-split-main').getBoundingClientRect().left"), ratio)
+    tops = js("[].map.call(document.querySelectorAll('.gl-tabrow .gl-tab'), function(e){return Math.round(e.getBoundingClientRect().top)})")
+    check("Learning, Earning, Contribution, Self Rate and Band criteria are in ONE horizontal line", len(tops or []) == 5 and max(tops) - min(tops) <= 3, tops)
+    click(".gl-tab", 1)
+    check("the Earning tab shows the band's Earning KPIs with their measure and share (5 x 6%)",
+          js("document.querySelectorAll('.bc-table tbody tr').length") == 5 and "Utilization %" in body() and "6%" in body())
+    click(".gl-tab", 2)
+    check("the Contribution tab shows the 4 KPIs of B1 (1.25% each)", js("document.querySelectorAll('.bc-table tbody tr').length") == 4 and "1.25%" in body())
+    check("Set Goals with the panel open: no horizontal overflow", (overflow() or 0) <= 1, overflow())
+    click(".bc-toggle")
+    check("the toggle closes the panel again and the page is back to normal width", not js("!!document.querySelector('.bc-panel')") and not js("!!document.querySelector('.gl-split.is-split')"))
+    check("the cycle dropdown lists the active cycle and the previous one", js("document.querySelectorAll('.gl-cyc-select option').length") >= 2 and "(Active)" in body() and "(Previous)" in body())
+    js("(function(){var s=document.querySelector('.gl-cyc-select');var o=Array.from(s.options).find(function(x){return /Previous/.test(x.text)});s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    wait(0.8); settle()
+    check("choosing the previous cycle shows that cycle read-only (no add forms) ", "view-only" in body() and "Cycle ended" not in body() and not js("!!document.querySelector('.gl-form, .gl-addbar')"))
+    shot("previous_cycle")
+    js("(function(){var s=document.querySelector('.gl-cyc-select');var o=Array.from(s.options).find(function(x){return /Active/.test(x.text)});s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}))})()")
+    wait(0.8); settle()
+    check("choosing the active cycle again brings the editable page back", bool(js("!!document.querySelector('.gl-form, .gl-addbar')")))
+
+    check("before the window opens the Rating button is disabled and says when it opens",
+          bool(js("(function(){var b=document.querySelector('.bc-rate-btn');return !!b && b.disabled})()")) and "opens on 20 Dec 2026" in body())
+    act("select_demo_account", "guardian_1")
+    act("update_cycle", {"cycle_id": q("SELECT id FROM performance_cycles WHERE status='active' LIMIT 1")[0][0], "end_date": "2027-01-15", "rating_start": "2026-12-03", "start_date": ""})
+    check("the Guardian moved the window so that today is inside it (inside the cycle)",
+          q("SELECT rating_start, rating_end FROM performance_cycles WHERE status='active'")[0][0] == "2026-12-03")
+
+    act("select_demo_account", "m_b1_1")
+    click('.sidebar-nav [data-nav-id="c_goals"]')
+    check("on a window day the Rating button is enabled", bool(js("(function(){var b=document.querySelector('.bc-rate-btn');return !!b && !b.disabled && /Self Rate/.test(b.innerText)})()")))
+    click(".bc-rate-btn")
+    check("the dialog shows the cycle's data and three scales of 1 to 5",
+          "What the cycle shows" in modal() and js("document.querySelectorAll('.bc-rate-form .bc-pick').length") == 15 and "Send rating" in modal())
+    shot("rating_dialog")
+    js("document.querySelector('.bc-rate-form').requestSubmit()")
+    wait(0.6); settle()
+    check("sending without choosing all three is refused and the dialog stays open", bool(js("!!document.querySelector('.bc-rate-form')")) and not q("SELECT * FROM cycle_ratings"))
+    for k, n in (("learning", 4), ("earning", 3), ("contribution", 5)):
+        js("document.querySelector('.bc-rate-form input[name=\"%s\"][value=\"%d\"]').click()" % (k, n))
+    js("document.querySelector('.bc-rate-form').requestSubmit()")
+    wait(0.8); settle()
+    row = q("SELECT rater_role, rater_id, learning, earning, contribution FROM cycle_ratings WHERE user_id = 'm_b1_1'")
+    check("the self rating is saved (4 / 3 / 5) and locked, the dialog is closed",
+          len(row) == 1 and (row[0]["rater_role"], row[0]["learning"], row[0]["earning"], row[0]["contribution"]) == ("self", 4, 3, 5) and not modal().strip(), [tuple(r) for r in row])
+    check("the page now says submitted and locked", "Submitted and locked" in body())
+    click(".bc-rate-btn")
+    check("opening it again is read-only and the other side's rating is hidden until the window ends",
+          not js("!!document.querySelector('.bc-rate-form input[type=radio]')") and "hidden until the rating window ends" in modal())
+    click_text(".cy-new-foot button", "Close")
+
+    act("select_demo_account", mgr_id)
+    click('.sidebar-nav [data-nav-id="c_reportees"]')
+    click_text(".dr-card", "Aarav Sharma")
+    check("the reporting manager sees a Rate button for their report", bool(js("(function(){var b=document.querySelector('.dr-window .bc-rate-btn');return !!b && !b.disabled && /Rate Aarav/.test(b.innerText)})()")))
+    click(".dr-window .bc-rate-btn")
+    check("the manager's dialog is titled with the person", "Rate Aarav Sharma" in modal() or "Aarav Sharma" in modal())
+    for k, n in (("learning", 2), ("earning", 2), ("contribution", 3)):
+        js("document.querySelector('.bc-rate-form input[name=\"%s\"][value=\"%d\"]').click()" % (k, n))
+    js("document.querySelector('.bc-rate-form').requestSubmit()")
+    wait(0.8); settle()
+    mrow = q("SELECT rater_id, learning, earning, contribution FROM cycle_ratings WHERE user_id = 'm_b1_1' AND rater_role = 'manager'")
+    check("the manager rating is saved and locked", len(mrow) == 1 and mrow[0]["rater_id"] == mgr_id and (mrow[0]["learning"], mrow[0]["earning"], mrow[0]["contribution"]) == (2, 2, 3), [tuple(r) for r in mrow])
+
+    act("select_demo_account", "guardian_1")
+    act("nav_guardian", "g_cycles")
+    check("the Guardian's cycle page shows who has rated (self 1, manager 1)", "Ratings: self 1 of" in body() and "manager 1 of" in body())
+    check("the candidate table has the Band progress column with a Promote button per person (not for B6)",
+          bool(js("!!document.querySelector('.cycle-perf-table.has-promote')")) and js("document.querySelectorAll('.bc-promote').length") >= 20
+          and not js("Array.from(document.querySelectorAll('.cycle-perf-table tbody tr')).some(function(r){return /B6/.test(r.innerText) && !!r.querySelector('.bc-promote')})"))
+    check("the cycles page with the extra column has no horizontal overflow", (overflow() or 0) <= 1, overflow())
+    shot("cycles_with_promote")
+
+    # --- Promote with a cycle running: it waits for the next cycle
+    js("document.querySelector('.bc-promote[onclick*=\"m_b1_1\"]').click()")            # by user id: the demo data has two people called Aarav Sharma
+    wait(0.6); settle()
+    check("Promote opens a confirmation with the person's bar, a warning when badges are missing and when it applies",
+          "Promote to B2" in modal() and "mandatory badges are not complete" in modal() and "when the next cycle starts" in modal() and bool(js("!!document.querySelector('.modal-dialog .sm-gauge')")))
+    shot("promote_dialog")
+    click_text(".cy-new-foot button", "Promote to B2")
+    mv = q("SELECT user_id, from_band, to_band, status, decided_by FROM band_moves")
+    check("the promotion is saved as pending and the band does not change under the running cycle",
+          len(mv) == 1 and (mv[0]["user_id"], mv[0]["from_band"], mv[0]["to_band"], mv[0]["status"], mv[0]["decided_by"]) == ("m_b1_1", "B1", "B2", "pending", "guardian_1")
+          and q("SELECT band FROM users WHERE id='m_b1_1'")[0][0] == "B1", [tuple(r) for r in mv])
+    check("the row now says it is waiting and offers Cancel", "Waiting: B2 at next cycle" in body() and bool(js("!!document.querySelector('.bc-linkbtn')")))
+    act("select_demo_account", "m_b1_1")
+    click('.sidebar-nav [data-nav-id="c_submission"]')
+    check("the cosmonaut's landing page shows the global band progress card (same colour gauge) and the pending move",
+          bool(js("!!document.querySelector('.bc-progress .sm-gauge')")) and "Band progress" in body() and "when the next cycle starts" in body())
+    shot("band_progress_landing")
+    check("the progress card shows the three Powers with their minimums (B1: 5 / 5 / 2)",
+          js("document.querySelectorAll('.bc-pw').length") == 3 and "/ 5" in body() and "/ 2" in body())
+    check("the landing page has no horizontal overflow", (overflow() or 0) <= 1, overflow())
+    click('.sidebar-nav [data-nav-id="c_insights"]')
+    check("the Dashboard shows the same progress card", bool(js("!!document.querySelector('.bc-progress')")))
+    act("select_demo_account", "guardian_1")
+    act("cancel_promotion", {"user_id": "m_b1_1"})
+    check("the Guardian can cancel a waiting promotion", q("SELECT status FROM band_moves")[0][0] == "cancelled")
+
+    # --- phone width: criteria panel, progress card and rating dialog
+    call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    wait(0.6)
+    act("select_demo_account", "m_b1_1")
+    act("nav_cosmonaut", "c_submission")
+    check("phone (390 px): the band progress card fits", (overflow() or 0) <= 1, overflow())
+    shot("band_progress_phone")
+    act("nav_cosmonaut", "c_goals")
+    click(".bc-toggle")
+    check("phone (390 px): Set Goals with the criteria panel open has no horizontal overflow", (overflow() or 0) <= 1, overflow())
+    shot("criteria_phone")
+    click(".bc-toggle")
+    call("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
+    wait(0.6)
     act("select_demo_account", "guardian_1")
     act("select_create_badge_band", "B1")
 

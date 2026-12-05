@@ -106,6 +106,17 @@ class TestReviewerPanel(Base):
         self.assertIn("pass mark", rev.last_flash_message)
         self.assertIsNone(store.get_reviewer_assessment_for_submission(self.sub().id))
 
+    def test_the_pass_mark_is_75_percent_74_is_refused_and_76_is_accepted(self):
+        self.submit()
+        rev = _login(REV)
+        rev.handle_event("submit_reviewer_assessment", marks(7.4, "approve", self.sub().id))      # 37 / 50 = 74 %
+        self.assertEqual(rev.flash_type, "error")
+        self.assertIn("75%", rev.last_flash_message)
+        self.assertIsNone(store.get_reviewer_assessment_for_submission(self.sub().id))
+        rev.handle_event("submit_reviewer_assessment", marks(7.6, "approve", self.sub().id))      # 38 / 50 = 76 %
+        self.assertNotEqual(rev.flash_type, "error")
+        self.assertEqual(store.get_reviewer_assessment_for_submission(self.sub().id).decision, "recommend_approve")
+
     def test_marks_are_final_per_attempt_and_the_panel_is_read_only(self):
         self.submit()
         rev = self.assess(9, "approve")

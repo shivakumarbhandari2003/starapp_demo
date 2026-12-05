@@ -7,7 +7,7 @@ Reusable UI templates for liquid-glass containers, marksheets, timelines, and na
 import html
 import re
 from typing import List, Dict, Any, Optional
-from starapp.models import AssessmentMarksheet, BadgeTimeline, Badge, Notification, User, LearningMaterial
+from starapp.models import AssessmentMarksheet, BadgeTimeline, Badge, Notification, User, LearningMaterial, DEFAULT_PASS_MARK
 
 
 # ==============================================================================
@@ -466,7 +466,7 @@ def render_standard_marksheet(
     assessor_title = "Peer Reviewer" if is_reviewer else "Guardian"
     out = _ms_outcome(marksheet)
     pct_val = max(0.0, min(100.0, float(marksheet.percentage or 0.0)))
-    thr = float(getattr(badge, "passing_percentage", 70.0) or 70.0) if badge else 70.0
+    thr = float(getattr(badge, "passing_percentage", DEFAULT_PASS_MARK) or DEFAULT_PASS_MARK) if badge else DEFAULT_PASS_MARK
     met = pct_val >= thr
     name = _ms_reviewer_name(marksheet)
     rows = []

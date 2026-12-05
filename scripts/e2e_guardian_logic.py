@@ -15,6 +15,8 @@ import tempfile
 import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# cycle dates / rating windows are compared with "today" (IST): pin it so this script never depends on the real date (starapp/clock.py)
+os.environ.setdefault("STARAPP_FAKE_TODAY", "2026-12-05")
 tmp = tempfile.mkdtemp(prefix="starapp_e2e_")
 DB = os.path.join(tmp, "starapp.db")
 shutil.copy(os.path.join(ROOT, "data", "starapp.db"), DB)
@@ -351,6 +353,7 @@ def run():
     check("approved attempt saved (DB) -> badge earned", row["status"] == "approved", g.last_flash_message)
     ev("select_demo_account", cid)
     ev("nav_cosmonaut", "c_submission")
+    ev("select_badges_tab", "badges")                               # the landing tab is Capabilities; the gold card is on the Badges tab
     h = page()
     check("earned badge is GOLD on the cosmonaut's badge card", "gold-medal" in h and "Badge Earned" in h)
     ev("select_demo_account", "guardian_1")

@@ -7,6 +7,8 @@ import math
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
+from starapp.models import DEFAULT_PASS_MARK
+from starapp.views_band import render_band_progress_card
 from starapp.star_ui import stars_tiles_html
 from starapp.views_common import (
     get_icon, is_reviewer_band, reviewer_recommendation_key,
@@ -67,7 +69,7 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
         a = mine[-1]
         b = badges.get(bid) or store.get_badge(bid)
         scores.append({"code": getattr(b, "code", bid), "title": getattr(b, "title", bid), "pct": float(a.percentage or 0), "final": a.assessor_role != "reviewer",
-                       "pass": float(getattr(b, "passing_percentage", 70.0) or 70.0), "attempt": a.attempt_number})
+                       "pass": float(getattr(b, "passing_percentage", DEFAULT_PASS_MARK) or DEFAULT_PASS_MARK), "attempt": a.attempt_number})
     final_scores = [x["pct"] for x in scores if x["final"]]
     first_attempt_passes = sum(1 for a in guardian_asms if (a.decision or "").lower() in ("approve", "approved") and a.attempt_number == 1)
 
@@ -125,6 +127,9 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
             data["reports"].append({"name": u.name, "band": str(getattr(u, "band", "")), "total": total, "done": cn.get("accepted", 0), "to_approve": cn.get("pending", 0),
                                     "to_evaluate": cn.get("in_review", 0), "points": pts.get(u.id, 0)})
         data["reports"].sort(key=lambda r: (-(r["to_approve"] + r["to_evaluate"]), -r["points"], r["name"].lower()))
+    from starapp.band_progress import band_progress_for, pending_move
+    data["band_progress"] = band_progress_for(store, user)
+    data["pending_move"] = pending_move(store, uid)
     return data
 
 
@@ -313,6 +318,7 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
     crit_panel = _panel("Contribution by category", "users", crit_body, "is-full", hint=f"{sum(x['taken'] for x in crit)} taken, {sum(x['done'] for x in crit)} done")
 
     sections = [
+        render_band_progress_card(d.get("band_progress") or {}, d.get("pending_move")),
         f'<div class="db-kpis is-6">{kpis}</div>',
         f'<div class="db-grid is-one">{_stars_panel(d)}</div>',
         f'<div class="db-grid">{_panel("Badge journey", "award", journey)}{_panel("Score by badge", "analytics", scores)}</div>',

@@ -17,7 +17,9 @@ import base64
 import datetime
 from typing import Dict, Any, List, Optional, Tuple
 
-SCHEMA_VERSION = 12
+from starapp.models import DEFAULT_PASS_MARK
+
+SCHEMA_VERSION = 14
 
 def current_iso_timestamp() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -455,7 +457,9 @@ CREATE TABLE IF NOT EXISTS performance_cycles (
     closed_at TEXT DEFAULT '',
     cloned_from_cycle_id TEXT DEFAULT '',
     hike_policy_json TEXT NOT NULL DEFAULT '{}',
-    notes TEXT DEFAULT ''
+    notes TEXT DEFAULT '',
+    rating_start TEXT DEFAULT '',
+    rating_end TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS cycle_enrollments (
@@ -548,6 +552,57 @@ CREATE TABLE IF NOT EXISTS star_events (
 );
 CREATE INDEX IF NOT EXISTS idx_star_events_user_cycle ON star_events(user_id, cycle_id);
 CREATE INDEX IF NOT EXISTS idx_star_events_cycle_kind ON star_events(cycle_id, kind);
+"""
+
+V2_DDL = """
+-- StarApp 2.0 (schema 14, 2026-12-05): the 1-5 rating of a person for a cycle (self + reporting manager), the frozen per-cycle result, the promotion history
+CREATE TABLE IF NOT EXISTS cycle_ratings (
+    id TEXT PRIMARY KEY,
+    cycle_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rater_role TEXT NOT NULL CHECK (rater_role IN ('self', 'manager')),
+    rater_id TEXT NOT NULL,
+    learning INTEGER NOT NULL CHECK (learning BETWEEN 1 AND 5),
+    earning INTEGER NOT NULL CHECK (earning BETWEEN 1 AND 5),
+    contribution INTEGER NOT NULL CHECK (contribution BETWEEN 1 AND 5),
+    submitted_at TEXT NOT NULL,
+    UNIQUE (cycle_id, user_id, rater_role)
+);
+CREATE INDEX IF NOT EXISTS idx_cycle_ratings_cycle ON cycle_ratings(cycle_id, rater_role);
+
+CREATE TABLE IF NOT EXISTS cycle_results (
+    id TEXT PRIMARY KEY,
+    cycle_id TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    band TEXT NOT NULL,
+    learning_pct INTEGER NOT NULL DEFAULT 0,
+    earning_pct INTEGER NOT NULL DEFAULT 0,
+    contribution_pct INTEGER NOT NULL DEFAULT 0,
+    learning_stars INTEGER NOT NULL DEFAULT 0,
+    earning_stars INTEGER NOT NULL DEFAULT 0,
+    contribution_stars INTEGER NOT NULL DEFAULT 0,
+    badges_earned INTEGER NOT NULL DEFAULT 0,
+    progress_earned INTEGER NOT NULL DEFAULT 0,
+    progress_need INTEGER NOT NULL DEFAULT 0,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    locked_at TEXT NOT NULL,
+    UNIQUE (cycle_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cycle_results_user ON cycle_results(user_id, cycle_id);
+
+CREATE TABLE IF NOT EXISTS band_moves (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    from_band TEXT NOT NULL,
+    to_band TEXT NOT NULL,
+    cycle_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('applied', 'pending', 'cancelled')),
+    decided_by TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL,
+    applied_at TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_band_moves_user ON band_moves(user_id, status);
 """
 
 KRA_DDL = """
@@ -787,6 +842,33 @@ class DatabaseManager:
                 added += 1
         return added, removed
 
+    def _ensure_cycle_window_and_band_labels(self):
+        """Schema version 13 (2026-12-05), idempotent and silent: it writes nothing when there is nothing to change, so a plain start keeps the tracked DB
+        byte-identical. (1) the rating-window columns of `performance_cycles` (cycles made before have '' = no window); (2) the band titles / levels renamed to the
+        owner's PDF (`band_criteria.BAND_LABELS`); (3) ONCE, the new 75 % pass mark for badges stored with the old 70 % (marks already given are untouched)."""
+        for col in ("rating_start", "rating_end"):
+            try:
+                self.conn.execute(f"ALTER TABLE performance_cycles ADD COLUMN {col} TEXT DEFAULT ''")
+            except Exception:
+                pass                                        # the column exists already
+        try:
+            from starapp.band_criteria import BAND_LABELS
+            for code, lab in BAND_LABELS.items():
+                self.conn.execute("UPDATE bands SET title = ?, level = ?, description = ? WHERE code = ? AND (title != ? OR level != ? OR description != ?)",
+                                  (lab["title"], lab["level"], lab["proficiency"], code, lab["title"], lab["level"], lab["proficiency"]))
+        except Exception:
+            pass
+        try:
+            first_time = self.conn.execute("SELECT 1 FROM schema_version WHERE version >= 13").fetchone() is None
+        except Exception:
+            first_time = False                              # no schema_version table yet = a brand-new database (it is seeded with 75 %)
+        if first_time:
+            try:
+                self.conn.execute("UPDATE badges SET passing_percentage = ? WHERE passing_percentage < ?", (DEFAULT_PASS_MARK, DEFAULT_PASS_MARK))
+            except Exception:
+                pass
+        self.conn.commit()
+
     def _ensure_kra_weightages(self):
         """Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars). Reference data: INSERT OR IGNORE, never overwritten."""
         self.conn.executescript(KRA_DDL)
@@ -862,6 +944,8 @@ class DatabaseManager:
         except Exception:
             pass
         self._ensure_goals_schema()
+        self._ensure_cycle_window_and_band_labels()
+        self.conn.executescript(V2_DDL)
         self._goals_send_completed_to_manager()
         self._goals_rehome()
         self._goals_settle_top_level()
@@ -896,7 +980,7 @@ class DatabaseManager:
         workflow_cols = [
             ("assessment_marksheets", "assessor_role", "TEXT DEFAULT 'guardian'"),
             ("assessment_marksheets", "remarks", "TEXT DEFAULT ''"),
-            ("badges", "passing_percentage", "REAL DEFAULT 70.0"),
+            ("badges", "passing_percentage", "REAL DEFAULT 75.0"),
             ("badges", "published_at", "TEXT DEFAULT ''"),
             ("badges", "published_by", "TEXT DEFAULT ''"),
             ("badge_timelines", "reviewer_id", "TEXT DEFAULT ''"),
@@ -1074,7 +1158,7 @@ class DatabaseManager:
         with self.conn:
             self.conn.execute("PRAGMA foreign_keys = OFF;")
             tables = [
-                "star_events", "cosmonaut_goal_events", "cosmonaut_goals", "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
+                "band_moves", "cycle_results", "cycle_ratings", "star_events", "cosmonaut_goal_events", "cosmonaut_goals", "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
                 "badge_review_events", "badge_reviewer_assignments", "badge_powers",
                 "badge_capabilities", "badge_skills", "badge_prerequisites", "badge_timelines",
                 "assessment_marksheets", "project_submissions", "deadline_extensions",
@@ -1478,8 +1562,8 @@ class DatabaseManager:
                     """
                     INSERT OR REPLACE INTO performance_cycles (
                         id, code, name, start_date, end_date, status, created_by,
-                        created_at, closed_at, cloned_from_cycle_id, hike_policy_json, notes
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        created_at, closed_at, cloned_from_cycle_id, hike_policy_json, notes, rating_start, rating_end
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         cyc["id"],
@@ -1493,7 +1577,9 @@ class DatabaseManager:
                         cyc.get("closed_at", ""),
                         cyc.get("cloned_from_cycle_id", ""),
                         json.dumps(cyc.get("hike_policy", {})) if isinstance(cyc.get("hike_policy"), dict) else (cyc.get("hike_policy_json") or "{}"),
-                        cyc.get("notes", "")
+                        cyc.get("notes", ""),
+                        cyc.get("rating_start", "") or "",
+                        cyc.get("rating_end", "") or ""
                     )
                 )
 
@@ -1626,7 +1712,7 @@ class DatabaseManager:
                         json.dumps(b.get("default_timeline", {})),
                         b.get("created_at", current_iso_timestamp()),
                         b.get("updated_at", current_iso_timestamp()),
-                        float(b.get("passing_percentage", 70.0)),
+                        float(b.get("passing_percentage", DEFAULT_PASS_MARK)),
                         b.get("published_at", ""),
                         b.get("published_by", ""),
                         b.get("cycle_id") or default_cid
@@ -2124,7 +2210,7 @@ class DatabaseManager:
                 "assigned_reviewer_id": r["assigned_reviewer_id"],
                 "assigned_cosmonaut_ids": json.loads(r["assigned_cosmonaut_ids_json"]),
                 "default_timeline": json.loads(r["default_timeline_json"]),
-                "passing_percentage": float(r["passing_percentage"]) if "passing_percentage" in r.keys() and r["passing_percentage"] is not None else 70.0,
+                "passing_percentage": float(r["passing_percentage"]) if "passing_percentage" in r.keys() and r["passing_percentage"] is not None else DEFAULT_PASS_MARK,
                 "published_at": r["published_at"] if "published_at" in r.keys() and r["published_at"] else "",
                 "published_by": r["published_by"] if "published_by" in r.keys() and r["published_by"] else "",
                 "cycle_id": r["cycle_id"] if "cycle_id" in r.keys() and r["cycle_id"] else "cycle_1"

@@ -19,6 +19,7 @@ from starapp.models import (
     current_iso_timestamp,
 )
 from starapp.mapping_data import BAND_CODES, get_higher_bands
+from starapp.clock import today_ist_iso
 
 
 def _next_band(band_code: str) -> str:
@@ -516,13 +517,16 @@ def calculate_and_save_cycle_appraisals(
     return saved
 
 
-def finalize_and_close_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> Tuple[bool, str]:
-    """Finalizes cycle performance appraisals & compensation, locks the cycle (closed), and notifies candidates."""
+def finalize_and_close_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1", auto: bool = False) -> Tuple[bool, str]:
+    """Finalizes cycle performance appraisals & compensation, locks the cycle (closed), and notifies candidates.
+    `auto=True`: the cycle closed by itself after its end date (only the activity text differs)."""
     cyc = store.get_cycle(cycle_id)
     if not cyc:
         return False, f"Cycle '{cycle_id}' not found."
     if cyc.status == "closed":
         return False, f"Cycle '{cyc.name}' is already finalized and closed."
+    if cyc.status == UPCOMING:
+        return False, f"Cycle '{cyc.name}' has not started, so there is nothing to end."
 
     # Ensure calculations exist up to date
     appraisals = calculate_and_save_cycle_appraisals(cycle_id, store, actor_id=actor_id, preserve_manual_overrides=True)
@@ -550,6 +554,11 @@ def finalize_and_close_cycle(cycle_id: str, store: Any, actor_id: str = "guardia
     cyc.status = "closed"
     cyc.closed_at = now_iso
     store.save_cycle(cyc)
+    try:                                                    # what each person reached in this cycle is written once and never changed again
+        from starapp.band_progress import freeze_cycle_results
+        freeze_cycle_results(store, cycle_id)
+    except Exception as exc:                                # closing the cycle must never fail because of the snapshot
+        print(f"[Cycles] freezing the results of {cycle_id} failed: {exc!r}")
 
     store.add_activity(
         event_type="cycle_closed",
@@ -557,7 +566,8 @@ def finalize_and_close_cycle(cycle_id: str, store: Any, actor_id: str = "guardia
         actor_name="Guardian",
         cosmonaut_id="",
         badge_id="",
-        summary=f"Finalized and closed 6-month performance cycle '{cyc.name}' ({cyc.start_date} → {cyc.end_date}).",
+        summary=(f"Cycle '{cyc.name}' closed automatically after its end date ({cyc.start_date} → {cyc.end_date}); appraisals finalized." if auto
+                 else f"Finalized and closed 6-month performance cycle '{cyc.name}' ({cyc.start_date} → {cyc.end_date})."),
         cycle_id=cycle_id
     )
     return True, f"Cycle '{cyc.name}' finalized & closed. You can now launch a new 6-month cycle."
@@ -571,6 +581,12 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
     target = store.get_cycle(cycle_id)
     if not target:
         return False, f"Cycle '{cycle_id}' not found.", None
+    if getattr(target, "status", "") == "closed":
+        # an ended cycle is final: its data stays viewable, but it never runs again (create a new cycle instead)
+        return False, f"Cycle '{target.name}' has ended and cannot be started again. You can still view it; create a new cycle to continue.", None
+    if getattr(target, "status", "") == UPCOMING and not (getattr(target, "rating_start", "") and getattr(target, "rating_end", "")):
+        # checked BEFORE anything is closed: a cycle without its 7-day rating window never starts (and never cuts the running one short)
+        return False, f"Set the rating window of '{target.name}' (Edit cycle) before starting it.", None
 
     existing = store.get_all_cycles()
     closed_now: List[PerformanceCycle] = []
@@ -613,6 +629,15 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
             )
             store.save_cycle_enrollment(enr)
 
+    for enr in store.get_cycle_enrollments(target.id):          # everybody is told; the message opens Set Goals
+        if enr.user_id in ("guardian_1", "admin"):
+            continue
+        store.add_notification(
+            recipient_id=enr.user_id, title=f"New cycle started: {target.name}",
+            message=(f"It runs until {_nice(target.end_date)}. The rating window is {_nice(target.rating_start)} - {_nice(target.rating_end)}. "
+                     "Set your goals for this cycle."),
+            link_section="c_goals", event_type="cycle_started", related_badge_id="", cycle_id=target.id)
+
     store.add_activity(
         event_type="cycle_activated",
         actor_id=actor_id,
@@ -633,6 +658,11 @@ def _enroll_members(store: Any, new_cycle: PerformanceCycle, prev_cycle: Optiona
         prev_appraisals = {a.cosmonaut_id: a for a in store.get_cycle_appraisals(prev_cycle.id)}
         prev_enrollments = {e.user_id: e for e in store.get_cycle_enrollments(prev_cycle.id)}
 
+    try:                                                    # promotions the Guardian decided while the previous cycle was running come into force now
+        from starapp.band_progress import apply_pending_moves
+        apply_pending_moves(store)
+    except Exception as exc:
+        print(f"[Cycles] applying waiting promotions failed: {exc!r}")
     now_iso = current_iso_timestamp()
     enrolled_count = 0
     for u in store.get_all_users():
@@ -646,11 +676,7 @@ def _enroll_members(store: Any, new_cycle: PerformanceCycle, prev_cycle: Optiona
                 eff_salary = prev_app.new_salary
             elif prev_app.base_salary > 0:
                 eff_salary = prev_app.base_salary
-            if prev_app.recommended_promotion_band and prev_app.recommended_promotion_band in BAND_CODES:
-                eff_band = prev_app.recommended_promotion_band
-                # Also sync user's active band in SQLite users & membership if promoted
-                u.band = eff_band
-                store.save_user_band_update(u.id, eff_band)
+            # the appraisal's `recommended_promotion_band` (composite >= 85) is advice only: bands change ONLY through the Guardian's Promote (band_progress.promote_cosmonaut)
 
         enr = CycleEnrollment(
             id=f"enr_{new_cycle.id}_{u.id}",
@@ -670,6 +696,7 @@ def _enroll_members(store: Any, new_cycle: PerformanceCycle, prev_cycle: Optiona
 
 
 UPCOMING = "upcoming"           # saved but not started: invisible to cosmonauts, no data, no enrolment until the Guardian starts it
+RATING_WINDOW_DAYS = 7          # the self / reporting-manager rating window: 7 days, picked by the Guardian, always inside the cycle
 
 
 def _valid_iso(value: str) -> bool:
@@ -680,9 +707,53 @@ def _valid_iso(value: str) -> bool:
         return False
 
 
-def schedule_cycle(store: Any, name: str, code: str, start_date: str, end_date: str, created_by: str = "guardian_1") -> Tuple[bool, str, Optional[PerformanceCycle]]:
-    """Saves a new cycle WITHOUT starting it (status `upcoming`): just a name, an id (code) and a start / end date. The Guardian starts it later with
-    `activate_cycle`; nothing is enrolled and no other cycle changes until then."""
+def _nice(iso: str) -> str:
+    try:
+        d = datetime.date.fromisoformat(iso[:10])
+        return f"{d.day} {d.strftime('%b %Y')}"
+    except Exception:
+        return iso
+
+
+def rating_window_end(rating_start: str) -> str:
+    """Last day of the 7-day window that starts on `rating_start` (the first day counts: start + 6 days). '' when the start is not a date."""
+    rs = (rating_start or "").strip()[:10]
+    if not _valid_iso(rs):
+        return ""
+    return (datetime.date.fromisoformat(rs) + datetime.timedelta(days=RATING_WINDOW_DAYS - 1)).isoformat()
+
+
+def rating_window_state(cyc: Any, today_iso: str) -> str:
+    """Where the cycle's rating window stands today (IST date): 'none' (no window set), 'before', 'open' (today is one of its 7 days) or 'after'."""
+    rs = (getattr(cyc, "rating_start", "") or "")[:10]
+    re_ = (getattr(cyc, "rating_end", "") or "")[:10]
+    if not (rs and re_):
+        return "none"
+    if today_iso < rs:
+        return "before"
+    if today_iso > re_:
+        return "after"
+    return "open"
+
+
+def check_rating_window(start_date: str, end_date: str, rating_start: str) -> Tuple[bool, str, str]:
+    """The rating window must be chosen and lie completely inside the cycle (start_date .. end_date, both ISO). Returns (ok, message, rating_end)."""
+    rs = (rating_start or "").strip()[:10]
+    if not _valid_iso(rs):
+        return False, "Choose the first day of the 7-day rating window.", ""
+    last_first_day = (datetime.date.fromisoformat(end_date[:10]) - datetime.timedelta(days=RATING_WINDOW_DAYS - 1)).isoformat()
+    if last_first_day < start_date[:10]:
+        return False, f"A cycle needs at least {RATING_WINDOW_DAYS} days to hold the {RATING_WINDOW_DAYS}-day rating window.", ""
+    re_ = rating_window_end(rs)
+    if rs < start_date[:10] or re_ > end_date[:10]:
+        return False, (f"The {RATING_WINDOW_DAYS}-day rating window must lie inside the cycle: choose a first day between "
+                       f"{_nice(start_date)} and {_nice(last_first_day)}."), ""
+    return True, "", re_
+
+
+def schedule_cycle(store: Any, name: str, code: str, start_date: str, end_date: str, created_by: str = "guardian_1", rating_start: str = "") -> Tuple[bool, str, Optional[PerformanceCycle]]:
+    """Saves a new cycle WITHOUT starting it (status `upcoming`): a name, an id (code), a start / end date and the first day of the 7-day rating window
+    (always inside the cycle). The Guardian starts it later with `activate_cycle`; nothing is enrolled and no other cycle changes until then."""
     name = " ".join((name or "").split())[:80]
     code = " ".join((code or "").split())[:24]
     start_clean = (start_date or "").strip()[:10]
@@ -695,6 +766,9 @@ def schedule_cycle(store: Any, name: str, code: str, start_date: str, end_date: 
         return False, "Choose both the start date and the end date.", None
     if end_clean <= start_clean:
         return False, "The end date must be after the start date.", None
+    ok_w, msg_w, rating_end = check_rating_window(start_clean, end_clean, rating_start)
+    if not ok_w:
+        return False, msg_w, None
     existing = store.get_all_cycles()
     if any((c.code or "").strip().lower() == code.lower() for c in existing):
         return False, f"A cycle with the id '{code}' already exists. Use a different id.", None
@@ -706,11 +780,68 @@ def schedule_cycle(store: Any, name: str, code: str, start_date: str, end_date: 
         code=code, name=name, start_date=start_clean, end_date=end_clean, status=UPCOMING,
         created_by=created_by, created_at=current_iso_timestamp(), closed_at="", cloned_from_cycle_id="",
         hike_policy=(latest.hike_policy if latest and getattr(latest, "hike_policy", None) else dict(DEFAULT_HIKE_POLICY)), notes="",
+        rating_start=rating_start.strip()[:10], rating_end=rating_end,
     )
     store.save_cycle(cyc)
     store.add_activity(event_type="cycle_scheduled", actor_id=created_by, actor_name="Guardian", cosmonaut_id="", badge_id="",
-                       summary=f"Saved cycle '{cyc.name}' ({cyc.start_date} -> {cyc.end_date}); not started yet.", cycle_id=cyc.id)
+                       summary=f"Saved cycle '{cyc.name}' ({cyc.start_date} -> {cyc.end_date}), rating window {cyc.rating_start} -> {cyc.rating_end}; not started yet.", cycle_id=cyc.id)
     return True, f"Cycle '{cyc.name}' saved. Start it from the cycles page whenever you are ready.", cyc
+
+
+def update_cycle_dates(store: Any, cycle_id: str, end_date: str, rating_start: str, start_date: str = "", actor_id: str = "guardian_1",
+                       today_iso: str = "") -> Tuple[bool, str, Optional[PerformanceCycle]]:
+    """Guardian edit of a cycle that is not closed: move the 7-day rating window and / or change (extend) the end date. The window always stays inside the cycle.
+    The start date can change only while the cycle has not started. A closed cycle is final and cannot be edited. Everybody enrolled is told when something changed."""
+    cyc = store.get_cycle(cycle_id)
+    if not cyc:
+        return False, "Cycle not found.", None
+    if cyc.status == "closed":
+        return False, f"Cycle '{cyc.name}' has ended. A closed cycle is final and cannot be edited.", None
+    today_iso = today_iso or today_ist_iso()
+    new_start = (start_date or "").strip()[:10] or cyc.start_date[:10]
+    new_end = (end_date or "").strip()[:10] or cyc.end_date[:10]
+    new_rs = (rating_start or "").strip()[:10] or (cyc.rating_start or "")
+    if not (_valid_iso(new_start) and _valid_iso(new_end)):
+        return False, "Choose a valid start and end date.", None
+    if new_start != cyc.start_date[:10] and cyc.status != UPCOMING:
+        return False, "The start date of a cycle that has started cannot change.", None
+    if new_end <= new_start:
+        return False, "The end date must be after the start date.", None
+    end_changed = new_end != cyc.end_date[:10]
+    if end_changed and cyc.status != UPCOMING and new_end < today_iso:
+        return False, f"The end date cannot be before today ({_nice(today_iso)}).", None
+    ok_w, msg_w, new_re = check_rating_window(new_start, new_end, new_rs)
+    if not ok_w:
+        return False, msg_w, None
+    window_changed = (new_rs, new_re) != (cyc.rating_start or "", cyc.rating_end or "")
+    if window_changed and new_re < today_iso and cyc.status != UPCOMING:
+        return False, "The rating window cannot be moved completely into the past.", None
+    if not (end_changed or window_changed or new_start != cyc.start_date[:10]):
+        return True, "Nothing to change.", cyc
+    cyc.start_date, cyc.end_date, cyc.rating_start, cyc.rating_end = new_start, new_end, new_rs, new_re
+    store.save_cycle(cyc)
+    store.add_activity(event_type="cycle_updated", actor_id=actor_id, actor_name="Guardian", cosmonaut_id="", badge_id="",
+                       summary=f"Updated cycle '{cyc.name}': {cyc.start_date} -> {cyc.end_date}, rating window {cyc.rating_start} -> {cyc.rating_end}.", cycle_id=cyc.id)
+    if cyc.status in ("active", "evaluating"):
+        for enr in store.get_cycle_enrollments(cyc.id):
+            store.add_notification(
+                recipient_id=enr.user_id, title=f"Cycle dates updated: {cyc.name}",
+                message=f"The cycle now runs until {_nice(cyc.end_date)}. The rating window is {_nice(cyc.rating_start)} - {_nice(cyc.rating_end)}.",
+                link_section="c_goals", event_type="cycle_updated", related_badge_id="", cycle_id=cyc.id)
+    return True, f"'{cyc.name}' updated: ends {_nice(cyc.end_date)}, rating window {_nice(cyc.rating_start)} - {_nice(cyc.rating_end)}.", cyc
+
+
+def close_overdue_cycles(store: Any, today_iso: str, actor_id: str = "guardian_1") -> List[PerformanceCycle]:
+    """A cycle closes by itself the day after its end date (everywhere at once): the same finalisation as the Guardian's *Save cycle* (appraisals saved,
+    people notified). Returns the cycles closed now. Idempotent: a closed cycle is never touched again."""
+    closed: List[PerformanceCycle] = []
+    for c in list(store.get_all_cycles()):
+        end = (getattr(c, "end_date", "") or "")[:10]
+        if getattr(c, "status", "") in ("active", "evaluating") and end and end < today_iso:
+            ok, _msg = finalize_and_close_cycle(c.id, store, actor_id=actor_id, auto=True)
+            if ok:
+                closed.append(c)
+    return closed
 
 
 def cycles_still_running(store: Any, target_id: str, today_iso: str) -> List[PerformanceCycle]:

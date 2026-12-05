@@ -14,7 +14,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # Windows: copy .env.example .env   (then edit; .env is gitignored)
-python tests/run_tests.py       # expect: Ran 540 tests ... OK   (~80 s)
+python tests/run_tests.py       # expect: Ran 638 tests ... OK   (2-5 min)
 python serve.py                 # http://127.0.0.1:8000   (docs: /docs, health: /api/health)
 ```
 
@@ -50,14 +50,15 @@ Open `http://127.0.0.1:8000`. With `STARAPP_DEMO_MODE=true` (default) the login 
 | `STARAPP_COOKIE_SECURE` | `false` | set `true` behind HTTPS |
 | `STARAPP_DB_PATH` | derived | set automatically from `DATABASE_URL` (tests override) |
 | `STARAPP_TEST_USE_REAL_DB` | unset | **dangerous**: lets the test runner use the real DB |
+| `STARAPP_FAKE_TODAY` | unset | `YYYY-MM-DD`: pins "today" (IST) for cycle dates and rating windows (`starapp/clock.py`); set by the test runner and the e2e scripts, never in production |
 
 ## 5. Testing
 
 ```bash
-python tests/run_tests.py                      # full suite (540 tests, isolated DB copy, ~100 s)  ← the only supported entry point
+python tests/run_tests.py                      # full suite (638 tests, isolated DB copy, 2-5 min; "today" is pinned to 2026-12-05 by the runner; add a file pattern to run only some files: `python tests/run_tests.py "test_band_progress*.py"`)  ← the only supported entry point
 python scripts/e2e_full_lifecycle.py           # 57 checks: whole cycle → badge → map → project → marks → Guardian decisions (re-attempt + revoke) → earned → mapping completed; temp DB copy, no server/Chrome
 python scripts/e2e_mobile_layout.py              # phone sweep (needs Chrome): no overflow on any page, hamburger drawer works (SW/SH env = viewport)
-python scripts/e2e_guardian_logic.py           # 113 checks (controller + SQLite file re-reads; temp DB copy)
+python scripts/e2e_guardian_logic.py           # 112 checks (controller + SQLite file re-reads; temp DB copy)
 python scripts/e2e_guardian_browser.py         # 160 checks (live server on :8133 + real Chrome on :9371; needs Chrome)
 python scripts/e2e_data_integrity.py           # 122 checks: goals / badge + project reviews / stars / new cycle -> every row read back from the file and every page number compared with raw SQL, also in a FRESH process (temp DB copy)
 python tests/test_backend_fullstack.py         # fast backend smoke (only on a throw-away DB copy!)
@@ -67,12 +68,12 @@ python tests/test_backend_fullstack.py         # fast backend smoke (only on a t
 * Regression home for Stage 1/2: `tests/test_scale_and_security_regressions.py` (~115 tests: cascade safety, indexes/memo, lazy payloads, pagination, dispatch security, REST RBAC, workflow rules, UI polish).
 * After the run: `git status data/` must be empty (`pack_py.py` and the runner can dirty it: restore with `git checkout data/starapp.db`).
 * The three `scripts/e2e_*.py` scripts copy the DB to a temp folder themselves (never touch the real one); the browser one starts uvicorn on port 8133 and Chrome on 9371. `e2e_full_lifecycle.py` creates a cycle with `auto_close_previous=True` (an active cycle must be closed first) and also times every action (all < 400 ms, median render < 40 ms) and counts SQL statements.
-* Verified 2026-11-29: 540 tests OK · e2e logic 113 / browser 160 / lifecycle 57, 0 failed · DB integrity `ok`, 41 tables, 0 FK violations.
+* Verified 2026-12-05: 638 tests OK · e2e logic 112 / browser 208 / lifecycle 57 / data integrity 122, 0 failed · phone sweep 0 problems. The e2e scripts pin "today" with `STARAPP_FAKE_TODAY=2026-12-05` unless it is already set; **they copy `data/starapp.db`, so they need an ACTIVE cycle in it** (the data-integrity script fails on a DB whose cycles are all closed): to run them on the committed data use a scratch copy of the repo with `git show HEAD:data/starapp.db`.
 
 ## 6. After changing code
 
 1. `python tests/run_tests.py` (skip for a tiny UI-only tweak unless a test asserts the changed text/markup)
-2. If you touched `css/` or `js/`: bump `?v=N` in `index.html` + `sw.js` (+ the SW cache name, + asserts in `tests/test_backend_fullstack.py`, `tests/test_ui_remediation.py`; now `v=218` / `starapp-runtime-cache-v175`) — otherwise browsers keep the old files for up to 24 h. Then hard-refresh (Ctrl+F5) to see it.
+2. If you touched `css/` or `js/`: bump `?v=N` in `index.html` + `sw.js` (+ the SW cache name, + asserts in `tests/test_backend_fullstack.py`, `tests/test_ui_remediation.py`; now `v=222` / `starapp-runtime-cache-v177`) — otherwise browsers keep the old files for up to 24 h. Then hard-refresh (Ctrl+F5) to see it.
 3. Workflow / business-rule change: `python scripts/e2e_full_lifecycle.py` → expect `0 failed`; UI / workflow change: `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian_browser.py` (Chrome needed; `CHROME_PATH` if not in the default location) → expect `0 failed`
 4. `git checkout data/starapp.db` (running the app / e2e scripts modifies the tracked binary), **then** `python scripts/pack_py.py` if you touched `starapp/` → regenerates `js/starapp_bundle.js` (which embeds the DB, so it must be built from the clean one)
 5. Update `memory/` docs + change log (README §3)

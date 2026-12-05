@@ -197,10 +197,12 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.assertEqual(c2.end_date, "2027-06-30")
         self.assertEqual(c2.status, "active")
 
-        # Same people enrolled; m_b1_1 carried over with B2 promotion and 120000 new salary
+        # Same people enrolled; the salary is carried over. The band is NOT: the appraisal's "recommended promotion" is advice only, a band changes
+        # solely through the Guardian's Promote button (2026-12-05), so m_b1_1 enters Cycle 2 in the band they were in.
         c2_enrs = {e.user_id: e for e in store.get_cycle_enrollments(c2_id)}
         self.assertGreaterEqual(len(c2_enrs), 36)
-        self.assertEqual(c2_enrs["m_b1_1"].band_code, "B2")
+        self.assertEqual(c2_enrs["m_b1_1"].band_code, "B1")
+        self.assertEqual(store.get_user_by_id("m_b1_1").band, "B1")
         self.assertEqual(c2_enrs["m_b1_1"].base_salary, 120000.0)
 
         # Cycle 2 starts completely fresh with 0 badges/submissions/mappings
@@ -333,7 +335,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         cyc_html = self.ctrl.render()
         self.assertIn("Previous Cycle (Jan–Jun 2026)", cyc_html)
         self.assertIn("open_create_cycle_modal", cyc_html)
-        self.assertIn("Set Active", cyc_html)
+        self.assertNotIn("Set Active", cyc_html)                                   # an ended cycle is view-only, it can never be started again
         self.assertNotIn("inline-calendar-cycle-creator", cyc_html)
         self.assertNotIn("Viewing Previous / Closed Cycle Archive", cyc_html)
         self.assertNotIn("Review dual-role contributions across the 6-month cycle", cyc_html)
@@ -417,11 +419,13 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         rev_ctrl.handle_event("select_demo_account", "m_b2_1")
         self.assertEqual(rev_ctrl.selected_cycle_id, new_active)
 
-        # Guardian can also explicitly activate an existing cycle cleanly
+        # an ended cycle (cycle_1 was closed by the new one) can NOT be started again: the new cycle stays the active one
         self.ctrl.handle_event("activate_cycle", _json.dumps({"cycle_id": "cycle_1", "confirmed": True}))
-        self.assertEqual(store.get_active_cycle_id(), "cycle_1")
+        self.assertEqual(self.ctrl.flash_type, "error")
+        self.assertEqual(store.get_cycle("cycle_1").status, "closed")
+        self.assertEqual(store.get_active_cycle_id(), new_active)
         rev_ctrl.handle_event("login", _json.dumps({"username": "rohan.deshmukh"}))
-        self.assertEqual(rev_ctrl.selected_cycle_id, "cycle_1")
+        self.assertEqual(rev_ctrl.selected_cycle_id, new_active)
 
     def test_06_all_bands_b1_to_b6_and_all_stages_persisted_in_db(self):
         """Verify SQLite persistence across all Bands B1–B6 and every workflow stage at band & person level."""

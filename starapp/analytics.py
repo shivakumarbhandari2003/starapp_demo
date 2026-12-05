@@ -335,7 +335,7 @@ def get_kpi_popover(metric_key: str, data: Dict[str, Any], scope: str = "cohort"
                 "denominator": f"{data.get('total_eligible', 0):,} Total First Attempts Graded",
                 "value": f"{data.get('first_attempt_rate', 0.0):.1f}%",
                 "scope": "Cohort Aggregate",
-                "included": "Initial submissions meeting the badge passing threshold (default 70% = 35/50) on Attempt #1",
+                "included": "Initial submissions meeting the badge passing threshold (default 75% = 37.5/50) on Attempt #1",
                 "excluded": "Attempt #2 and subsequent revision submissions",
                 "insight": "High first-attempt success indicates high initial deliverable quality and clear prerequisite instructions."
             },

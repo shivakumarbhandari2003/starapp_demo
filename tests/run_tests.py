@@ -21,6 +21,10 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # Add project root to sys.path
 sys.path.insert(0, ROOT)
 
+# Pin "today" (IST) for the whole suite: cycle dates and rating windows are compared with it, and a seeded cycle that ends on 2026-12-31 must not
+# close itself the day the suite happens to run after that date (see starapp/clock.py). Override with STARAPP_FAKE_TODAY=YYYY-MM-DD.
+os.environ.setdefault("STARAPP_FAKE_TODAY", "2026-12-05")
+
 
 def _isolate_database():
     """Points the test process at a disposable copy of data/starapp.db. Returns the temp dir (or None)."""
@@ -40,7 +44,8 @@ if __name__ == "__main__":
     _tmp = _isolate_database()
     try:
         loader = unittest.TestLoader()
-        suite = loader.discover("tests", pattern="test_*.py")
+        pattern = sys.argv[1] if len(sys.argv) > 1 else "test_*.py"          # e.g. `python tests/run_tests.py test_ratings*.py` runs just those files (same isolated DB)
+        suite = loader.discover("tests", pattern=pattern)
         runner = unittest.TextTestRunner(verbosity=2)
         result = runner.run(suite)
     finally:

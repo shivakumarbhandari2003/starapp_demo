@@ -20,7 +20,7 @@ except ImportError:
 
 _EMAIL_VALIDATION_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 from starapp.models import (
-    DEFAULT_CYCLE_ID, DEFAULT_HIKE_POLICY,
+    DEFAULT_CYCLE_ID, DEFAULT_HIKE_POLICY, DEFAULT_PASS_MARK,
     User, CosmonautProfile, Badge, BadgeTimeline, ProjectSubmission,
     AssessmentMarksheet, LearningMaterial, DeadlineExtension,
     Announcement, ActivityEvent, Notification, ReviewerProjectPrompt,
@@ -868,18 +868,20 @@ class DataStore:
                         """
                         INSERT INTO performance_cycles (
                             id, code, name, start_date, end_date, status, created_by,
-                            created_at, closed_at, cloned_from_cycle_id, hike_policy_json, notes
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            created_at, closed_at, cloned_from_cycle_id, hike_policy_json, notes, rating_start, rating_end
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(id) DO UPDATE SET
                             code = excluded.code, name = excluded.name, start_date = excluded.start_date,
                             end_date = excluded.end_date, status = excluded.status, created_by = excluded.created_by,
                             closed_at = excluded.closed_at, cloned_from_cycle_id = excluded.cloned_from_cycle_id,
-                            hike_policy_json = excluded.hike_policy_json, notes = excluded.notes
+                            hike_policy_json = excluded.hike_policy_json, notes = excluded.notes,
+                            rating_start = excluded.rating_start, rating_end = excluded.rating_end
                         """,
                         (
                             cyc.id, cyc.code, cyc.name, cyc.start_date, cyc.end_date,
                             cyc.status, cyc.created_by, cyc.created_at, cyc.closed_at,
-                            cyc.cloned_from_cycle_id, json.dumps(cyc.hike_policy or DEFAULT_HIKE_POLICY), cyc.notes
+                            cyc.cloned_from_cycle_id, json.dumps(cyc.hike_policy or DEFAULT_HIKE_POLICY), cyc.notes,
+                            getattr(cyc, "rating_start", "") or "", getattr(cyc, "rating_end", "") or ""
                         )
                     )
                 self.db.conn.commit()
@@ -1205,7 +1207,7 @@ class DataStore:
                     json.dumps(badge.default_timeline),
                     getattr(badge, "created_at", current_iso_timestamp()),
                     current_iso_timestamp(),
-                    getattr(badge, "passing_percentage", 70.0),
+                    getattr(badge, "passing_percentage", DEFAULT_PASS_MARK),
                     getattr(badge, "published_at", ""),
                     getattr(badge, "published_by", ""),
                     badge.cycle_id
@@ -1665,6 +1667,105 @@ class DataStore:
     # anywhere (a script, an admin, another process) takes effect on the next goal action, and `rehome_goals` re-points the stored `manager_id` copies.
     _LIVE_MANAGER_SQL = ("COALESCE((SELECT u.reporting_manager_id FROM users u JOIN users m ON m.id = u.reporting_manager_id "
                          "WHERE u.id = cosmonaut_goals.cosmonaut_id AND u.reporting_manager_id != u.id), 'guardian_1')")
+
+    # ------------------------------------------------------------------ StarApp 2.0: ratings, frozen cycle results, band moves (direct SQL, no cache)
+    def get_cycle_ratings(self, cycle_id: str, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        sql = "SELECT * FROM cycle_ratings WHERE cycle_id = ?"
+        args: List[Any] = [cycle_id]
+        if user_id:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        return [dict(r) for r in self.db.conn.execute(sql + " ORDER BY submitted_at", args).fetchall()]
+
+    def get_cycle_rating(self, cycle_id: str, user_id: str, rater_role: str) -> Optional[Dict[str, Any]]:
+        row = self.db.conn.execute("SELECT * FROM cycle_ratings WHERE cycle_id = ? AND user_id = ? AND rater_role = ?", (cycle_id, user_id, rater_role)).fetchone()
+        return dict(row) if row else None
+
+    def save_cycle_rating(self, cycle_id: str, user_id: str, rater_role: str, rater_id: str, learning: int, earning: int, contribution: int) -> bool:
+        """One rating per person, per cycle and rater role, written ONCE (a second one is ignored: ratings are locked after they are submitted)."""
+        try:
+            with self.db.conn:
+                cur = self.db.conn.execute(
+                    "INSERT INTO cycle_ratings (id, cycle_id, user_id, rater_role, rater_id, learning, earning, contribution, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(cycle_id, user_id, rater_role) DO NOTHING",
+                    (f"rt_{cycle_id}_{user_id}_{rater_role}", cycle_id, user_id, rater_role, rater_id, int(learning), int(earning), int(contribution), current_iso_timestamp()))
+        except Exception as e:
+            self._write_failed("saving a cycle rating", e)
+            return False
+        self.mark_dirty()
+        return cur.rowcount > 0
+
+    def rating_counts(self, cycle_id: str) -> Dict[str, int]:
+        out = {"self": 0, "manager": 0}
+        for r in self.db.conn.execute("SELECT rater_role, COUNT(*) FROM cycle_ratings WHERE cycle_id = ? GROUP BY rater_role", (cycle_id,)).fetchall():
+            out[r[0]] = r[1]
+        return out
+
+    def count_rateable_by_manager(self, cycle_id: str) -> int:
+        """People enrolled in the cycle who have a real reporting manager above them (not the Guardian): the ones who get a manager rating."""
+        row = self.db.conn.execute(
+            "SELECT COUNT(*) FROM cycle_enrollments e JOIN users u ON u.id = e.user_id JOIN users m ON m.id = u.reporting_manager_id "
+            "WHERE e.cycle_id = ? AND u.reporting_manager_id != u.id AND m.id NOT IN ('guardian_1', 'admin')", (cycle_id,)).fetchone()
+        return int(row[0]) if row else 0
+
+    def get_cycle_result(self, cycle_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+        row = self.db.conn.execute("SELECT * FROM cycle_results WHERE cycle_id = ? AND user_id = ?", (cycle_id, user_id)).fetchone()
+        return dict(row) if row else None
+
+    def get_cycle_results(self, cycle_id: str) -> List[Dict[str, Any]]:
+        return [dict(r) for r in self.db.conn.execute("SELECT * FROM cycle_results WHERE cycle_id = ?", (cycle_id,)).fetchall()]
+
+    def save_cycle_results(self, rows: List[Dict[str, Any]]) -> int:
+        """Freezes the per-cycle result of each person. Written once: an existing (cycle, user) row is NEVER changed."""
+        n = 0
+        try:
+            with self.db.conn:
+                for r in rows:
+                    cur = self.db.conn.execute(
+                        "INSERT INTO cycle_results (id, cycle_id, user_id, band, learning_pct, earning_pct, contribution_pct, learning_stars, earning_stars, contribution_stars, "
+                        "badges_earned, progress_earned, progress_need, details_json, locked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(cycle_id, user_id) DO NOTHING",
+                        (f"res_{r['cycle_id']}_{r['user_id']}", r["cycle_id"], r["user_id"], r["band"], r["learning_pct"], r["earning_pct"], r["contribution_pct"],
+                         r["learning_stars"], r["earning_stars"], r["contribution_stars"], r["badges_earned"], r["progress_earned"], r["progress_need"],
+                         json.dumps(r.get("details", {})), current_iso_timestamp()))
+                    n += cur.rowcount
+        except Exception as e:
+            self._write_failed("freezing the cycle results", e)
+            return 0
+        self.mark_dirty()
+        return n
+
+    def get_band_moves(self, user_id: Optional[str] = None, status: Optional[str] = None) -> List[Dict[str, Any]]:
+        sql, args = "SELECT * FROM band_moves WHERE 1 = 1", []
+        if user_id:
+            sql += " AND user_id = ?"
+            args.append(user_id)
+        if status:
+            sql += " AND status = ?"
+            args.append(status)
+        return [dict(r) for r in self.db.conn.execute(sql + " ORDER BY decided_at, id", args).fetchall()]
+
+    def add_band_move(self, user_id: str, from_band: str, to_band: str, cycle_id: str, status: str, decided_by: str, note: str = "") -> Dict[str, Any]:
+        now = current_iso_timestamp()
+        mid = f"bm_{user_id}_{int(datetime.datetime.now().timestamp() * 1000)}"
+        try:
+            with self.db.conn:
+                self.db.conn.execute(
+                    "INSERT INTO band_moves (id, user_id, from_band, to_band, cycle_id, status, decided_by, decided_at, applied_at, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (mid, user_id, from_band, to_band, cycle_id, status, decided_by, now, now if status == "applied" else "", note))
+        except Exception as e:
+            self._write_failed("saving a band move", e)
+        self.mark_dirty()
+        return {"id": mid, "user_id": user_id, "from_band": from_band, "to_band": to_band, "status": status}
+
+    def set_band_move_status(self, move_id: str, status: str) -> None:
+        try:
+            with self.db.conn:
+                self.db.conn.execute("UPDATE band_moves SET status = ?, applied_at = CASE WHEN ? = 'applied' THEN ? ELSE applied_at END WHERE id = ?",
+                                     (status, status, current_iso_timestamp(), move_id))
+        except Exception as e:
+            self._write_failed("updating a band move", e)
+        self.mark_dirty()
 
     def resolve_goal_manager(self, cosmonaut_id: str) -> str:
         """Who approves and evaluates this person's goals: their reporting manager; the Guardian when they have none (or it is not a valid user)."""
@@ -3134,7 +3235,7 @@ class DataStore:
                     "decision_notes": dec_notes,
                     "badge_data": badge_json,
                     "is_published": getattr(b, "is_published", False),
-                    "passing_percentage": getattr(b, "passing_percentage", 70.0),
+                    "passing_percentage": getattr(b, "passing_percentage", DEFAULT_PASS_MARK),
                     "published_at": getattr(b, "published_at", ""),
                     "published_by": getattr(b, "published_by", "")
                 })

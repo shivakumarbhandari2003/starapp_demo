@@ -31,7 +31,7 @@ DOMAINS = {
     "curriculum": ("CURRICULUM & BADGE REVIEW", "#0F766E"),
 }
 COLUMNS = [  # left to right; top to bottom inside a column
-    ("cycles", ["performance_cycles", "cycle_enrollments", "cycle_performance_appraisals", "kra_weightages"]),
+    ("cycles", ["performance_cycles", "cycle_enrollments", "cycle_performance_appraisals", "kra_weightages", "cycle_ratings", "cycle_results", "band_moves"]),
     ("goals", ["cosmonaut_goals", "cosmonaut_goal_events", "contribution_catalog", "star_events", "notifications",
                "activity_events", "announcements", "announcement_recipients", "announcement_read_receipts",
                "schema_version"]),
@@ -60,6 +60,9 @@ LOGICAL_DRAWN = [
     ("star_events", "badge_id", "badges", "id"),
     ("star_events", "cosmonaut_id", "users", "id"),
     ("kra_weightages", "band", "bands", "code"),
+    ("cycle_ratings", "cycle_id", "performance_cycles", "id"),
+    ("cycle_results", "cycle_id", "performance_cycles", "id"),
+    ("band_moves", "cycle_id", "performance_cycles", "id"),
     ("notifications", "related_badge_id", "badges", "id"),
     ("activity_events", "badge_id", "badges", "id"),
     ("activity_events", "cosmonaut_id", "users", "id"),

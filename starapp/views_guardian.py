@@ -9,7 +9,10 @@ from typing import List, Dict, Any, Optional, Tuple
 
 from starapp.star_ui import star_cell as _star_cell, extra_stars_cell as _extra_stars_cell
 from starapp.pagination import page_slice
-from starapp.models import User, Badge, ProjectSubmission, AssessmentMarksheet, LearningMaterial, DeadlineExtension, Announcement, ActivityEvent
+from starapp.clock import today_ist_iso
+from starapp.cycles import RATING_WINDOW_DAYS, rating_window_end
+from starapp.views_band import render_promote_cell
+from starapp.models import User, Badge, ProjectSubmission, AssessmentMarksheet, LearningMaterial, DeadlineExtension, Announcement, ActivityEvent, DEFAULT_PASS_MARK
 from starapp.views_common import (
     normalize_decision as normalize_decision_value,
     humanize_internal_ids,
@@ -1085,7 +1088,7 @@ def render_guardian_review_queue(
         cosmo_track = getattr(cosmo, "learning_track", "Cosmonaut") if cosmo else "Cosmonaut"
         badge_code = badge.code if badge else selected_badge_id
         badge_title = badge.title if badge else "Milestone Deliverable"
-        badge_thresh = getattr(badge, "passing_percentage", 70.0) if badge else 70.0
+        badge_thresh = getattr(badge, "passing_percentage", DEFAULT_PASS_MARK) if badge else DEFAULT_PASS_MARK
 
         cosmo_subs = sorted(
             [s for s in submissions if s.badge_id == selected_badge_id and s.cosmonaut_id == selected_cosmonaut_id],
@@ -1344,7 +1347,7 @@ def render_guardian_review_queue(
                     att_badge = f'<span class="asm-cosmo-attempts-pill">Attempt #{latest.attempt_number}</span>'
                     if g_asm:
                         score_summary = f'{award_ic}<span>Final: {g_asm.total_marks:.1f}/50 ({g_asm.percentage:.1f}%)</span>'
-                        score_color = "#047857" if g_asm.percentage >= getattr(badge, "passing_percentage", 70.0) else "#B91C1C"
+                        score_color = "#047857" if g_asm.percentage >= getattr(badge, "passing_percentage", DEFAULT_PASS_MARK) else "#B91C1C"
                     elif rev_asm:
                         score_summary = f'{check_ic}<span>Reviewer: {rev_asm.total_marks:.1f}/50 ({rev_asm.percentage:.1f}%)</span>'
                         score_color = "#047857"
@@ -1633,7 +1636,7 @@ def render_guardian_review_detail(
     badge_code = badge.code if badge else submission.badge_id
     badge_title = badge.title if badge else "Milestone Deliverable"
     badge_cat = getattr(badge, "category", "Core Engineering")
-    badge_thresh = getattr(badge, "passing_percentage", 70.0)
+    badge_thresh = getattr(badge, "passing_percentage", DEFAULT_PASS_MARK)
     pill = render_status_pill(submission.status)
 
     # Deliverables info
@@ -5578,9 +5581,13 @@ def render_guardian_cycles_view(
     candidate_rows: List[Dict[str, Any]],
     band_filter: str = "all",
     query: str = "",
-    star_metrics: Optional[Dict[str, Dict[str, Any]]] = None
+    star_metrics: Optional[Dict[str, Dict[str, Any]]] = None,
+    progress: Optional[Dict[str, Dict[str, Any]]] = None,
+    pending_moves: Optional[Dict[str, Dict[str, Any]]] = None,
+    show_promote: bool = False,
+    rating_info: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Renders Guardian Cycle Manager and Dual-Role Candidate Performance."""
+    """Renders Guardian Cycle Manager and Dual-Role Candidate Performance (+ each person's global band progress and the Promote button)."""
     c_id = getattr(selected_cycle, "id", "cycle_1")
     c_name = getattr(selected_cycle, "name", "Cycle 1")
     c_start = getattr(selected_cycle, "start_date", "")
@@ -5611,11 +5618,8 @@ def render_guardian_cycles_view(
 
     # Action bar based on cycle state (clean SVG icons, no casual symbols)
     if is_closed:
+        # an ended cycle is final: view only (no Set Active); the Guardian continues with a new cycle
         action_controls = f"""
-        <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; border-color:rgba(5,150,105,0.45); color:#047857;"
-                onclick="window.StarAppBridge.dispatchAction('activate_cycle', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
-            {check_icon}<span>Set Active</span>
-        </button>
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
                 onclick="window.StarAppBridge.dispatchAction('open_create_cycle_modal', '{{}}')">
             {plus_icon}<span>New Cycle</span>
@@ -5631,9 +5635,13 @@ def render_guardian_cycles_view(
                 onclick="window.StarAppBridge.dispatchAction('calculate_cycle_appraisals', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
             {analytics_icon}<span>Refresh Scores</span>
         </button>
+        <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
+                onclick="window.StarAppBridge.dispatchAction('open_edit_cycle_modal', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
+            {get_icon("edit", 15)}<span>Edit Cycle</span>
+        </button>
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; border-color:rgba(5,150,105,0.45); color:#047857;"
-                onclick="window.StarAppBridge.dispatchAction('finalize_and_close_cycle', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
-            {check_icon}<span>Finalize Cycle</span>
+                onclick="window.StarAppBridge.dispatchAction('open_cycle_end_confirm', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
+            {get_icon("flag", 15)}<span>End Cycle</span>
         </button>
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
                 onclick="window.StarAppBridge.dispatchAction('open_create_cycle_modal', '{{}}')">
@@ -5663,20 +5671,18 @@ def render_guardian_cycles_view(
         cyc_window = _fmt_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
         if cyc_status == "upcoming":
             foot_action = f"""
+            <span class="cy-card-actions">
+            <button type="button" class="btn-secondary btn-sm cy-edit-btn"
+                    onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction('open_edit_cycle_modal', JSON.stringify({{cycle_id:'{escape(cyc.id)}'}}));"
+                    title="Edit dates and the rating window">
+                {get_icon("edit", 13)}<span>Edit</span>
+            </button>
             <button type="button" class="btn-metal cy-start-btn"
                     onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction('activate_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}'}}));"
                     title="Start this cycle">
                 {get_icon("rocket", 13)}<span>Start cycle</span>
             </button>
-            """
-        elif cyc_status != "active":
-            foot_action = f"""
-            <button type="button" class="btn-secondary btn-sm"
-                    style="height:26px; padding:0 10px; font-size:0.71875rem; font-weight:700; border-color:rgba(5,150,105,0.45); color:#047857;"
-                    onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction('activate_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}'}}));"
-                    title="Set as active cycle">
-                Set Active
-            </button>
+            </span>
             """
         elif is_sel:
             foot_action = '<span style="font-size:0.75rem; font-weight:800; color:var(--frost-navy);">Selected</span>'
@@ -5711,6 +5717,14 @@ def render_guardian_cycles_view(
     # PERFORMANCE: only the current page (25 rows) is rendered.
     page_rows, cycles_pager_html = page_slice(f"g_cycles:{c_id}:{band_filter}:{needle}", filtered, 25)
     star_metrics = star_metrics or {}
+    progress = progress or {}
+    pending_moves = pending_moves or {}
+
+    def promote_td(r: Dict[str, Any]) -> str:
+        if not show_promote:
+            return ""
+        p = progress.get(r["user_id"])
+        return f'<td>{render_promote_cell(r["user_id"], r["name"], p, pending_moves.get(r["user_id"]), bool(p and p.get("next_band") and p.get("status") != "none"))}</td>' if p else "<td></td>"
     table_rows = []
     for r in page_rows:
         uid = r["user_id"]
@@ -5729,6 +5743,7 @@ def render_guardian_cycles_view(
             <td>{_star_cell(sm.get("earning"), "Earning")}</td>
             <td>{_star_cell(sm.get("contribution"), "Contribution")}</td>
             <td>{_extra_stars_cell(sm.get("extra"))}</td>
+            {promote_td(r)}
         </tr>
         """)
 
@@ -5740,6 +5755,30 @@ def render_guardian_cycles_view(
     clear_btn = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'filter_cycle_performance\', JSON.stringify({{band_filter:\'{escape(band_filter)}\', q:\'\'}}))">'
                  f'{get_icon("x", 14)}</button>') if needle else ""
 
+    # the rating window, the automatic close and (in the last 7 days) a reminder that closing is final
+    rs_iso = str(getattr(selected_cycle, "rating_start", "") or "")
+    re_iso = str(getattr(selected_cycle, "rating_end", "") or "")
+    window_chips = ""
+    closing_note = ""
+    if rs_iso and re_iso:
+        window_chips += f'<span class="cycle-window-chip">{get_icon("clock", 15)}<span>Rating window {escape(_fmt_cycle_window(rs_iso, re_iso))}</span></span>'
+    elif not is_closed:
+        window_chips += f'<span class="cycle-window-chip">{get_icon("clock", 15)}<span>No rating window set</span></span>'
+    if not is_closed and c_end:
+        window_chips += f'<span class="cycle-window-chip">{get_icon("flag", 15)}<span>Closes automatically after {escape(_fmt_nice_date(c_end))}</span></span>'
+        try:
+            days_left = (datetime.date.fromisoformat(str(c_end)[:10]) - datetime.date.fromisoformat(today_ist_iso())).days + 1
+        except Exception:
+            days_left = 99
+        if c_status in ("active", "evaluating") and 0 < days_left <= 7:
+            closing_note = (f'<div class="rc-note is-warn" style="margin:14px 0 0;"><strong>This cycle closes by itself after {escape(_fmt_nice_date(c_end))} '
+                            f'({days_left} day{"s" if days_left != 1 else ""} left)</strong>'
+                            f'<span>A closed cycle is final. To keep it open longer, use <b>Edit Cycle</b> and move the end date.</span></div>')
+
+    if rating_info and rs_iso:
+        window_chips += (f'<span class="cycle-window-chip">{get_icon("star", 15)}<span>Ratings: self {rating_info["self"]} of {rating_info["people"]}'
+                         f' &middot; manager {rating_info["manager"]} of {rating_info["rateable"]}</span></span>')
+
     return f"""
     <div>
         <!-- Cycle Switcher & Header Card -->
@@ -5749,11 +5788,13 @@ def render_guardian_cycles_view(
                     <h2 class="cycle-hero-title">{escape(c_name)}</h2>
                     {hero_status_pill}
                     <span class="cycle-window-chip">{cal_icon}<span>{escape(formatted_window)}</span></span>
+                    {window_chips}
                 </div>
                 <div class="cycle-actions-bar">
                     {action_controls}
                 </div>
             </div>
+            {closing_note}
 
             <div class="cycle-switcher-section">
                 <div class="cycle-switcher-bar">
@@ -5787,7 +5828,7 @@ def render_guardian_cycles_view(
             </div>
 
             <div class="table-responsive">
-                <table class="cycle-perf-table">
+                <table class="cycle-perf-table{" has-promote" if show_promote else ""}">
                     <thead>
                         <tr>
                             <th>Candidate</th>
@@ -5795,10 +5836,11 @@ def render_guardian_cycles_view(
                             <th>Earning</th>
                             <th>Contribution</th>
                             <th>Extra stars</th>
+                            {"<th>Band progress</th>" if show_promote else ""}
                         </tr>
                     </thead>
                     <tbody>
-                        {"".join(table_rows) if table_rows else '<tr><td colspan="5" style="padding:28px; text-align:center; font-size:0.875rem; font-weight:700; color:var(--frost-navy);">No candidates matched the selected filter.</td></tr>'}
+                        {"".join(table_rows) if table_rows else '<tr><td colspan="{6 if show_promote else 5}" style="padding:28px; text-align:center; font-size:0.875rem; font-weight:700; color:var(--frost-navy);">No candidates matched the selected filter.</td></tr>'}
                     </tbody>
                 </table>
             </div>
@@ -5808,13 +5850,42 @@ def render_guardian_cycles_view(
     """
 
 
+def _cy_date_field(field_id: str, value: str, extra: str = "") -> str:
+    """A glass date picker: the ISO value lives in a hidden input (what the form reads), the visible button opens the shared glass calendar (bridge.js openDatePicker)."""
+    return (f'<span class="gd-field"><input type="hidden" id="{field_id}" value="{escape(value)}">'
+            f'<button type="button" class="gd-btn cy-date-btn" data-gd-input="{field_id}" {extra} onclick="window.StarAppBridge.openDatePicker(this)" aria-label="Choose a date">'
+            f'<span class="gd-label">{escape(_fmt_nice_date(value))}</span>{get_icon("calendar", 16)}</button></span>')
+
+
+def _cy_window_field(prefix: str, rating_start: str) -> str:
+    """The 7-day rating window: ONE date (its first day); the calendar only offers days that keep the whole window inside the cycle (start .. end - 6 days)."""
+    span = RATING_WINDOW_DAYS - 1
+    extra = (f'data-gd-min="{prefix}-start" data-gd-max="{prefix}-end" data-gd-max-offset="{span}" '
+             f'data-gd-span="{span}" data-gd-span-out="{prefix}-rating-range"')
+    re_ = rating_window_end(rating_start)
+    rng = f"{_fmt_nice_date(rating_start)} \u2013 {_fmt_nice_date(re_)}" if rating_start and re_ else ""
+    return (f'<div class="liquid-form-group"><span class="liquid-form-label">Rating window ({RATING_WINDOW_DAYS} days): first day</span>'
+            f'{_cy_date_field(prefix + "-rating", rating_start, extra)}'
+            f'<span id="{prefix}-rating-range" class="cy-window-range" style="margin-left:12px; font-weight:700; color:var(--frost-navy);">{escape(rng)}</span></div>')
+
+
+def _cy_default_window(start_iso: str, end_iso: str) -> str:
+    """A sensible first guess for the window: the last 7 days of the cycle (never before its start)."""
+    try:
+        s = datetime.date.fromisoformat(start_iso[:10])
+        e = datetime.date.fromisoformat(end_iso[:10])
+        return max(s, e - datetime.timedelta(days=RATING_WINDOW_DAYS - 1)).isoformat()
+    except Exception:
+        return ""
+
+
 def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional[Any] = None) -> str:
-    """New cycle: only a name, an id and the two dates (each opens the glass calendar). Saving does NOT start it - it is started later from the cycles page."""
+    """New cycle: a name, an id, the two dates and the 7-day rating window (self + reporting-manager rating, always inside the cycle); each date opens the glass
+    calendar. Saving does NOT start the cycle - it is started later from the cycles page."""
     from starapp.models import add_six_months_iso
-    import datetime
 
     next_num = len(existing_cycles) + 1
-    default_start = datetime.date.today().isoformat()
+    default_start = today_ist_iso()
     latest_end = max([str(getattr(c, "end_date", "") or "")[:10] for c in existing_cycles] or [""])
     if latest_end:
         try:
@@ -5822,16 +5893,10 @@ def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional
         except Exception:
             pass
     default_end = add_six_months_iso(default_start, 6)
-    cal = get_icon("calendar", 16)
-
-    def _date(field_id: str, value: str, extra: str) -> str:
-        # the value lives in a hidden input (ISO); the visible button opens the shared glass calendar (bridge.js openDatePicker)
-        return (f'<span class="gd-field"><input type="hidden" id="{field_id}" value="{escape(value)}">'
-                f'<button type="button" class="gd-btn cy-date-btn" data-gd-input="{field_id}" {extra} onclick="window.StarAppBridge.openDatePicker(this)" aria-label="Choose a date">'
-                f'<span class="gd-label">{escape(_fmt_nice_date(value))}</span>{cal}</button></span>')
+    default_rating = _cy_default_window(default_start, default_end)
 
     return f"""
-    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('save_cycle', JSON.stringify({{name:document.getElementById('new-cycle-name').value, code:document.getElementById('new-cycle-code').value, start_date:document.getElementById('new-cycle-start').value, end_date:document.getElementById('new-cycle-end').value}}));">
+    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('save_cycle', JSON.stringify({{name:document.getElementById('new-cycle-name').value, code:document.getElementById('new-cycle-code').value, start_date:document.getElementById('new-cycle-start').value, end_date:document.getElementById('new-cycle-end').value, rating_start:document.getElementById('new-cycle-rating').value}}));">
         <div class="cy-new-row">
             <div class="liquid-form-group cy-new-name">
                 <label class="liquid-form-label" for="new-cycle-name">Cycle name</label>
@@ -5845,17 +5910,58 @@ def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional
         <div class="cy-new-row">
             <div class="liquid-form-group">
                 <span class="liquid-form-label">Start date</span>
-                {_date("new-cycle-start", default_start, 'data-gd-pair="new-cycle-end"')}
+                {_cy_date_field("new-cycle-start", default_start, 'data-gd-pair="new-cycle-end"')}
             </div>
             <div class="liquid-form-group">
                 <span class="liquid-form-label">End date</span>
-                {_date("new-cycle-end", default_end, 'data-gd-min="new-cycle-start"')}
+                {_cy_date_field("new-cycle-end", default_end, 'data-gd-min="new-cycle-start"')}
             </div>
         </div>
-        <p class="cy-new-note">Saving does not start the cycle. Start it from the cycles page whenever you are ready.</p>
+        <div class="cy-new-row">
+            {_cy_window_field("new-cycle", default_rating)}
+        </div>
+        <p class="cy-new-note">Self rating and reporting-manager rating (Learning, Earning, Contribution, 1 to 5) open only on these {RATING_WINDOW_DAYS} days, inside the cycle. The cycle closes by itself after its end date. Saving does not start the cycle: start it from the cycles page whenever you are ready.</p>
         <div class="cy-new-foot">
             <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
             <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save cycle</span></button>
+        </div>
+    </form>
+    """
+
+
+def render_edit_cycle_modal(cyc: Any) -> str:
+    """Guardian edit of a cycle that is not closed: change (extend) the end date and move the rating window (always inside the cycle). The start date can
+    change only while the cycle has not started."""
+    upcoming = (getattr(cyc, "status", "") or "") == "upcoming"
+    start_iso = str(cyc.start_date)[:10]
+    end_iso = str(cyc.end_date)[:10]
+    rating = str(getattr(cyc, "rating_start", "") or "") or _cy_default_window(start_iso, end_iso)
+    if upcoming:
+        start_html = _cy_date_field("edit-cycle-start", start_iso, 'data-gd-pair="edit-cycle-end"')
+    else:
+        start_html = (f'<input type="hidden" id="edit-cycle-start" value="{escape(start_iso)}">'
+                      f'<span style="font-weight:700; color:var(--frost-navy);">{escape(_fmt_nice_date(start_iso))}</span>'
+                      f'<span style="margin-left:8px; font-size:0.78125rem; color:var(--frost-navy-75);">fixed once the cycle has started</span>')
+    return f"""
+    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('update_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}', start_date:document.getElementById('edit-cycle-start').value, end_date:document.getElementById('edit-cycle-end').value, rating_start:document.getElementById('edit-cycle-rating').value}}));">
+        <div class="rc-note"><strong>{escape(cyc.name)}</strong><span>{escape(cyc.code)}</span></div>
+        <div class="cy-new-row">
+            <div class="liquid-form-group">
+                <span class="liquid-form-label">Start date</span>
+                {start_html}
+            </div>
+            <div class="liquid-form-group">
+                <span class="liquid-form-label">End date</span>
+                {_cy_date_field("edit-cycle-end", end_iso, 'data-gd-min="edit-cycle-start"')}
+            </div>
+        </div>
+        <div class="cy-new-row">
+            {_cy_window_field("edit-cycle", rating)}
+        </div>
+        <p class="cy-new-note">The cycle closes by itself the day after its end date, so extend the end date here before then. The {RATING_WINDOW_DAYS}-day rating window must stay inside the cycle; everybody in the cycle is told about a change.</p>
+        <div class="cy-new-foot">
+            <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
+            <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save changes</span></button>
         </div>
     </form>
     """
@@ -5890,12 +5996,44 @@ def render_cycle_start_confirm_modal(target: Any, running: List[Any], today_iso:
     """
 
 
+def render_cycle_end_confirm_modal(cycle: Any, members: int, badges_earned: int, today_iso: str) -> str:
+    """End Cycle: what is saved when the running cycle is closed now. "Save cycle" runs finalize_and_close_cycle."""
+    import datetime
+    end_iso = str(getattr(cycle, "end_date", "") or "")[:10]
+    early = ""
+    try:
+        left = (datetime.date.fromisoformat(end_iso) - datetime.date.fromisoformat(today_iso)).days + 1
+        if left > 0:
+            early = f' <span class="cy-warn-left">{left} day{"s" if left != 1 else ""} before its end date</span>'
+    except Exception:
+        pass
+    return f"""
+    <div class="cy-warn">
+        <div class="rc-note is-warn">
+            <strong>End {escape(cycle.name)} now?</strong>
+            <span>Everything recorded in this cycle up to this moment is saved and locked.{early}</span>
+        </div>
+        <ul class="cy-warn-list">
+            <li><b>{members}</b> people get their appraisal saved (scores, tier, hike and promotion).</li>
+            <li><b>{badges_earned}</b> badge{"s" if badges_earned != 1 else ""} earned in this cycle stay on record.</li>
+            <li>Badges, reviews, goals, points and stars of this cycle stay in its history and can still be viewed.</li>
+        </ul>
+        <p class="cy-warn-text">The cycle becomes <b>Archived</b> and read-only, and each person is notified of their result. Afterwards use <b>New Cycle</b> to create the next one.</p>
+        <div class="cy-new-foot">
+            <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
+            <button type="button" class="btn-metal cy-save" onclick="window.StarAppBridge.dispatchAction('finalize_and_close_cycle', JSON.stringify({{cycle_id:'{escape(cycle.id)}'}}))">{get_icon("check", 15)}<span>Save cycle</span></button>
+        </div>
+    </div>
+    """
+
+
 def render_cycle_candidate_detail_modal(
     row: Dict[str, Any],
     cycle: Any,
     is_closed: bool = False,
     stars: Optional[Dict[str, Any]] = None,
     events: Optional[List[Dict[str, Any]]] = None,
+    extra_html: str = "",
 ) -> str:
     """One person's cycle stars and nothing else: Learning, Earning and Contribution against the band's targets (stars above a target are shown as
     "target / target + N extra"), then the badge review stars and the project review stars with what earned them."""
@@ -5941,6 +6079,7 @@ def render_cycle_candidate_detail_modal(
             {review_card("Badge review stars", "award", "5 stars per badge review", int(ex.get("badge_reviews", 0)), "badge review", 5, "badge_review")}
             {review_card("Project review stars", "clipboard", "3 stars per cosmonaut who earned the badge", int(ex.get("project_reviews", 0)), "project", 3, "project_review")}
         </div>
+        {extra_html}
     </div>
     """
 

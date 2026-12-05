@@ -217,6 +217,8 @@ if len(sys.argv) > 1 and sys.argv[1] == "--child":
     sys.exit(0)
 
 # ---------------------------------------------------------------------------------------------------------------- parent: throw-away copy
+# cycle dates / rating windows are compared with "today" (IST): pin it so this script never depends on the real date (starapp/clock.py)
+os.environ.setdefault("STARAPP_FAKE_TODAY", "2026-12-05")
 tmp = tempfile.mkdtemp(prefix="starapp_integrity_")
 DB = os.path.join(tmp, "starapp.db")
 shutil.copy(os.path.join(ROOT, "data", "starapp.db"), DB)
@@ -489,7 +491,7 @@ try:
     print("\n== 4b. New cycle: every number stays in the cycle it belongs to")
     old_exp_stars, old_exp_goals = expected_stars(DB, U, cid), expected_goals(DB, U, cid)
     G2 = ctl("guardian_1")
-    ev(G2, "save_cycle", {"name": "Integrity Next Cycle", "code": "INT-NEXT", "start_date": "2027-01-01", "end_date": "2027-06-30"})
+    ev(G2, "save_cycle", {"name": "Integrity Next Cycle", "code": "INT-NEXT", "start_date": "2027-01-01", "end_date": "2027-06-30", "rating_start": "2027-06-23"})
     ncid = (sql(DB, "SELECT id FROM performance_cycles WHERE code = 'INT-NEXT'") or [{"id": ""}])[0]["id"]
     check("saved cycle is 'upcoming' and holds no data", ncid and sql(DB, "SELECT status FROM performance_cycles WHERE id = ?", (ncid,))[0]["status"] == "upcoming"
           and sql(DB, "SELECT COUNT(*) n FROM cycle_enrollments WHERE cycle_id = ?", (ncid,))[0]["n"] == 0)

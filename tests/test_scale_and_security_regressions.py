@@ -1601,7 +1601,7 @@ class TestViewProfileFooterAndProfilePages(unittest.TestCase):
         user = store.get_user_by_id("m_b2_1")
         c.handle_event("nav_cosmonaut", "c_profile")
         html = c.render()
-        for expected in (user.name, user.email, "Specialist", "Badges Earned", "Reporting Manager", "Current Cycle Standing", "Reviewer"):
+        for expected in (user.name, user.email, "Associate", "Badges Earned", "Reporting Manager", "Current Cycle Standing", "Reviewer"):
             self.assertIn(expected, html)
         for fake in self.FAKE_TEXT:
             self.assertNotIn(fake, html)

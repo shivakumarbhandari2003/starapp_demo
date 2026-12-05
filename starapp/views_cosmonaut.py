@@ -7,7 +7,7 @@ import json
 from typing import List, Dict, Any, Optional
 from starapp.pagination import page_slice
 from starapp.models import (
-    User, CosmonautProfile, Badge, BadgeTimeline, ProjectSubmission,
+    DEFAULT_PASS_MARK, User, CosmonautProfile, Badge, BadgeTimeline, ProjectSubmission,
     AssessmentMarksheet, LearningMaterial, DeadlineExtension,
     Announcement, ActivityEvent
 )
@@ -522,16 +522,16 @@ def render_cosmonaut_dashboard(
                     <span style="width:10px; height:10px; border-radius:2px; background:#10B981;"></span> Honors Distinction (&ge; 45/50)
                 </span>
                 <span style="display:inline-flex; align-items:center; gap:5px; color:var(--frost-navy); font-weight:700;">
-                    <span style="width:10px; height:10px; border-radius:2px; background:#3B82F6;"></span> Certified Milestone (&ge; 35/50)
+                    <span style="width:10px; height:10px; border-radius:2px; background:#3B82F6;"></span> Certified Milestone (&ge; 37.5/50)
                 </span>
             </div>
         </div>
 
         <div style="background:rgba(234,244,255,0.35); border:1px solid var(--icy-steel-30); border-radius:var(--radius-md); padding:32px 24px 20px 24px; position:relative; overflow:visible;">
-            {"<!-- Passing Threshold Guide Line (35.0 / 50.0 = 70% from baseline) -->" if bargraph_cols else ""}
-            {f'''<div style="position:absolute; top:32%; left:24px; right:24px; height:1px; border-top:1.5px dashed rgba(16,185,129,0.6); z-index:1; pointer-events:none;">
+            {"<!-- Passing Threshold Guide Line (37.5 / 50.0 = 75% pass mark) -->" if bargraph_cols else ""}
+            {f'''<div style="position:absolute; top:29%; left:24px; right:24px; height:1px; border-top:1.5px dashed rgba(16,185,129,0.6); z-index:1; pointer-events:none;">
                 <span style="position:absolute; right:0; top:-20px; font-size:0.65625rem; font-weight:800; color:#047857; background:rgba(255,255,255,0.95); padding:2px 8px; border-radius:4px; border:1px solid rgba(16,185,129,0.3); box-shadow:0 1px 3px rgba(0,0,0,0.05);">
-                    Passing Threshold: 35.0 / 50.0 (70%)
+                    Passing Threshold: 37.5 / 50.0 (75%)
                 </span>
             </div>''' if bargraph_cols else ''}
 
@@ -3695,7 +3695,8 @@ def _goal_points_card(summary: Dict[str, Any], key: str = "learning") -> str:
 
 
 def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True,
-                           manager_name: str = "your reporting manager", summary: Optional[Dict[str, Any]] = None) -> str:
+                           manager_name: str = "your reporting manager", summary: Optional[Dict[str, Any]] = None,
+                           rating_start: str = "", rating_end: str = "", today_iso: str = "", extras_html: str = "", criteria_panel_html: str = "", cycle_picker_html: str = "", cycle_status: str = "") -> str:
     """
     Set Goals page: Learning / Earning / Contribution as pill tabs and a Points card (top right). Add a goal (no date: it belongs to the active cycle and
     is due when the cycle ends) -> it goes to the reporting manager -> approved (or rejected with a reason: edit and resubmit) -> Complete it with a
@@ -3703,7 +3704,7 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
     """
     import datetime as _dt
     summary = summary or {"total": 0, "accepted": 0, "points": 0, "possible": 0, "set_status": "none", "counts": {}}
-    today = _dt.date.today().isoformat()
+    today = today_iso or _dt.date.today().isoformat()
     keys = [k for k, *_ in _GOAL_SECTIONS]
     active_tab = active_tab if active_tab in keys else "learning"
     by_cat = {k: [g for g in goals if g.get("category") == k] for k in keys}
@@ -3801,14 +3802,23 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
     if key == "contribution" and editable:
         form = (f'<div class="gl-addbar"><span class="gl-addbar-txt">Choose from the contribution goals set by the Guardian. You can pick the same goal again later and earn its points every time.</span>'
                 f'<button type="button" class="btn-metal gl-add" onclick="window.StarAppBridge.dispatchAction(\'open_contribution_picker\', \'{{}}\')">{get_icon("plus", 15)}<span>Add contribution</span></button></div>')
+    # only the cycle dropdown sits in that line (the end date and the rating window are in the Guardian's cycle page and in the Self Rate tooltip)
+    cycle_line = f'<div class="gl-cycleline">{cycle_picker_html}</div>' if cycle_picker_html else ""
+
     return f"""
     <div class="gl-page">
         <h2 class="gl-page-title">Set Goals</h2>
+        {cycle_line}
         <div class="gl-toprow">
-            {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"))}
+            <div class="gl-tabrow">
+                {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"))}
+                {extras_html}
+            </div>
             {_goal_points_card(summary, active_tab)}
         </div>
 
+        <div class="gl-split{" is-split" if criteria_panel_html else ""}">
+        <div class="gl-split-main">
         <section class="gl-panel" role="tabpanel">
             <div class="gl-panel-head">
                 <span class="gl-panel-ico">{get_icon(icon, 22)}</span>
@@ -3817,13 +3827,16 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
             {form}
             <div class="gl-list">{"".join(rows) if rows else empty}</div>
         </section>
+        </div>
+        {f'<aside class="gl-split-side" aria-label="Band criteria">{criteria_panel_html}</aside>' if criteria_panel_html else ""}
+        </div>
     </div>
     """
 
 
 def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]], selected: Optional[Any], goals: List[Dict[str, Any]], summary: Dict[str, Any],
                           active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True, manager_id: str = "",
-                          query: str = "", mode: str = "all", limit: int = 15) -> str:
+                          query: str = "", mode: str = "all", limit: int = 15, rating_html: str = "") -> str:
     """
     Direct Reports (B2-B6, and the Guardian for B6 / unmapped people): pick a reportee on the left; their goals open in the window on the right,
     where the manager monitors, approves / rejects new goals, and evaluates (accept = 10 points / return) what was submitted.
@@ -3913,7 +3926,7 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         <section class="dr-window" aria-label="Goals of {escape(selected.name)}">
             <div class="dr-window-head">
                 <span class="dr-avatar is-lg">{escape(initials)}</span>
-                <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div></div>
+                <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div>{rating_html}</div>
                 {_goal_points_card(summary, active_tab)}
             </div>
             {_goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"))}
@@ -5534,7 +5547,7 @@ def render_reviewer_assessment_detail(
 
     # Marks are final per attempt: once submitted the whole panel is read-only (a new attempt opens a new assessment).
     locked = existing_reviewer_asm is not None
-    thr = float(getattr(badge, "passing_percentage", 70.0) or 70.0) if badge else 70.0
+    thr = float(getattr(badge, "passing_percentage", DEFAULT_PASS_MARK) or DEFAULT_PASS_MARK) if badge else DEFAULT_PASS_MARK
     rec_key = reviewer_recommendation_key(existing_reviewer_asm) if locked else ""
     if not rec_key:
         rec_key = "approve" if init_pct >= thr else "resubmission_requested"

@@ -9,6 +9,8 @@ Full lifecycle check:
 import json, os, shutil, sqlite3, subprocess, sys, tempfile, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# cycle dates / rating windows are compared with "today" (IST): pin it so this script never depends on the real date (starapp/clock.py)
+os.environ.setdefault("STARAPP_FAKE_TODAY", "2026-12-05")
 tmp = tempfile.mkdtemp(prefix="starapp_flow_")
 DB = os.path.join(tmp, "starapp.db")
 shutil.copy(os.path.join(ROOT, "data", "starapp.db"), DB)
@@ -194,6 +196,7 @@ try:
     G.ev("submit_guardian_final_assessment", marks(sid1, 3, "reject"))
     check("C1: a 2nd Guardian decision is refused (locked)", store.get_guardian_assessment_for_submission(sid1).decision == "approve")
     cu1.ev("nav_cosmonaut", "c_submission")
+    cu1.ev("select_badges_tab", "badges")                           # the landing tab is Capabilities; the gold card is on the Badges tab
     h = cu1.page()
     check("C1: gold badge shown on the cosmonaut Badges page", "gold" in h)
     R.ev("nav_cosmonaut", "c_badge_reviews")

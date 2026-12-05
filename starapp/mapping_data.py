@@ -14,50 +14,50 @@ BANDS: List[Dict[str, Any]] = [
     {
         "code": "B1",
         "name": "Band 1",
-        "title": "Foundation Associate",
-        "level": "Entry / Graduate",
+        "title": "Trainee",
+        "level": "Foundational",
         "experience": "0 – 2 years",
-        "description": "Foundational engineering practices, algorithmic problem-solving, and core platform delivery."
+        "description": "Understand and demonstrate core skills with guidance."
     },
     {
         "code": "B2",
         "name": "Band 2",
-        "title": "Specialist",
-        "level": "Intermediate",
+        "title": "Associate",
+        "level": "Applied",
         "experience": "2 – 4 years",
-        "description": "Autonomous technical execution, modular design, pipeline implementation, and test automation."
+        "description": "Apply skills to defined problems with routine guidance."
     },
     {
         "code": "B3",
         "name": "Band 3",
-        "title": "Senior Specialist",
-        "level": "Senior",
+        "title": "Expert",
+        "level": "Independent",
         "experience": "4 – 7 years",
-        "description": "Complex domain architecture, system optimization, cross-module integration, and peer mentorship."
+        "description": "Own varied work and solve non-routine problems."
     },
     {
         "code": "B4",
         "name": "Band 4",
-        "title": "Lead Engineer",
-        "level": "Lead",
+        "title": "Lead",
+        "level": "Advanced",
         "experience": "7 – 10 years",
-        "description": "Strategic technical leadership, architectural decision records, scalability, and code governance."
+        "description": "Lead complex workstreams and guide others."
     },
     {
         "code": "B5",
         "name": "Band 5",
-        "title": "Principal Architect",
-        "level": "Principal",
+        "title": "Architect",
+        "level": "Expert",
         "experience": "10 – 14 years",
-        "description": "Multi-region distributed systems, enterprise data fabric, zero-trust security, and technical roadmapping."
+        "description": "Set direction, establish standards and influence strategic outcomes."
     },
     {
         "code": "B6",
         "name": "Band 6",
-        "title": "Chief / Distinguished Fellow",
-        "level": "Executive Fellow",
+        "title": "Principal",
+        "level": "Enterprise",
         "experience": "14+ years",
-        "description": "Organizational technical strategy, frontier research, quantum & autonomous agent governance."
+        "description": "Own P&L, executive relationships and industry thought leadership."
     }
 ]
 
@@ -106,7 +106,7 @@ ROLE_CONFIG: Dict[str, Dict[str, str]] = {
 # ==============================================================================
 
 DUMMY_MEMBERS: List[Dict[str, Any]] = [
-    # Band B1 (Foundation Associate) - 6 Members
+    # Band B1 (Trainee) - 6 Members
     {
         "id": "m_b1_1", "band": "B1", "name": "Aarav Sharma", "age": 26, "role": "Solutions Designer",
         "learning_track": "Solutions Designer", "track_code": "SD", "username": "aarav.sharma",
@@ -196,7 +196,7 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
 
-    # Band B3 (Senior Specialist) - 6 Members (2 Managers, 4 ICs)
+    # Band B3 (Expert) - 6 Members (2 Managers, 4 ICs)
     {
         "id": "m_b3_1", "band": "B3", "name": "Vikram Rao", "age": 36, "role": "Solutions Designer",
         "learning_track": "Solutions Designer", "track_code": "SD", "username": "vikram.rao",
@@ -288,7 +288,7 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
 
-    # Band B5 (Principal Architect) - 6 Members (2 Managers, 4 ICs)
+    # Band B5 (Architect) - 6 Members (2 Managers, 4 ICs)
     {
         "id": "m_b5_1", "band": "B5", "name": "Anirudh Krishnan", "age": 48, "role": "Solutions Designer",
         "learning_track": "Solutions Designer", "track_code": "SD", "username": "anirudh.krishnan",
@@ -334,7 +334,7 @@ DUMMY_MEMBERS: List[Dict[str, Any]] = [
         "application_roles": ["cosmonaut", "badge_reviewer", "project_reviewer"], "status": "active", "is_demo": False
     },
 
-    # Band B6 (Chief / Distinguished Fellow) - Exactly 5 Employees (2 Managers, 3 ICs)
+    # Band B6 (Principal) - Exactly 5 Employees (2 Managers, 3 ICs)
     {
         "id": "m_b6_1", "band": "B6", "name": "Devika Narayanan", "age": 53, "role": "Solutions Designer",
         "learning_track": "Solutions Designer", "track_code": "SD", "username": "devika.narayanan",

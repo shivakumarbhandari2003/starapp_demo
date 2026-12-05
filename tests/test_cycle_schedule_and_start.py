@@ -17,8 +17,8 @@ def _login(uid):
     return c
 
 
-def _save(g, name="Cycle 2", code="C2-2027", start="2027-01-01", end="2027-06-30"):
-    g.handle_event("save_cycle", json.dumps({"name": name, "code": code, "start_date": start, "end_date": end}))
+def _save(g, name="Cycle 2", code="C2-2027", start="2027-01-01", end="2027-06-30", rating="2027-06-23"):
+    g.handle_event("save_cycle", json.dumps({"name": name, "code": code, "start_date": start, "end_date": end, "rating_start": rating}))
     return next((c for c in store.get_all_cycles() if c.code == code), None)
 
 
@@ -32,15 +32,16 @@ class CycleCase(unittest.TestCase):
 
 
 class TestSavingACycle(CycleCase):
-    def test_new_cycle_dialog_has_only_name_id_and_two_dates(self):
+    def test_new_cycle_dialog_has_name_id_two_dates_and_the_rating_window(self):
         self.g.handle_event("open_create_cycle_modal", "{}")
         self.g.render()
         h = self.g.last_rendered_regions["modalHtml"]
-        for field in ("new-cycle-name", "new-cycle-code", "new-cycle-start", "new-cycle-end"):
+        for field in ("new-cycle-name", "new-cycle-code", "new-cycle-start", "new-cycle-end", "new-cycle-rating"):
             self.assertIn(f'id="{field}"', h)
         for gone in ("new-cycle-notes", "new-cycle-clone", "new-cycle-auto-close", "Focus Goals", "Curriculum Setup", "Launch Cycle"):
             self.assertNotIn(gone, h)
-        self.assertEqual(h.count('class="gd-btn'), 2)                                  # both dates open the glass calendar
+        self.assertEqual(h.count('class="gd-btn'), 3)                                  # both dates and the window's first day open the glass calendar
+        self.assertIn('data-gd-max="new-cycle-end"', h)                                # the window picker only offers days that keep the 7 days inside the cycle
         self.assertIn("Save cycle", h)
 
     def test_saving_does_not_start_it_or_touch_the_running_cycle(self):
@@ -176,6 +177,113 @@ class TestCandidateSearch(CycleCase):
         self.assertNotIn("Tanvi Shah", self.page())                                      # she is B3: band and search must both match
         self.g.handle_event("filter_cycle_performance", json.dumps({"band_filter": "all", "q": ""}))
         self.assertIn("Rohan Deshmukh", self.page())
+
+
+class TestEndCycle(CycleCase):
+    """End Cycle: a button opens a dialog; "Save cycle" saves the appraisals and closes the cycle (Guardian only)."""
+
+    def _open(self, cid=None):
+        cid = cid or store.get_active_cycle_id()
+        self.g.handle_event("open_cycle_end_confirm", json.dumps({"cycle_id": cid}))
+        self.g.render()
+        return cid
+
+    def test_page_has_end_cycle_button_that_only_opens_the_dialog(self):
+        self.g.handle_event("nav_guardian", "g_cycles")
+        self.g.render()
+        h = self.g.last_rendered_regions["mainContentHtml"]
+        self.assertIn("End Cycle", h)
+        self.assertNotIn("Finalize Cycle", h)
+        cid = self._open()
+        self.assertEqual(self.g.active_modal, "cycle_end_confirm")
+        self.assertEqual(store.get_cycle(cid).status, "active")                          # opening the dialog changes nothing
+        m = self.g.last_rendered_regions["modalHtml"]
+        self.assertIn("Save cycle", m)
+        self.assertIn("finalize_and_close_cycle", m)
+
+    def test_cancel_leaves_the_cycle_running(self):
+        cid = self._open()
+        self.g.handle_event("close_modal", "{}")
+        self.assertIsNone(self.g.active_modal)
+        self.assertEqual(store.get_cycle(cid).status, "active")
+
+    def test_save_cycle_saves_every_appraisal_and_closes_it(self):
+        cid = self._open()
+        self.g.handle_event("finalize_and_close_cycle", json.dumps({"cycle_id": cid}))
+        cyc = store.get_cycle(cid)
+        self.assertEqual(cyc.status, "closed")
+        self.assertTrue(cyc.closed_at)
+        self.assertIsNone(self.g.active_modal)
+        self.assertEqual(self.g.flash_type, "success")
+        apps = store.get_cycle_appraisals(cid)
+        self.assertTrue(apps)
+        self.assertTrue(all(a.status == "finalized" for a in apps))
+
+    def test_a_new_cycle_can_be_saved_after_ending(self):
+        cid = self._open()
+        self.g.handle_event("finalize_and_close_cycle", json.dumps({"cycle_id": cid}))
+        new = _save(self.g)
+        self.assertIsNotNone(new)
+        self.assertEqual(new.status, "upcoming")
+
+    def test_cannot_end_a_cycle_that_is_not_running(self):
+        cid = self._open()
+        self.g.handle_event("finalize_and_close_cycle", json.dumps({"cycle_id": cid}))
+        self.g.handle_event("open_cycle_end_confirm", json.dumps({"cycle_id": cid}))     # already closed
+        self.assertNotEqual(self.g.active_modal, "cycle_end_confirm")
+        self.assertEqual(self.g.flash_type, "error")
+        up = _save(self.g)
+        self.g.handle_event("open_cycle_end_confirm", json.dumps({"cycle_id": up.id}))   # saved, not started
+        self.assertNotEqual(self.g.active_modal, "cycle_end_confirm")
+        self.g.handle_event("finalize_and_close_cycle", json.dumps({"cycle_id": up.id}))
+        self.assertEqual(store.get_cycle(up.id).status, "upcoming")
+        self.assertEqual(self.g.flash_type, "error")
+
+    def test_only_the_guardian_can_end_a_cycle(self):
+        c = _login(COSMO)
+        cid = store.get_active_cycle_id()
+        for action in ("open_cycle_end_confirm", "finalize_and_close_cycle"):
+            c.handle_event(action, json.dumps({"cycle_id": cid}))
+            self.assertNotEqual(c.active_modal, "cycle_end_confirm")
+            self.assertEqual(store.get_cycle(cid).status, "active")
+
+    def test_an_ended_cycle_cannot_be_started_again_but_stays_viewable(self):
+        cid = self._open()
+        self.g.handle_event("finalize_and_close_cycle", json.dumps({"cycle_id": cid}))
+        n_apps = len(store.get_cycle_appraisals(cid))
+        for payload in (json.dumps({"cycle_id": cid}), json.dumps({"cycle_id": cid, "confirmed": True}), cid):
+            self.g.handle_event("activate_cycle", payload)
+            self.assertEqual(self.g.flash_type, "error")
+            self.assertIn("cannot be started again", self.g.last_flash_message)
+            self.assertIsNone(self.g.active_modal)                                        # no "Start anyway" dialog either
+            self.assertEqual(store.get_cycle(cid).status, "closed")
+        self.assertEqual(len(store.get_cycle_appraisals(cid)), n_apps)                   # nothing was recalculated
+        # no Set Active anywhere, and the ended cycle can still be opened and read
+        self.g.handle_event("nav_guardian", "g_cycles")
+        self.g.handle_event("select_cycle", cid)
+        self.g.render()
+        h = self.g.last_rendered_regions["mainContentHtml"]
+        self.assertNotIn("Set Active", h)
+        self.assertNotIn("Set as active cycle", h)
+        self.assertIn(store.get_cycle(cid).name, h)
+        self.assertIn("Archived", h)
+
+    def test_the_rest_route_also_refuses_an_ended_cycle(self):
+        from starapp.cycles import activate_cycle
+        cid = self._open()
+        self.g.handle_event("finalize_and_close_cycle", json.dumps({"cycle_id": cid}))
+        ok, msg, cyc = activate_cycle(cid, store, actor_id=GUARDIAN)
+        self.assertFalse(ok)
+        self.assertIsNone(cyc)
+        self.assertEqual(store.get_cycle(cid).status, "closed")
+
+    def test_a_cosmonaut_still_sees_the_ended_cycle_and_its_result(self):
+        cid = self._open()
+        self.g.handle_event("finalize_and_close_cycle", json.dumps({"cycle_id": cid}))
+        c = _login(COSMO)
+        c.handle_event("nav_cosmonaut", "c_choose_cycle")
+        c.render()
+        self.assertIn(store.get_cycle(cid).name, c.last_rendered_regions["mainContentHtml"])
 
 
 if __name__ == "__main__":

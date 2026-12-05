@@ -28,6 +28,9 @@ DEFAULT_HIKE_POLICY: Dict[str, Any] = {
     ],
 }
 
+# the pass mark (percent) of a badge unless the badge says otherwise: the band criteria (owner's PDF) use 75 % (green zone from 75 %); was 70 % until 2026-12-05
+DEFAULT_PASS_MARK = 75.0
+
 def current_iso_timestamp() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -188,7 +191,7 @@ class Badge:
         review_due_at: str = "",
         created_at: str = "",
         updated_at: str = "",
-        passing_percentage: float = 70.0,
+        passing_percentage: float = DEFAULT_PASS_MARK,
         published_at: str = "",
         published_by: str = "",
         cycle_id: str = DEFAULT_CYCLE_ID
@@ -217,7 +220,7 @@ class Badge:
         self.review_due_at = review_due_at
         self.created_at = created_at or current_iso_timestamp()
         self.updated_at = updated_at or current_iso_timestamp()
-        self.passing_percentage = float(passing_percentage) if passing_percentage is not None else 70.0
+        self.passing_percentage = float(passing_percentage) if passing_percentage is not None else DEFAULT_PASS_MARK
         self.published_at = published_at or ""
         self.published_by = published_by or ""
         self.cycle_id = cycle_id or DEFAULT_CYCLE_ID
@@ -248,7 +251,7 @@ class Badge:
             "review_due_at": getattr(self, "review_due_at", ""),
             "created_at": getattr(self, "created_at", ""),
             "updated_at": getattr(self, "updated_at", ""),
-            "passing_percentage": getattr(self, "passing_percentage", 70.0),
+            "passing_percentage": getattr(self, "passing_percentage", DEFAULT_PASS_MARK),
             "published_at": getattr(self, "published_at", ""),
             "published_by": getattr(self, "published_by", ""),
             "cycle_id": getattr(self, "cycle_id", DEFAULT_CYCLE_ID)
@@ -281,7 +284,7 @@ class Badge:
             review_due_at=data.get("review_due_at", ""),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
-            passing_percentage=data.get("passing_percentage", 70.0),
+            passing_percentage=data.get("passing_percentage", DEFAULT_PASS_MARK),
             published_at=data.get("published_at", ""),
             published_by=data.get("published_by", ""),
             cycle_id=data.get("cycle_id") or DEFAULT_CYCLE_ID
@@ -1033,7 +1036,9 @@ class PerformanceCycle:
         closed_at: str = "",
         cloned_from_cycle_id: str = "",
         hike_policy: Optional[Dict[str, Any]] = None,
-        notes: str = ""
+        notes: str = "",
+        rating_start: str = "",
+        rating_end: str = ""
     ):
         self.id = id
         self.name = name
@@ -1047,6 +1052,9 @@ class PerformanceCycle:
         self.cloned_from_cycle_id = cloned_from_cycle_id or ""
         self.hike_policy = hike_policy if isinstance(hike_policy, dict) else dict(DEFAULT_HIKE_POLICY)
         self.notes = notes or ""
+        # the 7-day self / manager rating window (ISO dates, always inside start_date..end_date); "" = not set (cycles made before 2026-12-05)
+        self.rating_start = (rating_start or "")[:10]
+        self.rating_end = (rating_end or "")[:10]
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -1061,7 +1069,9 @@ class PerformanceCycle:
             "closed_at": self.closed_at,
             "cloned_from_cycle_id": self.cloned_from_cycle_id,
             "hike_policy": self.hike_policy,
-            "notes": self.notes
+            "notes": self.notes,
+            "rating_start": self.rating_start,
+            "rating_end": self.rating_end
         }
 
     @classmethod
@@ -1084,7 +1094,9 @@ class PerformanceCycle:
             closed_at=data.get("closed_at", ""),
             cloned_from_cycle_id=data.get("cloned_from_cycle_id", ""),
             hike_policy=policy if isinstance(policy, dict) else dict(DEFAULT_HIKE_POLICY),
-            notes=data.get("notes", "")
+            notes=data.get("notes", ""),
+            rating_start=data.get("rating_start", "") or "",
+            rating_end=data.get("rating_end", "") or ""
         )
 
 

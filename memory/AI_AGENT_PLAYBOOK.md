@@ -13,6 +13,8 @@
 6. Don't commit/push unless asked. Don't touch `data/starapp.db` unless the task is about the DB.
 7. **Owner working style — UI-only passes stay small.** For a purely visual request: make the change, bump `?v=` (+ SW cache + the two test asserts) if `css/` or `js/` changed, verify it visually once (headless Chrome screenshot or the running app), and stop. Run the full suite (and the e2e scripts) only when business logic, server rules or data are touched, or when a test asserts the text/markup you changed. Do not do docs/bundle/E2E cycles for a colour or spacing tweak unless asked. Timestamps shown to users are always IST.
 
+8. **MAIN PLAN, NOT YET BUILT (2026-12-05):** [PLAN_V2_CYCLE_BAND_PROGRESS.md](PLAN_V2_CYCLE_BAND_PROGRESS.md) (+ [BAND_CRITERIA_REFERENCE.md](BAND_CRITERIA_REFERENCE.md)) is the owner's next big change (rating window inside the cycle, band criteria beside the goals, global band progress, Guardian-only Promote, 75 % pass mark, band rename). **ALL PHASES 1-7 ARE BUILT (2026-12-05): 75 % pass mark, renamed bands, the 7-day rating window at cycle creation, Edit Cycle, automatic close, the band-criteria panel in Set Goals, 1-5 ratings (self + manager), the global band-progress bar, the Guardian-only Promote, the frozen per-cycle result.** Read it before touching cycles, goals, ratings, promotion or the badge taxonomy. All its questions are answered (decisions D1-D22, section 2). **The owner said "go" on 2026-12-05 and then "do all, we will test at once"**: everything is built, the owner is testing it; new decisions go into section 11 and the sections above it.
+
 ## 1. Orientation in 5 minutes
 
 1. `memory/README.md` (map + gotchas) → `PROJECT_CONTEXT.md` → the file matching your task (see README table).
@@ -27,7 +29,7 @@
 * Reviewer_Band > Badge_Band; 50-mark rubric; pass = badge `passing_percentage` (default 70); attempts append, never overwrite; finalised attempts are immutable.
 * Never leak or commit secrets (`.env`, API keys). `GEMINI_API_KEY` stays server-side.
 * Don't hand-edit `js/starapp_bundle.js`; rebuild via `scripts/pack_py.py`.
-* **Asset cache-bust:** any change under `css/` or `js/` ⇒ bump `?v=N` in `index.html` + `sw.js` (plus the SW cache name and the asserts in `tests/test_backend_fullstack.py` + `tests/test_ui_remediation.py`; now `v=218` / `starapp-runtime-cache-v175`). The server caches versioned assets for 24 h.
+* **Asset cache-bust:** any change under `css/` or `js/` ⇒ bump `?v=N` in `index.html` + `sw.js` (plus the SW cache name and the asserts in `tests/test_backend_fullstack.py` + `tests/test_ui_remediation.py`; now `v=222` / `starapp-runtime-cache-v177`). The server caches versioned assets for 24 h.
 * **Type scale:** font sizes are rem tokens (`--type-page-title 2` (was 1.75 until 2026-11-28), `--type-section-title 1.25`, `--type-subtitle 1`, `--type-body .875`, `--type-small .8125`, `--type-caption .75`); no `px` font sizes; `h1–h4` inside `.app-main` are pinned to the scale with `!important` (for a custom size use `<div role="heading" aria-level="N">`, not a real `h*`).
 * **IST everywhere users look:** all user-visible times are IST (UTC+5:30), storage stays UTC. Use `views_common.format_ist` / `ist_plain` / `to_ist` / `format_utc_stamp`; never print UTC or the word "UTC".
 * **Reviewer recommends, Guardian decides:** reviewer marksheet decision is `recommend_approve | recommend_resubmit | recommend_reject` (legacy `reviewer_assessed`), never `approve`; reviewer marks lock after one submission per attempt; the Guardian's decision is locked until the Guardian revokes it (`revoke_guardian_decision`, Guardian-only). Earned = decision `approve`/`approved` — a Resubmit/Reject sheet never means earned.
@@ -61,9 +63,9 @@ UPSERT writer; index in `PERFORMANCE_INDEXES` if filtered on; seed data; `memory
 Edit the single enforcement point listed in `RULES_AND_CRITERIA.md`, update the rule table there, adjust tests, add a change-log entry.
 
 ### After a workflow change (assessment / mapping / earning / revoke)
-1. `python tests/run_tests.py` (540 OK).
+1. `python tests/run_tests.py` (638 OK).
 2. `python scripts/e2e_full_lifecycle.py` → 57 checks, 0 failed (drives cycle → badge → map → project → marks → Guardian decisions incl. a re-attempt loop and a revoke → both earn → mapping `completed`; also checks persistence, integrity, timing).
-3. `python scripts/e2e_guardian_logic.py` (113) and, for UI, `python scripts/e2e_guardian_browser.py` (114, needs Chrome).
+3. `python scripts/e2e_guardian_logic.py` (112) and, for UI, `python scripts/e2e_guardian_browser.py` (208, needs Chrome).
 4. `git checkout data/starapp.db`, then `python scripts/pack_py.py` if `starapp/` changed, then `git status data/` is empty.
 5. Log the change in `WORK_DONE_AND_STATUS.md §6` and update the affected memory file(s).
 
@@ -78,9 +80,9 @@ Then run `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian
 
 ## 4. Pre-commit checklist
 
-- [ ] `python tests/run_tests.py` → OK (note the count; 540 on 2026-11-29)
+- [ ] `python tests/run_tests.py` → OK (note the count; 638 on 2026-12-05)
 - [ ] `git checkout data/starapp.db` (running the app / e2e scripts dirties the tracked binary), **then** `python scripts/pack_py.py` if `starapp/` changed (the bundle embeds the DB, so build it from the clean one)
-- [ ] `?v=` bumped in `index.html` + `sw.js` (+ SW cache name, + asserts in `tests/test_backend_fullstack.py` and `tests/test_ui_remediation.py`) if `css/` or `js/` changed — now `v=218` / `starapp-runtime-cache-v175`
+- [ ] `?v=` bumped in `index.html` + `sw.js` (+ SW cache name, + asserts in `tests/test_backend_fullstack.py` and `tests/test_ui_remediation.py`) if `css/` or `js/` changed — now `v=222` / `starapp-runtime-cache-v177`
 - [ ] `python scripts/e2e_full_lifecycle.py`, `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian_browser.py` → 0 failed (after workflow/UI changes)
 - [ ] `git status data/` empty (unless intentional)
 - [ ] `memory/` docs + change log updated
@@ -112,10 +114,10 @@ Then run `python scripts/e2e_guardian_logic.py` and `python scripts/e2e_guardian
 
 ## 6. Fast facts for answering questions
 
-* Pass mark: badge `passing_percentage` (default 70 % = 35/50). Rubric: 5 × 10.
+* Pass mark: badge `passing_percentage` (default 75 % = 37.5/50, since 2026-12-05). Rubric: 5 × 10.
 * Reviewer must be in a strictly higher band; B6 badges have no peer reviewers (Guardian oversees).
 * Flow: create → approve → map → **reviewer accepts within 24 h (else the request expires and counts as declined; Guardian can resend)** → allot (Edit Badge: cosmonauts + reviewer + dates) → publish (72 h for the reviewer to send the project) → project page → submit deliverables → reviewer assesses from the *Assessment* button on Badge Review (unlocks after the submission) and recommends (Give Badge / Re-attempt / Reject; marks lock per attempt) → Guardian decides → badge earned (gold) / re-attempt / reject (the loop restarts with a new attempt); the decision is locked and revocable only by the Guardian; the mapping becomes `completed` only when all mapped cosmonauts have earned.
 * Cycle score: cosmo (marks 70 % + completion 30 %) and reviewer execution blended 80/20; tiers 90/80/70/1; promotion at ≥ 85 with ≥ 1 badge.
-* 540 tests + 330 end-to-end checks (113 logic + 160 browser + 57 lifecycle) + the phone sweep (0 problems); `data/starapp.db` = 41 tables + 1 view; 38 users (36 cadets, 2 guardians).
+* 638 tests + 499 end-to-end checks (112 logic + 208 browser + 57 lifecycle + 122 data integrity) + the phone sweep (0 problems); `data/starapp.db` = 41 tables + 1 view; 38 users (36 cadets, 2 guardians).
 * Goals: Learning / Earning = 10 pts each, Contribution = catalog points; the manager approves; one Dashboard (`c_insights`) for every cosmonaut, none for the Guardian.
 * `g_cosmonauts` is a legacy view id with no renderer and no sidebar link (empty page if routed to) - not a regression; ignore or remove.
