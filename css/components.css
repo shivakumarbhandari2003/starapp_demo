@@ -9862,10 +9862,6 @@ textarea,
 .gl-panel-txt { flex: 1 1 260px; min-width: 0; }
 .gl-panel-title { font-size: 1.375rem; font-weight: 800; }
 .gl-panel-txt p { margin: 2px 0 0; font-size: 0.9375rem; font-weight: 500; opacity: 0.85; }
-.gl-progress { display: grid; gap: 6px; min-width: 150px; justify-items: end; }
-.gl-progress-txt { font-size: 0.8125rem; font-weight: 800; }
-.gl-bar { display: block; width: 150px; height: 8px; border-radius: 999px; background: rgba(157, 183, 213, 0.35); overflow: hidden; }
-.gl-bar > span { display: block; height: 100%; border-radius: 999px; background: #10b981; }
 
 .gl-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .gl-form .liquid-glass-control { width: 100%; min-width: 0; height: 44px; }
@@ -9883,7 +9879,6 @@ textarea,
 .gl-item.is-done .gl-state { color: #ffffff; background: #10b981; border-color: #10b981; }
 .gl-item-main { flex: 1; min-width: 0; }
 .gl-item-title { font-size: 1.0625rem; font-weight: 800; overflow-wrap: anywhere; }
-.gl-item-detail { margin-top: 2px; font-size: 0.9375rem; font-weight: 500; opacity: 0.85; overflow-wrap: anywhere; }
 .gl-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .gl-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; background: #eaf2fc; border: 1px solid rgba(157, 183, 213, 0.7); }
 .gl-chip.is-overdue { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }
@@ -9909,11 +9904,9 @@ textarea,
   .gl-form { grid-template-columns: minmax(0, 1fr); }
   .gl-item { flex-wrap: wrap; }
   .gl-complete { width: 100%; }
-  .gl-progress { justify-items: start; }
 }
 
 /* ---- Set Goals approval flow + Direct Reports (manager) ---- */
-.gl-summary { display: flex; flex-wrap: wrap; gap: 8px; }
 .gl-chip.is-points { color: #92400e; background: #fef3c7; border-color: #fcd34d; }
 .gl-chip.is-good { color: #065f46; background: #d1fae5; border-color: #6ee7b7; }
 .gl-chip.is-ok { color: #075985; background: #e0f2fe; border-color: #7dd3fc; }

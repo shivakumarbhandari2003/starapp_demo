@@ -67,23 +67,33 @@ def render_cosmo_metric_info_popover(key: str, data: Dict[str, Any], scope: str 
 # COSMONAUT SIDEBAR
 # ==============================================================================
 
+_NAV_ICONS = {"c_reportees": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+              "c_insights": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>'}
+_NAV_CHEVRON = '<svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>'
+
+
 def render_cosmonaut_sidebar(
     active_view: str,
     current_user: User,
     unread_announcements_count: int,
-    pending_requests_count: int = 0,
-    selected_cycle: Optional[Any] = None
+    pending_requests_count: Optional[int] = None,
+    selected_cycle: Optional[Any] = None,
+    active_nav: str = ""
 ) -> str:
+    """The Cosmonaut portal sidebar (also every reviewer's): three expandable groups drawn with the connected-dot tree, then two single items.
+      Cosmonaut ........... Set Goals, Badges, Assessment Marksheet, Deadline Extension
+      Badge review ........ Badge review requests, Completed badge reviews        (Band 2+)
+      Project reviewer .... Project review requests, Cosmonaut evaluations        (Band 2+)
+      Direct Reports (Band 2+), Dashboard
+    Open / closed is a CLIENT state (bridge.js toggleNavGroup, remembered per user); the server only renders the group of the open page open."""
     from starapp.storage import store
-    # If pending_requests_count was not passed, compute it dynamically
-    if pending_requests_count == 0 and hasattr(store, "get_badge_review_requests_for_user"):
+    uid = current_user.id
+    badge_pending = pending_requests_count or 0
+    if pending_requests_count is None:             # the caller did not count them (the page render passes the count, so a 0 is not looked up again)
         try:
-            reqs = store.get_badge_review_requests_for_user(current_user.id)
-            pending_requests_count = len([r for r in reqs if r.get("workflow_status") == "pending_review" or r.get("assignment_status") == "pending"])
-            if hasattr(store, "get_mapping_requests"):
-                pending_requests_count += len([m for m in store.get_mapping_requests() if m.get("reviewer_id") == current_user.id and m.get("status") == "pending"])
+            badge_pending = len([r for r in store.get_badge_review_requests_for_user(uid) if r.get("workflow_status") == "pending_review" or r.get("assignment_status") == "pending"])
         except Exception:
-            pending_requests_count = 0
+            badge_pending = 0
 
     if selected_cycle is None and hasattr(store, "get_cycle"):
         try:
@@ -91,83 +101,69 @@ def render_cosmonaut_sidebar(
         except Exception:
             selected_cycle = None
 
-    # Order: Badges (home) -> Assessment Marksheet -> Deadline Extension -> reviewer tools (Band 2+) -> Profile.
-    # Cycle switching is done from the cycle pill at the top of the sidebar (opens the Choose Cycle page).
-    nav_items = []
+    # which entry is highlighted (the page the user is on; detail pages belong to their list)
+    if not active_nav:
+        active_nav = {"c_assessment_detail": "c_badge_reviews", "c_badge_review": "c_requests", "c_badge_detail": "c_submission", "c_project": "c_submission"}.get(active_view, active_view)
 
-    # Eligible reviewers (bands B2 through B6 or badge_reviewer role) receive Badge Reviews, Review Requests & Cadet Assessments
-    # Reviewers must sit in a HIGHER band than the badges they review, so only Band 2 and above can ever review.
+    # Reviewer tools exist only from Band 2 (Reviewer_Band > Badge_Band); the server enforces it as well (nav_cosmonaut, render).
     is_eligible = is_reviewer_band(getattr(current_user, "band", ""))
+    groups = [("cosmonaut", "Cosmonaut", "user", [("c_goals", "Set Goals", 0), ("c_submission", "Badges", 0),
+                                                  ("c_results", "Assessment Marksheet", 0), ("c_extensions", "Deadline Extension", 0)])]
+    singles = []
     if is_eligible:
         try:
-            pending_project_requests = len(store.get_pending_project_requests(current_user.id))
+            invitations_pending = sum(1 for m in store.get_mapping_requests() if m.get("reviewer_id") == uid and m.get("status") == "pending")
+        except Exception:
+            invitations_pending = 0
+        try:
+            pending_project_requests = len(store.get_pending_project_requests(uid))
         except Exception:
             pending_project_requests = 0
-        pending_asms_count = 0
         try:
-            # Indexed lookup of this reviewer's cadets (was: every submission x get_timeline x get_band_mappings)
-            cadet_subs = store.get_reviewer_submissions(current_user.id)
-            pending_asms_count = len([s for s in cadet_subs if s.status in ("pending", "submitted")])
+            pending_asms_count = len([s for s in store.get_reviewer_submissions(uid) if s.status in ("pending", "submitted")])
         except Exception:
             pending_asms_count = 0
+        groups.append(("badge-review", "Badge review", "award", [("c_requests", "Badge review requests", badge_pending), ("c_badge_review_history", "Completed badge reviews", 0)]))
+        groups.append(("project-reviewer", "Project reviewer", "clipboard", [("c_project_requests", "Project review requests", invitations_pending),
+                                                                            ("c_badge_reviews", "Cosmonaut evaluations", pending_project_requests + pending_asms_count)]))
+        singles.append(("c_reportees", "Direct Reports", _reportees_badge(current_user)))
+    singles.append(("c_insights", "Dashboard", 0))
 
-        nav_items.extend([
-            {
-                "id": "c_badge_reviews",
-                "label": "Badge Reviews",
-                "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
-                "badge": pending_project_requests + pending_asms_count      # projects to send + deliverables waiting for marks
-            },
-            {
-                "id": "c_requests",
-                "label": "Review Requests",
-                "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
-                "badge": pending_requests_count
-            },
-            {
-                "id": "c_reportees",
-                "label": "Direct Reports",
-                "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
-                "badge": _reportees_badge(current_user)
-            }
-        ])
+    def badge(nav_id: str, n: int) -> str:
+        return f'<span class="nav-badge" data-badge-for="{nav_id}">{n}</span>' if n > 0 else ""
 
-    # Exact requested Cosmonaut sidebar items (Learning Roadmap & Study Materials omitted from sidebar; views/routes kept in code)
-    nav_items.extend([
-        {"id": "c_submission", "label": "Badges", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>', "badge": 0},
-        {"id": "c_results", "label": "Assessment Marksheet", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>', "badge": 0},
-        {"id": "c_extensions", "label": "Deadline Extension", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>', "badge": 0},
-        {"id": "c_goals", "label": "Set Goals", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>', "badge": _goals_badge(current_user)},
-    ])
-
-    nav_items.append({"id": "c_insights", "label": "Dashboard", "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>', "badge": 0})
-    _by_id = {i["id"]: i for i in nav_items}
-    _order = ["c_submission", "c_results", "c_extensions", "c_goals"]
-    if is_eligible:
-        _order += ["c_badge_reviews", "c_requests", "c_reportees"]
-    _order.append("c_insights")                       # the Dashboard is the last item for everyone in the Cosmonaut portal
-    # Profile is compulsory for everyone: it is the "View Profile" link pinned to the bottom of the sidebar.
-    nav_items = [_by_id[i] for i in _order if i in _by_id]
-
-    links_html = []
-    for item in nav_items:
-        is_active = (
-            (item["id"] == active_view)
-            or (item["id"] == "c_badge_reviews" and active_view == "c_assessment_detail")
-            or (item["id"] == "c_requests" and active_view == "c_badge_review")
-            or (item["id"] == "c_submission" and active_view in ("c_badge_detail", "c_project"))
-        )
-        cls = "nav-link active" if is_active else "nav-link"
-        badge_html = f'<span class="nav-badge" data-badge-for="{item["id"]}">{item["badge"]}</span>' if item["badge"] > 0 else ""
-        links_html.append(f"""
+    parts = []
+    for gid, glabel, gicon, children in groups:
+        has_active = any(cid == active_nav for cid, _l, _n in children)
+        subs = []
+        for cid, clabel, cn in children:
+            cls = "nav-link active" if cid == active_nav else "nav-link"
+            subs.append(f"""
+                <li class="nav-sub-item">
+                    <span class="nav-elbow" aria-hidden="true"></span>
+                    <a class="{cls}" data-nav-id="{cid}" onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', '{cid}')"><span>{clabel}</span>{badge(cid, cn)}</a>
+                </li>""")
+        total = sum(n for _i, _l, n in children)
+        parts.append(f"""
+        <li class="nav-item nav-group{" is-open" if has_active else ""}{" has-active" if has_active else ""}" data-group="{gid}">
+            <button type="button" class="nav-link nav-group-head" aria-expanded="{"true" if has_active else "false"}" aria-controls="ng-{gid}"
+                    onclick="window.StarAppBridge.toggleNavGroup(this)">
+                {get_icon(gicon, 20)}<span>{glabel}</span>{badge("group:" + gid, total)}{_NAV_CHEVRON}
+            </button>
+            <div class="nav-sub-wrap" id="ng-{gid}"><ul class="nav-sub">{"".join(subs)}
+            </ul></div>
+        </li>""")
+    for sid, slabel, sn in singles:
+        cls = "nav-link active" if sid == active_nav else "nav-link"
+        parts.append(f"""
         <li class="nav-item">
-            <a class="{cls}" data-nav-id="{item["id"]}" onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', '{item["id"]}')">
-                {item["icon"]}
-                <span>{item["label"]}</span>
-                {badge_html}
+            <a class="{cls}" data-nav-id="{sid}" onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', '{sid}')">
+                {_NAV_ICONS[sid]}
+                <span>{slabel}</span>
+                {badge(sid, sn)}
             </a>
-        </li>
-        """)
+        </li>""")
+    links_html = parts
 
     _track = getattr(current_user, "learning_track", "") or ""
     footer_html = render_sidebar_actions_footer(
@@ -4404,14 +4400,28 @@ def render_cosmonaut_review_requests(
     requests: List[Dict[str, Any]],
     current_user: User,
     active_tab: str = "all",
-    search_query: str = ""
+    search_query: str = "",
+    mode: str = "requests"
 ) -> str:
     """
+    mode = "requests"    -> Badge review requests: the badge reviews still waiting for this reviewer (search only);
+    mode = "completed"   -> Completed badge reviews: approved / returned / window-ended ones, the status filter, the Review History & Audit table, search;
+    mode = "invitations" -> Project review requests: the Guardian's invitations to evaluate mapped cosmonauts (accept / decline within 24 h).
     Renders the Review Requests workspace in the Cosmonaut portal.
     Engineers in higher bands (B2 through B6) can inspect, edit, approve,
     or return/reject badges submitted for peer review.
     """
     from starapp.storage import store
+
+    def _open_review(r: Dict[str, Any]) -> bool:
+        return r.get("workflow_status") == "pending_review" or r.get("assignment_status") == "pending"
+    if mode == "requests":
+        requests = [r for r in requests if _open_review(r)]
+        active_tab = "all"
+    elif mode == "completed":
+        requests = [r for r in requests if not _open_review(r)]
+        if active_tab == "pending_review":
+            active_tab = "all"
 
     # Filtering
     filtered = requests
@@ -4442,7 +4452,7 @@ def render_cosmonaut_review_requests(
     history_records = store.get_badge_review_history(reviewer_id=current_user.id) if hasattr(store, "get_badge_review_history") else []
     history_cnt = len(history_records)
 
-    is_history = (active_tab == "history")
+    is_history = (active_tab == "history") and mode == "completed"
     status_options = [
         ("all", f"All Requests ({all_cnt})"),
         ("pending_review", f"Pending Review ({pending_cnt})"),
@@ -4450,6 +4460,8 @@ def render_cosmonaut_review_requests(
         ("returned", f"Returned ({returned_cnt})"),
         ("expired", f"Expired ({expired_cnt})"),
     ]
+    if mode == "completed":
+        status_options = [("all", f"All Completed ({all_cnt})")] + [o for o in status_options if o[0] in ("approved", "returned", "expired")]
     status_opts = "".join(
         f'<option value="{val}"{" selected" if val == active_tab else ""}>{label}</option>' for val, label in status_options
     )
@@ -4488,13 +4500,16 @@ def render_cosmonaut_review_requests(
     </div>
     """
 
+    if mode == "requests":                       # the open queue has no status filter and no history: only the search box is kept
+        tools_html = '<div class="rr-tools">' + tools_html[tools_html.index('<div class="ba-search-wrap'):]
+
     user_band = getattr(current_user, "band", "B2")
     user_track = getattr(current_user, "learning_track", "Engineer")
 
     # Render request cards or history view
     cards_html = []
 
-    if active_tab == "history":
+    if is_history:
         history_rows = []
         q = (search_query or "").strip().lower()
         shown_history = [
@@ -4635,9 +4650,9 @@ def render_cosmonaut_review_requests(
         <div style="width:48px; height:48px; margin:0 auto 12px; border-radius:50%; background:rgba(23,52,92,0.06); display:flex; align-items:center; justify-content:center; color:var(--deep-frozen-midnight);">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         </div>
-        <h3 style="font-size:1rem; font-weight:800; color:var(--frost-navy); margin:0 0 4px 0;">No Review Requests in this Queue</h3>
+        <h3 style="font-size:1rem; font-weight:800; color:var(--frost-navy); margin:0 0 4px 0;">{"No completed badge reviews yet" if mode == "completed" else "No badge review requests right now"}</h3>
         <p style="font-size:0.8125rem; color:var(--frost-navy-50); margin:0; max-width:440px; margin:0 auto;">
-            When Guardians author badges for lower bands and request your oversight, they will appear here for review and authorization.
+            {"Reviews you have approved or returned, and those whose window ended, will be listed here." if mode == "completed" else "When Guardians author badges for lower bands and request your oversight, they will appear here for review and authorization."}
         </p>
     </div>
     """
@@ -4754,26 +4769,23 @@ def render_cosmonaut_review_requests(
     </div>
     """
 
-    return f"""
-    <div>
-        <!-- The page title is shown in the Back-button row (hoisted); no band chip / track / Back / Dashboard block here -->
-        <h1 style="font-size:1.85rem; font-weight:800; color:var(--frost-navy); letter-spacing:-0.5px; margin:0 0 4px 0;">Review Requests</h1>
-
-        <!-- Section 1: Badge Approval Requests -->
+    page_title = {"requests": "Badge Review Requests", "completed": "Completed Badge Reviews", "invitations": "Project Review Requests"}.get(mode, "Review Requests")
+    section_title = "Completed Badge Reviews" if mode == "completed" else "Badge Approval Requests"
+    reviews_section = f"""
         <div class="liquid-glass-card" style="padding:22px; margin-bottom:24px;">
             <div class="rr-head">
-                <h3 class="rr-head-title">Badge Approval Requests</h3>
+                <h3 class="rr-head-title">{section_title}</h3>
                 {tools_html}
             </div>
-
-            <!-- Request Cards List -->
             <div>
                 {"".join(cards_html) if cards_html else empty_html}
             </div>
-        </div>
-
-        <!-- Section 2: Cadet Evaluation Invitations -->
-        {mapping_section_html}
+        </div>"""
+    return f"""
+    <div>
+        <!-- The page title is shown in the Back-button row (hoisted); no band chip / track / Back / Dashboard block here -->
+        <h1 style="font-size:1.85rem; font-weight:800; color:var(--frost-navy); letter-spacing:-0.5px; margin:0 0 4px 0;">{page_title}</h1>
+        {mapping_section_html.replace('margin-top:32px;', 'margin-top:12px;', 1) if mode == "invitations" else reviews_section}
     </div>
     """
 

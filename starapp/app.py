@@ -267,7 +267,7 @@ class StarAppController:
     _COSMONAUT_VIEWS = {
         "c_choose_cycle", "c_dashboard", "c_roadmap", "c_submission", "c_badge_detail", "c_project", "c_results",
         "c_materials", "c_profile", "c_announcements", "c_extensions", "c_activity",
-        "c_requests", "c_badge_review", "c_badge_reviews", "c_assessment_detail", "c_cycles", "c_goals", "c_reportees", "c_insights"
+        "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_review", "c_badge_reviews", "c_assessment_detail", "c_cycles", "c_goals", "c_reportees", "c_insights"
     }
 
     def _allocated_project_denied(self, badge_id: str) -> str:
@@ -904,7 +904,7 @@ class StarAppController:
             recipient_id=req.get("reviewer_id", ""),
             title=f"Review Request Expired: {title}",
             message=f"You did not respond to the '{title}' (Band {band}) review request within 24 hours, so it was closed. Ask the Guardian to resend it.",
-            link_section="c_requests",
+            link_section="c_project_requests",
             event_type="mapping_request_expired",
             related_badge_id=req.get("badge_id", ""),
         )
@@ -2237,6 +2237,10 @@ class StarAppController:
             self.current_view = view_id
             if view_id == "c_submission":
                 self.cosmonaut_expanded_badge_id = None
+            if view_id == "c_requests":
+                self.cosmo_requests_tab, self.cosmo_requests_search = "all", ""
+            if view_id == "c_badge_review_history":
+                self.cosmo_requests_tab, self.cosmo_requests_search = "all", ""
             if view_id == "c_results":
                 self.cosmonaut_results_picked = False
                 self.cosmonaut_results_asm_id = ""
@@ -2938,8 +2942,8 @@ class StarAppController:
                             r_id,
                             f"Review Request: {b_title} (Band {effective_band})",
                             f"The Guardian has asked you to mentor and evaluate {len(sent_cosmo_ids)} cosmonaut(s) for "
-                            f"'{b_title}' (Band {effective_band}). Open Review Requests to accept or decline.",
-                            link_section="c_requests",
+                            f"'{b_title}' (Band {effective_band}). Open Project Review Requests to accept or decline.",
+                            link_section="c_project_requests",
                             event_type="mapping_request",
                             related_badge_id=b_id or ""
                         )
@@ -3146,8 +3150,8 @@ class StarAppController:
             store.add_notification(
                 fresh.get("reviewer_id", ""),
                 f"Review Request: {fresh.get('badge', '')} (Band {fresh.get('band', '')})",
-                "The Guardian re-sent this review request. Open Review Requests and respond within 24 hours.",
-                link_section="c_requests",
+                "The Guardian re-sent this review request. Open Project Review Requests and respond within 24 hours.",
+                link_section="c_project_requests",
                 event_type="mapping_request",
                 related_badge_id=fresh.get("badge_id", ""),
             )
@@ -5470,7 +5474,7 @@ if __name__ == "__main__":
                 recipient_id=rid,
                 title=f"Cadet added to your review group: {badge.code}",
                 message=f"{all_users[cid].name} was assigned to you for '{badge.title}' (Band {b_band}).",
-                link_section="c_requests", event_type="mapping_request", related_badge_id=badge.id,
+                link_section="c_project_requests", event_type="mapping_request", related_badge_id=badge.id,
             )
 
         store.add_activity(
@@ -7124,7 +7128,9 @@ if __name__ == "__main__":
             elif self.current_view == "c_assessment_detail":
                 active_nav_id = "c_badge_reviews"
             elif self.current_view == "c_badge_review":
-                active_nav_id = "c_requests"
+                _open_row = next((r for r in cosmo_reqs if r.get("id") == self.reviewer_review_badge_id), {})
+                _still_open = _open_row.get("workflow_status") == "pending_review" or _open_row.get("assignment_status") == "pending"
+                active_nav_id = "c_requests" if (_still_open or not _open_row) else "c_badge_review_history"
             else:
                 active_nav_id = self.current_view
             sidebar_html = render_cosmonaut_sidebar(
@@ -7132,7 +7138,8 @@ if __name__ == "__main__":
                 self.current_user,
                 unread_anns,
                 pending_cosmo_reqs_cnt,
-                selected_cycle=selected_cycle_obj
+                selected_cycle=selected_cycle_obj,
+                active_nav=active_nav_id
             )
 
             assigned_badges = store.get_badges_for_cosmonaut(self.current_user.id)
@@ -7303,13 +7310,14 @@ if __name__ == "__main__":
                 user_acts = store.get_activities(self.current_user.id)
                 main_content_html = render_cosmonaut_activity_stream(user_acts)
 
-            elif self.current_view == "c_requests":
-                page_title = "Badge Review Requests Queue"
+            elif self.current_view in ("c_requests", "c_badge_review_history", "c_project_requests"):
+                page_title = {"c_requests": "Badge Review Requests", "c_badge_review_history": "Completed Badge Reviews", "c_project_requests": "Project Review Requests"}[self.current_view]
                 main_content_html = render_cosmonaut_review_requests(
                     requests=cosmo_reqs,
                     current_user=self.current_user,
                     active_tab=getattr(self, "cosmo_requests_tab", "all"),
-                    search_query=getattr(self, "cosmo_requests_search", "")
+                    search_query=getattr(self, "cosmo_requests_search", ""),
+                    mode={"c_requests": "requests", "c_badge_review_history": "completed", "c_project_requests": "invitations"}[self.current_view]
                 )
 
             elif self.current_view == "c_badge_review":

@@ -123,7 +123,7 @@ def run():
     req1 = next(r for r in mine if r["reviewer_id"] == "m_b2_1")
     req2 = next(r for r in mine if r["reviewer_id"] == "m_b2_2")
     ev("select_demo_account", "m_b2_1")
-    ev("nav_cosmonaut", "c_requests")
+    ev("nav_cosmonaut", "c_project_requests")
     check("reviewer page shows the countdown", "rq-timer" in page())
     ev("accept_mapping_request", req1["id"])
     row = q("SELECT status, data_json FROM mapping_requests WHERE id=?", (req1["id"],))[0]

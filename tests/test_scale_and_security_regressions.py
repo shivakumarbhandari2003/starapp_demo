@@ -920,7 +920,7 @@ class TestMappingRequestTwentyFourHourWindow(unittest.TestCase):
         left = int(html.split('data-remaining="', 1)[1].split('"', 1)[0])
         self.assertTrue(86000 < left <= 86400)                                      # ~24h left
         self.g.handle_event("select_demo_account", "m_b2_1")
-        self.g.handle_event("nav_cosmonaut", "c_requests")
+        self.g.handle_event("nav_cosmonaut", "c_project_requests")
         self.g.render()
         self.assertIn('class="rq-timer', self.g.last_rendered_regions["mainContentHtml"])
 
@@ -1325,7 +1325,7 @@ class TestStage2UiPolish(unittest.TestCase):
 
 
 class TestCosmonautSidebarOrderAndReviewerBands(unittest.TestCase):
-    """Badges -> Marksheet -> Deadline Extension -> reviewer tools (Band 2+) -> Profile; reviewers only above Band 1."""
+    """Cosmonaut group (Set Goals, Badges, Marksheet, Deadline Extension) -> Badge review group -> Project reviewer group (Band 2+) -> Direct Reports -> Dashboard -> Profile."""
 
     def setUp(self):
         store.reset_to_seed()
@@ -1340,18 +1340,45 @@ class TestCosmonautSidebarOrderAndReviewerBands(unittest.TestCase):
     def test_b1_sidebar_has_five_items_and_lands_on_badges(self):
         c, ids = self._nav_ids("m_b1_1")
         self.assertEqual(c.current_view, "c_submission")
-        self.assertEqual(ids, ["c_submission", "c_results", "c_extensions", "c_goals", "c_insights", "c_profile"])
+        self.assertEqual(ids, ["c_goals", "c_submission", "c_results", "c_extensions", "c_insights", "c_profile"])
 
     def test_every_higher_band_gets_the_reviewer_tools_and_profile_last(self):
         for band in ("B2", "B3", "B4", "B5", "B6"):
             uid = f"m_{band.lower()}_1"
             c, ids = self._nav_ids(uid)
-            self.assertEqual(ids, ["c_submission", "c_results", "c_extensions", "c_goals",
-                                   "c_badge_reviews", "c_requests", "c_reportees", "c_insights", "c_profile"], band)
+            self.assertEqual(ids, ["c_goals", "c_submission", "c_results", "c_extensions",
+                                   "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_reviews",
+                                   "c_reportees", "c_insights", "c_profile"], band)
+
+    def test_sidebar_is_grouped_and_the_group_with_the_open_page_starts_open(self):
+        import re
+        c, _ = self._nav_ids("m_b2_1")
+        side = c.last_rendered_regions["sidebarHtml"]
+        heads = re.findall(r'class="nav-link nav-group-head"[^>]*>.*?<span>([^<]+)</span>', side, re.S)
+        self.assertEqual(heads, ["Cosmonaut", "Badge review", "Project reviewer"])
+        groups = re.findall(r'<li class="nav-item nav-group([^"]*)" data-group="([a-z-]+)"', side)
+        self.assertEqual([g for _, g in groups], ["cosmonaut", "badge-review", "project-reviewer"])
+        self.assertIn("is-open", groups[0][0])                                   # the Badges page is open -> the Cosmonaut group
+        self.assertNotIn("is-open", groups[1][0])
+        self.assertLess(side.index('data-group="project-reviewer"'), side.index('data-nav-id="c_reportees"'))   # Direct Reports + Dashboard stay single items
+        self.assertNotIn('nav-group" data-group="reportees"', side)
+        c.handle_event("nav_cosmonaut", "c_badge_review_history")
+        c.render()
+        side = c.last_rendered_regions["sidebarHtml"]
+        self.assertRegex(side, r'nav-group is-open has-active" data-group="badge-review"')
+        # B1 has the Cosmonaut group only
+        b1, _ = self._nav_ids("m_b1_1")
+        self.assertEqual(re.findall(r'data-group="([a-z-]+)"', b1.last_rendered_regions["sidebarHtml"]), ["cosmonaut"])
+
+    def test_project_review_notifications_open_the_project_requests_page(self):
+        import inspect
+        from starapp import app as app_mod
+        src = inspect.getsource(app_mod)
+        self.assertNotIn('link_section="c_requests"', src)                       # nothing sends the reviewer to the old combined page
 
     def test_reviewer_pages_are_refused_server_side_for_band_1(self):
         c, _ = self._nav_ids("m_b1_1")
-        for view in ("c_badge_reviews", "c_requests", "c_assessments", "c_assessment_detail"):
+        for view in ("c_badge_reviews", "c_requests", "c_badge_review_history", "c_project_requests", "c_assessments", "c_assessment_detail"):
             c.current_view = "c_submission"
             c.handle_event("nav_cosmonaut", view)
             self.assertEqual(c.current_view, "c_submission", view)

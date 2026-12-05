@@ -440,3 +440,13 @@ div[style*="min-width:300px"] {
   .btn-metal { max-width: 100%; white-space: normal !important; height: auto !important; min-height: 38px; line-height: 1.25; }
   .rq-timer { flex-wrap: wrap; white-space: normal; border-radius: 14px; }
 }
+
+/* the Cosmonaut sidebar groups inside the phone drawer: always the expanded look, taller touch targets */
+@media (max-width: 768px) {
+  body .app-sidebar .nav-group.is-open > .nav-sub-wrap { grid-template-rows: 1fr; }
+  body .app-sidebar .nav-sub-wrap > .nav-sub { visibility: visible; }
+  .app-sidebar .nav-chevron { opacity: 0.75; }
+  .app-sidebar .nav-sub { --h: 42px; }
+  .app-sidebar .nav-sub .nav-link { font-size: 0.875rem; }
+  .app-sidebar .nav-group-head > span:first-of-type { font-size: 1rem; }
+}

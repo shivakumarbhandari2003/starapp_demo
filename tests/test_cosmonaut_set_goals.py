@@ -64,7 +64,7 @@ class TestSetGoalsPage(GoalCase):
         c.render()
         sb = c.last_rendered_regions["sidebarHtml"]
         self.assertIn('data-nav-id="c_goals"', sb)
-        self.assertLess(sb.index('data-nav-id="c_extensions"'), sb.index('data-nav-id="c_goals"'))
+        self.assertLess(sb.index('data-nav-id="c_goals"'), sb.index('data-nav-id="c_submission"'))            # Set Goals is the first item of the Cosmonaut group
         self.assertNotIn('data-nav-id="c_reportees"', sb)                      # Band 1 has nobody reporting to them
         m = _login(MGR)
         m.render()

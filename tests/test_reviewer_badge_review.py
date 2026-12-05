@@ -89,9 +89,12 @@ class TestRequestCards(ReviewerBadgeReviewBase):
             self.assertNotIn(gone, html)
 
     def test_cards_follow_the_status_filter_and_search(self):
+        self.assertIn("lg-saved-badge-card", _main(self.rev))                    # the open queue lists it
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")         # the status filter lives on the Completed page
+        self.assertNotIn("lg-saved-badge-card", _main(self.rev))                 # nothing decided yet
         self.rev.handle_event("filter_cosmo_requests", "approved")
         self.assertNotIn("lg-saved-badge-card", _main(self.rev))
-        self.rev.handle_event("filter_cosmo_requests", "all")
+        self.rev.handle_event("nav_cosmonaut", "c_requests")
         self.rev.handle_event("search_cosmo_requests", "zzz-nothing")
         self.assertNotIn("lg-saved-badge-card", _main(self.rev))
 
@@ -252,6 +255,8 @@ class TestDecisionFromThePage(ReviewerBadgeReviewBase):
         self.open_page()
         self.rev.handle_event("approve_submitted_badge", BADGE)
         self.rev.handle_event("nav_cosmonaut", "c_requests")
+        self.assertNotIn("lg-saved-badge-card", _main(self.rev))                 # it left the open queue ...
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")         # ... and is a card on the Completed page
         html = _main(self.rev)
         self.assertIn("Approved", html)
         self.assertIn("View Badge", html)

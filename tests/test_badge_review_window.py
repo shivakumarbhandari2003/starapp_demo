@@ -111,7 +111,7 @@ class TestWindowEnds(ReviewWindowBase):
         self.rev.handle_event("save_reviewer_badge_edits", json.dumps(EDIT))
         self.end_window()
         self.rev.handle_event("sync_badge_reviews")          # what the browser sends when the countdown hits zero
-        self.rev.handle_event("nav_cosmonaut", "c_requests")
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
 
     def test_badge_is_kept_as_it_is_and_returns_to_the_guardian(self):
         self._edit_then_run_out()
@@ -179,6 +179,7 @@ class TestWindowEnds(ReviewWindowBase):
         row = self.assignment()
         self.assertEqual(row["status"], "pending")
         self.assertAlmostEqual((parse_review_due(row["review_due_at"]) - parse_review_due(row["assigned_at"])).total_seconds(), 48 * 3600, delta=2)
+        self.rev.handle_event("nav_cosmonaut", "c_requests")           # sent again -> back in the open queue
         html = _main(self.rev)
         self.assertIn("Needs your review", html)                       # newest assignment wins over the expired one
         self.assertIn('data-sync="sync_badge_reviews"', html)
@@ -203,7 +204,7 @@ class TestReviewedBadgesStayAsCards(ReviewWindowBase):
         self.rev.handle_event("open_reviewer_badge_review", BADGE)
         self.rev.handle_event("confirm_return_badge", BADGE)
         self.rev.handle_event("return_submitted_badge", json.dumps({"badge_id": BADGE, "notes": "Outcomes too vague."}))
-        self.rev.handle_event("nav_cosmonaut", "c_requests")
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
         html = _main(self.rev)
         card = html.split("lg-saved-badge-card")[1].split("Cosmonaut Evaluation")[0]
         self.assertIn("Returned with feedback", card)
@@ -219,73 +220,117 @@ class TestReviewedBadgesStayAsCards(ReviewWindowBase):
 
     def test_approved_badge_card_and_expired_tab(self):
         self.rev.handle_event("approve_submitted_badge", BADGE)
-        html = _main(self.rev)
+        self.rev.handle_event("nav_cosmonaut", "c_requests")
+        self.assertNotIn("lg-saved-badge-card", _main(self.rev))             # it left the open queue ...
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
+        html = _main(self.rev)                                               # ... and is on the Completed page
         self.assertIn("lg-sb-decision is-approved", html)
         self.assertIn("Expired (0)", html)
 
 
 class TestRequestsToolbar(ReviewWindowBase):
-    """Status dropdown + Review History button + search sit on the heading line, right side, and all of them work."""
+    """Badge review requests = the open queue + search. Completed Badge reviews = status dropdown + Review History button + search."""
 
-    def _html(self):
+    def _open(self):
+        self.rev.handle_event("nav_cosmonaut", "c_requests")
         return _main(self.rev)
 
-    def test_dropdown_history_and_search_are_on_the_heading_line(self):
-        html = self._html()
-        head = html.split('class="rr-head"')[1].split("Request Cards List")[0]
+    def _done(self):
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
+        return _main(self.rev)
+
+    def _decide(self):
+        self.rev.handle_event("open_reviewer_badge_review", BADGE)
+        self.rev.handle_event("approve_submitted_badge", BADGE)
+
+    def test_open_queue_has_only_search_and_only_open_cards(self):
+        html = self._open()
+        head = html.split('class="rr-head"')[1].split("lg-allot-grid")[0]
         self.assertIn("Badge Approval Requests", head)
+        self.assertIn('id="rr-search-input"', head)
+        self.assertIn("debouncedDispatch('search_cosmo_requests'", head)
+        for gone in ('id="rr-status-filter-select"', 'id="rr-history-toggle-btn"'):
+            self.assertNotIn(gone, head, gone)
+        self.assertIn("Badge Review Requests", html)
+        self.assertIn("lg-saved-badge-card", html)
+        self.assertIn("Needs your review", html)
+        self._decide()
+        html = self._open()                                                      # decided -> leaves the open queue
+        self.assertNotIn("lg-saved-badge-card", html)
+        self.assertIn("No badge review requests right now", html)
+        self.assertNotIn("Evaluation Invitations", html)
+
+    def test_completed_page_has_dropdown_history_and_search_on_the_heading_line(self):
+        html = self._done()
+        head = html.split('class="rr-head"')[1].split("Request Cards List")[0].split("lg-allot-grid")[0]
+        self.assertIn("Completed Badge Reviews", head)
         for part in ('id="rr-status-filter-select"', 'id="rr-history-toggle-btn"', 'id="rr-search-input"', "rr-tools"):
             self.assertIn(part, head, part)
-        for opt in ("All Requests (1)", "Pending Review (1)", "Approved Badges (0)", "Returned (0)", "Expired (0)"):
+        for opt in ("All Completed (0)", "Approved Badges (0)", "Returned (0)", "Expired (0)"):
             self.assertIn(opt, head, opt)
-        self.assertNotIn("btn-secondary btn-sm\" style=\"background:var(--deep-frozen-midnight)", head)   # the old tab buttons are gone
+        self.assertNotIn("Pending Review", head)                                 # nothing is pending on this page
         self.assertIn("debouncedDispatch('search_cosmo_requests'", head)
         css = open(os.path.join(os.path.dirname(__file__), "..", "css", "components.css"), encoding="utf-8").read()
         self.assertIn("margin-left: auto;", css.split(".rr-tools {")[1].split("}")[0])          # pushed to the right
 
-    def test_dropdown_filters_the_cards(self):
-        self.rev.handle_event("filter_cosmo_requests", "approved")
-        html = self._html()
+    def test_dropdown_filters_the_completed_cards(self):
+        self._decide()
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
+        self.assertIn("lg-saved-badge-card", _main(self.rev))
+        self.rev.handle_event("filter_cosmo_requests", "returned")
+        html = _main(self.rev)
         self.assertNotIn("lg-saved-badge-card", html)
-        self.assertIn('<option value="approved" selected>', html)
-        self.rev.handle_event("filter_cosmo_requests", "pending_review")
-        self.assertIn("lg-saved-badge-card", self._html())
+        self.assertIn('<option value="returned" selected>', html)
+        self.rev.handle_event("filter_cosmo_requests", "approved")
+        self.assertIn("lg-saved-badge-card", _main(self.rev))
 
     def test_history_button_toggles_the_history_and_keeps_the_dropdown_in_sync(self):
-        self.rev.handle_event("open_reviewer_badge_review", BADGE)
-        self.rev.handle_event("approve_submitted_badge", BADGE)
-        self.rev.handle_event("nav_cosmonaut", "c_requests")
+        self._decide()
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
         self.rev.handle_event("filter_cosmo_requests", "history")
-        html = self._html()
+        html = _main(self.rev)
         self.assertIn("ba-history-btn is-active", html)
         self.assertIn('<option value="history" selected hidden>Review History', html)
         self.assertIn("Authorized & Approved", html)
         self.assertNotIn("lg-saved-badge-card", html)
         self.rev.handle_event("filter_cosmo_requests", "all")                   # the same button again, or any status option
-        html = self._html()
+        html = _main(self.rev)
         self.assertNotIn("ba-history-btn is-active", html)
         self.assertIn("lg-saved-badge-card", html)
 
     def test_search_filters_cards_and_history(self):
+        self.rev.handle_event("nav_cosmonaut", "c_requests")
         self.rev.handle_event("search_cosmo_requests", "intelligent")
-        self.assertIn("lg-saved-badge-card", self._html())
+        self.assertIn("lg-saved-badge-card", _main(self.rev))
         self.rev.handle_event("search_cosmo_requests", "zzz-nothing")
-        html = self._html()
+        html = _main(self.rev)
         self.assertNotIn("lg-saved-badge-card", html)
-        self.assertIn("No Review Requests in this Queue", html)
+        self.assertIn("No badge review requests right now", html)
         self.rev.handle_event("search_cosmo_requests", "")
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
         self.rev.handle_event("filter_cosmo_requests", "history")
-        self.assertIn("Review Dispatched", self._html())
+        self.assertIn("Review Dispatched", _main(self.rev))
         self.rev.handle_event("search_cosmo_requests", "zzz-nothing")
-        self.assertIn("No history matches your search.", self._html())
+        self.assertIn("No history matches your search.", _main(self.rev))
         self.rev.handle_event("search_cosmo_requests", "b1-int")
-        self.assertIn("Review Dispatched", self._html())
+        self.assertIn("Review Dispatched", _main(self.rev))
 
     def test_expiry_is_a_history_row_too(self):
         self.end_window()
         self.rev.handle_event("sync_badge_reviews")
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
         self.rev.handle_event("filter_cosmo_requests", "history")
-        self.assertIn("Review Window Ended", self._html())
+        self.assertIn("Review Window Ended", _main(self.rev))
+
+    def test_leaving_a_page_resets_it_and_b1_cannot_open_the_reviewer_pages(self):
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")
+        self.rev.handle_event("filter_cosmo_requests", "history")
+        self.rev.handle_event("nav_cosmonaut", "c_badge_review_history")        # coming back starts from the plain list
+        self.assertNotIn("ba-history-btn is-active", _main(self.rev))
+        b1 = _login("m_b1_1", ("nav_cosmonaut", "c_badge_review_history"))
+        self.assertNotEqual(b1.current_view, "c_badge_review_history")
+        b1.handle_event("nav_cosmonaut", "c_project_requests")
+        self.assertNotEqual(b1.current_view, "c_project_requests")
 
 
 class TestInvitationCardRedesign(unittest.TestCase):
@@ -302,7 +347,7 @@ class TestInvitationCardRedesign(unittest.TestCase):
         self.g.mapping_selected_badge = "Data Systems Architecture"
         self.g.handle_event("send_mapping_requests", "{}")
         self.req = next(r for r in store.get_mapping_requests() if r["reviewer_id"] == "m_b2_1")
-        self.rev = _login("m_b2_1", ("nav_cosmonaut", "c_requests"))
+        self.rev = _login("m_b2_1", ("nav_cosmonaut", "c_project_requests"))
 
     def _card(self):
         html = _main(self.rev)
@@ -314,7 +359,7 @@ class TestInvitationCardRedesign(unittest.TestCase):
         self.g.handle_event("preview_cosmonaut_mapping", payload)
         self.g.handle_event("save_staged_mapping", payload)
         self.g.handle_event("publish_badge", "b1_dat_01")
-        self.rev.handle_event("nav_cosmonaut", "c_requests")
+        self.rev.handle_event("nav_cosmonaut", "c_project_requests")
 
     def test_pending_invitation_shows_only_band_badge_countdown_and_window(self):
         html = _main(self.rev)
@@ -346,7 +391,7 @@ class TestInvitationCardRedesign(unittest.TestCase):
         self.g.handle_event("preview_cosmonaut_mapping", payload)
         self.g.handle_event("save_staged_mapping", payload)
         self.assertFalse(store.get_badge("b1_dat_01").is_published)
-        self.rev.handle_event("nav_cosmonaut", "c_requests")
+        self.rev.handle_event("nav_cosmonaut", "c_project_requests")
         self.assertNotIn("inv-people", self._card())
 
     def test_accepted_mapped_and_published_shows_the_mapped_cosmonauts(self):

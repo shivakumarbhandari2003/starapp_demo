@@ -3480,7 +3480,7 @@ class DatabaseManager:
                          now_iso, cycle_id),
                     )
                     for rcpt, link, msg in (
-                        (rid, "c_requests", f"Your {BADGE_REVIEW_WINDOW_HOURS}-hour window to review '{r['title']}' ({r['code']}) ended. The badge was kept as it is; you can still read it."),
+                        (rid, "c_badge_review_history", f"Your {BADGE_REVIEW_WINDOW_HOURS}-hour window to review '{r['title']}' ({r['code']}) ended. The badge was kept as it is; you can still read it."),
                         (guardian, "g_badge_approval", f"{r['reviewer_name'] or 'The reviewer'} did not decide '{r['title']}' ({r['code']}) within {BADGE_REVIEW_WINDOW_HOURS} hours. The badge was kept as it is - send it for review again when ready."),
                     ):
                         self.conn.execute(

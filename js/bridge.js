@@ -2071,11 +2071,72 @@ Return ONLY valid JSON matching this exact schema:
     // _updateSidebarInPlace already knows how to move the highlight. Now only a REAL structural change
     // (different links, badge counts, user, cycle pill) replaces the element.
     _sidebarSignature(html) {
-      return String(html || "").replace(/class="nav-link active"/g, 'class="nav-link"');
+      // the open / closed state of the sidebar groups is a CLIENT state too (toggleNavGroup), so it must not look like a structural change either
+      return String(html || "")
+        .replace(/class="nav-link active"/g, 'class="nav-link"')
+        .replace(/class="nav-item nav-group[^"]*"/g, 'class="nav-item nav-group"')
+        .replace(/aria-expanded="(true|false)"/g, 'aria-expanded=""');
+    },
+
+    // Sidebar groups (Cosmonaut / Badge review / Project reviewer): open or closed is remembered per user in localStorage; the group of the page the
+    // user is on opens by itself when they move into it. The server only renders the group of the open page open as the first default.
+    _navGroupsRead(sidebarEl) {
+      // parsed once per user and kept in memory: every render calls this, localStorage is only touched on a change
+      const key = "starapp.navgroups." + (sidebarEl.dataset.userId || "u");
+      this._navGroupsMem = this._navGroupsMem || {};
+      if (!this._navGroupsMem[key]) {
+        let v = {};
+        try { v = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { v = {}; }
+        this._navGroupsMem[key] = v;
+      }
+      return this._navGroupsMem[key];
+    },
+    _navGroupsWrite(sidebarEl, state) {
+      const key = "starapp.navgroups." + (sidebarEl.dataset.userId || "u");
+      (this._navGroupsMem = this._navGroupsMem || {})[key] = state;
+      try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) { /* private mode: it just is not remembered */ }
+    },
+    _navGroupSet(li, open) {
+      li.classList.toggle("is-open", open);
+      const head = li.querySelector(":scope > .nav-group-head");
+      if (head) head.setAttribute("aria-expanded", open ? "true" : "false");
+    },
+    _syncNavGroups(sidebarEl, activeNavId, instant) {
+      if (!sidebarEl) return;
+      if (instant) {                                   // a newly built sidebar: no open/close animation on its first frame
+        sidebarEl.classList.add("nav-instant");
+        requestAnimationFrame(() => requestAnimationFrame(() => sidebarEl.classList.remove("nav-instant")));
+      }
+      const saved = this._navGroupsRead(sidebarEl);
+      const moved = activeNavId !== this._lastNavId;       // the user went to another page: the group that holds it opens
+      this._lastNavId = activeNavId;
+      let changed = false;
+      sidebarEl.querySelectorAll("li.nav-group").forEach((li) => {
+        const id = li.dataset.group;
+        const hasActive = !!li.querySelector("a.nav-link.active");
+        li.classList.toggle("has-active", hasActive);
+        let open = Object.prototype.hasOwnProperty.call(saved, id) ? !!saved[id] : li.classList.contains("is-open");
+        if (hasActive && moved && !open) { open = true; saved[id] = true; changed = true; }
+        this._navGroupSet(li, open);
+      });
+      if (changed) this._navGroupsWrite(sidebarEl, saved);
+    },
+    toggleNavGroup(btn) {
+      const li = btn && btn.closest ? btn.closest("li.nav-group") : null;
+      if (!li) return;
+      const sidebarEl = li.closest("#starapp-shell-sidebar") || document.getElementById("starapp-shell-sidebar");
+      const open = !li.classList.contains("is-open");
+      sidebarEl.classList.add("nav-toggling");                  // no hover-intent delay on a click
+      clearTimeout(this._navToggleT);
+      this._navToggleT = setTimeout(() => sidebarEl.classList.remove("nav-toggling"), 400);
+      this._navGroupSet(li, open);
+      const saved = this._navGroupsRead(sidebarEl);
+      saved[li.dataset.group] = open;
+      this._navGroupsWrite(sidebarEl, saved);
     },
 
     // Update persistent sidebar active state and badges in-place without rebuilding <aside>
-    _updateSidebarInPlace(sidebarEl, activeNavId, badgesMap) {
+    _updateSidebarInPlace(sidebarEl, activeNavId, badgesMap, fresh) {
       if (!sidebarEl) return;
       sidebarEl.querySelectorAll("a.nav-link[data-nav-id]").forEach((link) => {
         const isActive = link.dataset.navId === activeNavId;
@@ -2083,6 +2144,7 @@ Return ONLY valid JSON matching this exact schema:
           link.classList.toggle("active", isActive);
         }
       });
+      this._syncNavGroups(sidebarEl, activeNavId, fresh);
       if (badgesMap && typeof badgesMap === "object") {
         Object.entries(badgesMap).forEach(([navId, count]) => {
           const badgeEl = sidebarEl.querySelector(`.nav-badge[data-badge-for="${navId}"]`);
@@ -2200,6 +2262,7 @@ Return ONLY valid JSON matching this exact schema:
         renderState.modalHtml = payload.modalHtml || "";
         renderState.modalSig = this._stableHtml(payload.modalHtml || "");
         this.applyPersistedSidebarState();
+        this._syncNavGroups(document.getElementById("starapp-shell-sidebar"), payload.activeNavId, true);
         this.initCycleWidgets();
         return;
       }
@@ -2212,7 +2275,7 @@ Return ONLY valid JSON matching this exact schema:
         existingSidebar.outerHTML = payload.sidebarHtml;
         renderState.sidebarHtml = nextSidebarSig;
         const newSidebar = document.getElementById("starapp-shell-sidebar");
-        this._updateSidebarInPlace(newSidebar, payload.activeNavId, payload.sidebarBadges);
+        this._updateSidebarInPlace(newSidebar, payload.activeNavId, payload.sidebarBadges, true);
         this.applyPersistedSidebarState();
       } else {
         this._updateSidebarInPlace(existingSidebar, payload.activeNavId, payload.sidebarBadges);
@@ -2277,6 +2340,7 @@ Return ONLY valid JSON matching this exact schema:
           // Route changed: reset main viewport scroll cleanly without copying old page offsets
           existingViewport.scrollTop = 0;
           existingViewport.scrollLeft = 0;
+          this._enterPage(existingPageBody);
         }
       } else {
         renderState.routeKey = payload.routeKey;
@@ -2291,7 +2355,14 @@ Return ONLY valid JSON matching this exact schema:
 
       if (!nextModalKind) {
         if (renderState.modalKind) {
-          existingModalRoot.innerHTML = "";
+          const closing = existingModalRoot.querySelector(".modal-backdrop");
+          if (closing && !this._reducedMotion()) {
+            // the window fades and sinks out (150 ms) before it is removed; a window opened meanwhile simply replaces it
+            closing.classList.add("is-closing");
+            setTimeout(() => { if (!renderState.modalKind && closing.parentNode === existingModalRoot) existingModalRoot.innerHTML = ""; }, 160);
+          } else {
+            existingModalRoot.innerHTML = "";
+          }
         } else {
           renderState.regionSkipCounts.modalSkipped += 1;
         }
@@ -2340,6 +2411,15 @@ Return ONLY valid JSON matching this exact schema:
         painted = true;
       }
       if (painted) this.initCycleWidgets();
+    },
+
+    _reducedMotion() {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    },
+    // A page the user has just navigated to eases in (opacity + a small rise, compositor-only; the Web Animations API cleans itself up, no class to reset).
+    _enterPage(el) {
+      if (!el || !el.animate || this._reducedMotion()) return;
+      el.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
     },
 
     // Fallback atomic DOM update (with .app-main scroll support)

@@ -69,6 +69,8 @@ def _progress_of(band: str, earned_by_power: Dict[str, int]) -> Dict[str, Any]:
 
 def compute_band_progress(store: Any, users: List[Any]) -> Dict[str, Dict[str, Any]]:
     """{user_id: progress} for the given users, in ONE grouped query (never one query per person)."""
+    if not users:
+        return {}
     counts = _earned_counts(store, [u.id for u in users])
     return {u.id: _progress_of(getattr(u, "band", ""), counts.get(u.id, {}).get(str(getattr(u, "band", "") or "").upper(), {})) for u in users}
 

@@ -68,12 +68,12 @@ class TestNewWorkflowFeatures(unittest.TestCase):
 
         # Now login as reviewer rohan.deshmukh
         self.ctrl.handle_event("login", json.dumps({"username": "rohan.deshmukh"}))
-        self.ctrl.handle_event("nav_cosmonaut", "c_requests")
-        self.assertEqual(self.ctrl.current_view, "c_requests")
+        self.ctrl.handle_event("nav_cosmonaut", "c_project_requests")
+        self.assertEqual(self.ctrl.current_view, "c_project_requests")
 
-        # Render review requests workspace - should contain the Cadet Evaluation Invitations section
+        # Render the Project review requests page - should contain the Cadet Evaluation Invitations section
         html = self.ctrl.render()
-        self.assertIn("Cadet Evaluation Invitations", html)
+        self.assertIn("Evaluation Invitations", html)
         self.assertIn("Signals Foundations", html)
 
         # Reviewer accepts the request
@@ -215,10 +215,12 @@ class TestNewWorkflowFeatures(unittest.TestCase):
         self.assertEqual(self.ctrl.current_view, "c_requests")
 
         rendered = self.ctrl.render()
-        self.assertIn("Review Requests", rendered)
+        self.assertIn("Badge Review Requests", rendered)
         self.assertIn("Badge Approval Requests", rendered)
         self.assertIn("Null Due Test Badge", rendered)
-        self.assertIn("Cadet Evaluation Invitations", rendered)
+        self.assertNotIn("Evaluation Invitations", rendered)                # those are on their own page now
+        self.ctrl.handle_event("nav_cosmonaut", "c_project_requests")
+        self.assertIn("Evaluation Invitations", self.ctrl.render())
 
 if __name__ == "__main__":
     unittest.main()

@@ -803,3 +803,135 @@ body::before {
 .app-sidebar.pinned-expanded .sidebar-brand-name { opacity: 1; }
 .sidebar-brand + .sidebar-header { margin-top: 4px; }
 .sidebar-brand ~ .sidebar-nav { padding-top: 10px; }
+
+/* ==========================================================================
+   Cosmonaut sidebar groups (2026-12-05): Cosmonaut / Badge review / Project reviewer, each an expandable branch drawn with the SAME connected-dot
+   tree as the assessment dashboard (.asm-*): a 2 px line #9bb9f6, a rounded elbow, a 12 px dot with a white ring. Open / closed is a client state
+   (bridge.js toggleNavGroup). In the 72 px rail only the group icons show; the branches appear when the sidebar is expanded (hover / pinned / drawer).
+   ========================================================================== */
+.nav-group { margin-bottom: 4px; }
+button.nav-link { width: 100%; background: transparent; font-family: inherit; text-align: left; }      /* the group head is a <button> that looks like a nav link */
+.nav-group-head .nav-badge { margin-left: auto; }
+.nav-link .nav-chevron { width: 14px; min-width: 14px; max-width: 14px; height: 14px; stroke-width: 2.6; margin-left: 6px; opacity: 0; transition: transform 0.18s ease, opacity 0.13s ease; }
+.nav-group-head > span:first-of-type { flex: 1 1 auto; min-width: 0; }                      /* the label takes the free space: badge and chevron sit at the right */
+.app-sidebar:hover .nav-chevron, .app-sidebar.pinned-expanded .nav-chevron { opacity: 0.75; }
+.nav-group.is-open > .nav-group-head .nav-chevron { transform: rotate(180deg); }
+.nav-group.is-open > .nav-group-head .nav-badge { display: none; }                                    /* open: the children show their own counts */
+/* the three section titles (Cosmonaut / Badge review / Project reviewer): a notch bigger and bolder than the links under them, selected or not (the weight never
+   changes, so nothing shifts when a section becomes the open one) */
+.nav-group-head { transition: background 0.22s ease, color 0.2s ease, border-color 0.22s ease, box-shadow 0.25s ease; }
+.nav-group-head > span:first-of-type { font-size: 0.9375rem; font-weight: 800; letter-spacing: -0.005em; }
+/* the section that holds the open page: a white card with a navy outline */
+.nav-group.has-active > .nav-group-head { background: rgba(255, 255, 255, 0.95); color: #17345c; border-color: rgba(23, 52, 92, 0.38); box-shadow: 0 2px 8px rgba(23, 52, 92, 0.1); }
+.app-sidebar:hover .nav-group.has-active .nav-chevron, .app-sidebar.pinned-expanded .nav-group.has-active .nav-chevron { opacity: 1; }
+/* a freshly built sidebar (first paint / replaced because a count changed) shows its saved open-closed state at once instead of animating into it */
+.nav-instant .nav-sub-wrap, .nav-instant .nav-group-head, .nav-instant .nav-chevron { transition: none !important; }
+.nav-instant .nav-sub .nav-link.active { animation: none !important; }
+@keyframes nav-link-in { 0% { opacity: 0.55; transform: translateX(-8px); } 100% { opacity: 1; transform: none; } }
+
+/* Open / close of a section, AND the 72 px rail <-> expanded change, are the same height animation (grid rows 0fr <-> 1fr, same curve as the clip wipe in
+   .app-sidebar), so on hover the branches grow in with the wipe and the icons below glide down with them instead of jumping. Nothing is display:none. */
+.nav-sub-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.16s cubic-bezier(0.2, 0, 0, 1); }
+.nav-group.is-open > .nav-sub-wrap { grid-template-rows: 1fr; }
+.nav-sub-wrap > .nav-sub { min-height: 0; overflow: hidden; visibility: visible; transition: visibility 0s; }
+.app-sidebar:not(:hover):not(.pinned-expanded) .nav-group.is-open > .nav-sub-wrap { grid-template-rows: 0fr; }                          /* the rail: icons only */
+.app-sidebar:not(:hover):not(.pinned-expanded) .nav-sub-wrap > .nav-sub { visibility: hidden; transition: visibility 0s linear 0.16s; }   /* out of the tab order once folded */
+.app-sidebar:hover:not(.pinned-expanded) .nav-sub-wrap { transition-delay: 90ms; }                                                      /* same hover-intent delay as the wipe */
+.app-sidebar.nav-toggling .nav-sub-wrap { transition-delay: 0s !important; }                                                              /* a click on a section answers at once */
+
+.nav-sub {
+  --g: 16px;                    /* the gap the line and the elbow live in */
+  --line: #b3c5da;              /* not connected to the open page: a soft steel blue from the app palette (icy steel, lightened) */
+  --on: #17345c;                /* connected to the open page (the trunk down to it, and the dots / elbows above it): dark blue */
+  --h: clamp(30px, 4.6vh, 36px);/* link height: shrinks a little on short screens so the whole sidebar fits without a scrollbar */
+  --c: calc(var(--h) / 2);      /* y of the link's centre: the elbow and the dot are measured from it */
+  list-style: none; margin: 0 0 0 25px; padding: 0 0 0 var(--g);       /* 25 px = under the centre of the group icon */
+}
+.nav-sub-item { position: relative; margin-top: 4px; --seg: var(--line); --elb: var(--line); --dot: var(--line); }
+.nav-sub-item:last-child { margin-bottom: 6px; }
+.nav-sub-item::before {                                                /* the vertical run through this branch */
+  content: ""; position: absolute; left: calc(var(--g) * -1); top: -4px; height: calc(100% + 5px); width: 2px; background: var(--seg); z-index: 1;   /* above the elbows: a light elbow never paints over the dark trunk */
+}
+.nav-sub-item:last-child::before { height: calc(var(--c) - 7px); }   /* the last branch ends exactly where its elbow starts to curve: nothing runs past it */
+.nav-elbow {
+  position: absolute; left: calc(var(--g) * -1); top: calc(var(--c) - 11px); width: calc(var(--g) - 4px); height: 12px; box-sizing: border-box;
+  border-left: 2px solid var(--elb); border-bottom: 2px solid var(--elb); border-bottom-left-radius: 12px; pointer-events: none; z-index: 0;
+}
+.nav-sub-item::after {                                                 /* the dot */
+  content: ""; position: absolute; left: -8px; top: calc(var(--c) - 6px); width: 12px; height: 12px; box-sizing: border-box; border-radius: 999px;
+  background: var(--dot); border: 3px solid #ffffff; box-shadow: 0 0 0 2px var(--dot); transition: background 0.25s ease, box-shadow 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* the open page: only ITS dot and elbow are dark, plus the trunk that leads down to it; every other dot stays light */
+.nav-sub-item:has(~ .nav-sub-item > .nav-link.active) { --seg: var(--on); }                      /* items above it: only the trunk passing them is dark, their own elbow and dot stay light */
+.nav-sub-item:has(> .nav-link.active) { --elb: var(--on); --dot: var(--on); --seg: linear-gradient(var(--on) 0 calc(var(--c) - 7px), var(--line) 0); }
+.nav-sub-item:has(> .nav-link.active):last-child { --seg: var(--on); }
+.nav-sub-item:has(> .nav-link.active)::before { z-index: 0; }                              /* its own dark elbow must paint OVER its (light, lower) part of the trunk */
+.nav-sub-item:has(> .nav-link.active)::after { box-shadow: 0 0 0 2px var(--on), 0 0 0 6px rgba(23, 52, 92, 0.18); }
+.nav-sub .nav-link.active { animation: nav-link-in 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+.nav-sub .nav-link { height: var(--h); padding: 0 8px 0 12px; gap: 8px; font-size: 0.8125rem; }
+.nav-sub .nav-link > span:first-child { flex: 1 1 auto; min-width: 0; }
+
+/* no scrollbar in the sidebar: it still scrolls with the wheel / touch if a very short window ever needs it, but nothing is drawn */
+.sidebar-nav { scrollbar-width: none; -ms-overflow-style: none; }
+.sidebar-nav::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-sub-wrap, .nav-link .nav-chevron, .nav-group-head, .nav-sub-item::after { transition: none; }
+  .nav-sub .nav-link.active { animation: none !important; }
+}
+
+/* ==========================================================================
+   Smooth motion everywhere (2026-12-06): windows (modals) rise in and fade out, a new page eases in (bridge.js _enterPage), messages and the band-criteria
+   panel slide in. Opacity + transform only (compositor, no layout), all short, all off for "reduce motion".
+   ========================================================================== */
+@keyframes modalDialogIn { from { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes modalDialogOut { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes modalFadeOut { to { opacity: 0; } }
+@keyframes riseIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.modal-backdrop > .modal-dialog { animation: modalDialogIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.modal-backdrop.is-closing { animation: modalFadeOut 0.15s ease-in forwards; pointer-events: none; }
+.modal-backdrop.is-closing > .modal-dialog { animation: modalDialogOut 0.15s ease-in forwards; }
+#starapp-flash-slot > div { animation: riseIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.bc-doc { animation: riseIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .modal-backdrop > .modal-dialog, #starapp-flash-slot > div, .bc-doc { animation: none !important; }
+}
+
+/* ==========================================================================
+   MOTION LAYER (2026-12-06): one calm, consistent feel for every component. Everything here is a DEFAULT: the selectors are wrapped in :where() (zero
+   specificity), so any component that already has its own transition / animation keeps it, and the ones that had none now get the shared one.
+   Only colour, border, shadow, opacity and transform change (no layout), so it stays on the GPU. "Reduce motion" turns all of it off (responsive.css §10).
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 0.14s;
+  --t-base: 0.2s;
+}
+
+/* buttons, links, cards that open something, table rows, form controls, disclosure headers */
+:where(button, a[href], [role="button"], summary, select, input:not([type="range"]), textarea, label,
+       .is-clickable, .interactive, [onclick], tbody tr, .star-table tbody tr, .ba-row, .cc-table tbody tr td) {
+  transition: color var(--t-fast) ease, background-color var(--t-fast) ease, border-color var(--t-fast) ease,
+              box-shadow var(--t-base) ease, opacity var(--t-fast) ease, transform var(--t-base) var(--ease-out);
+}
+/* a click answers: a slight press on every kind of button */
+:where(.btn-metal, .btn-secondary, .btn-primary, .btn-sm, .rq-btn, .eb-mini-btn, .cp-qty-btn, .pa-btn, .list-pager-btn, .mapping-filter-btn, .cbp-btn):active:not(:disabled) {
+  transform: scale(0.98);
+}
+/* the clickable cards that had no hover motion lift a touch (the badge / assessment cards already have theirs) */
+.liquid-glass-card.interactive, .dr-card { transition: transform var(--t-base) var(--ease-out), box-shadow var(--t-base) ease, border-color var(--t-fast) ease, background-color var(--t-fast) ease; }
+.liquid-glass-card.interactive:hover, .dr-card:hover { transform: translateY(-2px); }
+
+/* progress bars / meters grow from the left when they appear */
+@keyframes barGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.cycle-meter-fill, .lg-meter-fill, .ms-meter-fill, .db-bar-fill { transform-origin: left center; animation: barGrow 0.6s var(--ease-out) both; }
+
+/* <details> disclosures open and close smoothly where the browser supports animating to `auto` (Chrome / Edge 131+); elsewhere they simply open */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content { block-size: 0; overflow: clip; transition: block-size var(--t-base) var(--ease-out), content-visibility var(--t-base) allow-discrete; }
+  details[open]::details-content { block-size: auto; }
+}
+
+/* keyboard focus eases in instead of snapping */
+:where(button, a[href], input, select, textarea, summary, [tabindex]):focus-visible { transition: outline-offset var(--t-fast) ease, box-shadow var(--t-base) ease; }

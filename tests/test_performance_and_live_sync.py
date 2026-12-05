@@ -59,7 +59,7 @@ class TestStableSignature(unittest.TestCase):
         g.mapping_selected_badge = "Data Systems Architecture"
         g.handle_event("send_mapping_requests", "{}")
         rev = _login("m_b2_1")
-        rev.current_view = "c_requests"
+        rev.current_view = "c_project_requests"                                   # the page with the 24 h invitation countdown
         rev.render()
         a = rev.last_rendered_regions["mainContentHtml"]
         self.assertIn('data-remaining="', a)                                      # a live countdown is on the page
