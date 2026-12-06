@@ -290,15 +290,22 @@ class TestRatingScreens(Base):
             c.handle_event("open_rating_modal", json.dumps({"user_id": COSMO}))
         self.assertNotEqual(c.active_modal, "cycle_rating")
 
-    def test_guardian_sees_who_has_rated_and_the_numbers_after_the_window(self):
+    def test_guardian_sees_every_rating_at_all_times_the_other_side_only_after_the_window(self):
         c = _login(COSMO)
         with _day(DURING):
             c.handle_event("submit_cycle_rating", json.dumps({"user_id": COSMO, "learning": 4, "earning": 3, "contribution": 5}))
             h = _view(self.g, "g_cycles")
-            self.assertIn("Ratings: self 1 of", h)
+            self.assertIn("Self ratings", h)
+            self.assertIn("cyc-stat", h)
             self.g.handle_event("view_cycle_candidate_detail", json.dumps({"cycle_id": self.cid, "user_id": COSMO}))
             m = _modal(self.g)
-            self.assertIn("submitted, shown when the window ends", m)
+            self.assertIn("Self rating", m)                                                  # the Guardian sees the numbers at once, during the window
+            self.assertIn("<b>5</b>", m)
+            self.assertNotIn("shown when the window ends", m)
+            self.assertIn("Not given yet", m)                                                # (the manager has not rated)
+            mgr = _login(manager_of(store, COSMO))                                           # the manager does NOT see the self rating yet
+            mgr.handle_event("open_rating_modal", json.dumps({"user_id": COSMO}))
+            self.assertNotIn("<b>5</b>", _modal(mgr))                                        # (the rating form shows no number of the other side)
         with _day(AFTER):
             self.g.handle_event("view_cycle_candidate_detail", json.dumps({"cycle_id": self.cid, "user_id": COSMO}))
             m = _modal(self.g)

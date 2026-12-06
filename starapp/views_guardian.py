@@ -5594,13 +5594,9 @@ def render_guardian_cycles_view(
     c_end = getattr(selected_cycle, "end_date", "")
     c_status = (getattr(selected_cycle, "status", "active") or "active").lower()
     is_closed = (c_status == "closed")
-    formatted_window = _fmt_cycle_window(c_start, c_end)
-
-    cal_icon = get_icon("calendar", 15)
     analytics_icon = get_icon("analytics", 15)
     check_icon = get_icon("check", 15)
     plus_icon = get_icon("plus", 15)
-    arrow_icon = get_icon("arrow_right", 14)
 
     # Status pill for hero heading
     if c_status == "active":
@@ -5624,10 +5620,6 @@ def render_guardian_cycles_view(
                 onclick="window.StarAppBridge.dispatchAction('open_create_cycle_modal', '{{}}')">
             {plus_icon}<span>New Cycle</span>
         </button>
-        <button type="button" class="btn-metal" style="height:38px; padding:0 16px; font-size:0.8125rem; font-weight:700;"
-                onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_learning')">
-            <span>Open Learning</span>{arrow_icon}
-        </button>
         """
     else:
         action_controls = f"""
@@ -5646,10 +5638,6 @@ def render_guardian_cycles_view(
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
                 onclick="window.StarAppBridge.dispatchAction('open_create_cycle_modal', '{{}}')">
             {plus_icon}<span>New Cycle</span>
-        </button>
-        <button type="button" class="btn-metal" style="height:38px; padding:0 16px; font-size:0.8125rem; font-weight:700;"
-                onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_learning')">
-            <span>Open Learning</span>{arrow_icon}
         </button>
         """
 
@@ -5760,12 +5748,13 @@ def render_guardian_cycles_view(
     re_iso = str(getattr(selected_cycle, "rating_end", "") or "")
     window_chips = ""
     closing_note = ""
-    if rs_iso and re_iso:
-        window_chips += f'<span class="cycle-window-chip">{get_icon("clock", 15)}<span>Rating window {escape(_fmt_cycle_window(rs_iso, re_iso))}</span></span>'
-    elif not is_closed:
+    if not (rs_iso and re_iso) and not is_closed:
         window_chips += f'<span class="cycle-window-chip">{get_icon("clock", 15)}<span>No rating window set</span></span>'
+    stat_cells = []
+    if c_end:
+        stat_cells.append(f'<div class="cyc-stat"><span class="cyc-ico">{get_icon("flag", 16)}</span><div class="cyc-body"><small>{"Ended" if is_closed else "Ends"}</small>'
+                          f'<b>{escape(_fmt_nice_date(c_end))}</b>' + ("" if is_closed else '<em>Closes automatically after this date</em>') + '</div></div>')
     if not is_closed and c_end:
-        window_chips += f'<span class="cycle-window-chip">{get_icon("flag", 15)}<span>Closes automatically after {escape(_fmt_nice_date(c_end))}</span></span>'
         try:
             days_left = (datetime.date.fromisoformat(str(c_end)[:10]) - datetime.date.fromisoformat(today_ist_iso())).days + 1
         except Exception:
@@ -5776,8 +5765,11 @@ def render_guardian_cycles_view(
                             f'<span>A closed cycle is final. To keep it open longer, use <b>Edit Cycle</b> and move the end date.</span></div>')
 
     if rating_info and rs_iso:
-        window_chips += (f'<span class="cycle-window-chip">{get_icon("star", 15)}<span>Ratings: self {rating_info["self"]} of {rating_info["people"]}'
-                         f' &middot; manager {rating_info["manager"]} of {rating_info["rateable"]}</span></span>')
+        for lbl, done, total in (("Self ratings", rating_info["self"], rating_info["people"]), ("Manager ratings", rating_info["manager"], rating_info["rateable"])):
+            pct = round(100 * done / total) if total else 0
+            stat_cells.append(f'<div class="cyc-stat"><span class="cyc-ico">{get_icon("star", 16)}</span><div class="cyc-body"><small>{lbl}</small>'
+                              f'<b>{done}<u> of {total}</u></b><span class="cyc-bar" role="img" aria-label="{done} of {total}"><i style="width:{pct}%"></i></span></div></div>')
+    stats_html = f'<div class="cyc-stats">{"".join(stat_cells)}</div>' if stat_cells else ""
 
     return f"""
     <div>
@@ -5787,13 +5779,13 @@ def render_guardian_cycles_view(
                 <div class="cycle-hero-heading">
                     <h2 class="cycle-hero-title">{escape(c_name)}</h2>
                     {hero_status_pill}
-                    <span class="cycle-window-chip">{cal_icon}<span>{escape(formatted_window)}</span></span>
                     {window_chips}
                 </div>
                 <div class="cycle-actions-bar">
                     {action_controls}
                 </div>
             </div>
+            {stats_html}
             {closing_note}
 
             <div class="cycle-switcher-section">
@@ -5857,13 +5849,19 @@ def _cy_date_field(field_id: str, value: str, extra: str = "") -> str:
             f'<span class="gd-label">{escape(_fmt_nice_date(value))}</span>{get_icon("calendar", 16)}</button></span>')
 
 
-def _cy_window_field(prefix: str, rating_start: str) -> str:
-    """The 7-day rating window: ONE date (its first day); the calendar only offers days that keep the whole window inside the cycle (start .. end - 6 days)."""
+def _cy_window_field(prefix: str, rating_start: str, split: bool = False) -> str:
+    """The 7-day rating window: ONE date (its first day); the calendar only offers days that keep the whole window inside the cycle (start .. end - 6 days).
+    `split` (Edit Cycle): "First day" and the resulting window as two aligned fields with one line of help below."""
     span = RATING_WINDOW_DAYS - 1
     extra = (f'data-gd-min="{prefix}-start" data-gd-max="{prefix}-end" data-gd-max-offset="{span}" '
              f'data-gd-span="{span}" data-gd-span-out="{prefix}-rating-range"')
     re_ = rating_window_end(rating_start)
-    rng = f"{_fmt_nice_date(rating_start)} \u2013 {_fmt_nice_date(re_)}" if rating_start and re_ else ""
+    rng = f"{_fmt_nice_date(rating_start)} – {_fmt_nice_date(re_)}" if rating_start and re_ else ""
+    if split:
+        return (f'<div class="cye-row"><div class="liquid-form-group"><span class="liquid-form-label">First day</span>{_cy_date_field(prefix + "-rating", rating_start, extra)}</div>'
+                f'<div class="liquid-form-group"><span class="liquid-form-label">Ratings open</span>'
+                f'<span id="{prefix}-rating-range" class="cye-range">{escape(rng)}</span></div></div>'
+                f'<small class="cye-help">Self and reporting-manager ratings open only on these days, and the window must stay inside the cycle.</small>')
     return (f'<div class="liquid-form-group"><span class="liquid-form-label">Rating window ({RATING_WINDOW_DAYS} days): first day</span>'
             f'{_cy_date_field(prefix + "-rating", rating_start, extra)}'
             f'<span id="{prefix}-rating-range" class="cy-window-range" style="margin-left:12px; font-weight:700; color:var(--frost-navy);">{escape(rng)}</span></div>')
@@ -5931,34 +5929,47 @@ def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional
 
 def render_edit_cycle_modal(cyc: Any) -> str:
     """Guardian edit of a cycle that is not closed: change (extend) the end date and move the rating window (always inside the cycle). The start date can
-    change only while the cycle has not started."""
-    upcoming = (getattr(cyc, "status", "") or "") == "upcoming"
+    change only while the cycle has not started. Laid out as: the cycle (name, id, state), its dates, its rating window, one reminder, the buttons."""
+    status = (getattr(cyc, "status", "") or "")
+    upcoming = status == "upcoming"
     start_iso = str(cyc.start_date)[:10]
     end_iso = str(cyc.end_date)[:10]
     rating = str(getattr(cyc, "rating_start", "") or "") or _cy_default_window(start_iso, end_iso)
     if upcoming:
         start_html = _cy_date_field("edit-cycle-start", start_iso, 'data-gd-pair="edit-cycle-end"')
+        start_help = "You can still move the start while the cycle has not started."
     else:
         start_html = (f'<input type="hidden" id="edit-cycle-start" value="{escape(start_iso)}">'
-                      f'<span style="font-weight:700; color:var(--frost-navy);">{escape(_fmt_nice_date(start_iso))}</span>'
-                      f'<span style="margin-left:8px; font-size:0.78125rem; color:var(--frost-navy-75);">fixed once the cycle has started</span>')
+                      f'<span class="cye-locked">{get_icon("lock", 15)}<span>{escape(_fmt_nice_date(start_iso))}</span></span>')
+        start_help = "Fixed once the cycle has started."
+    state_lbl, state_cls = ("Not started", "is-upcoming") if upcoming else ("Running", "is-running")
     return f"""
-    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('update_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}', start_date:document.getElementById('edit-cycle-start').value, end_date:document.getElementById('edit-cycle-end').value, rating_start:document.getElementById('edit-cycle-rating').value}}));">
-        <div class="rc-note"><strong>{escape(cyc.name)}</strong><span>{escape(cyc.code)}</span></div>
-        <div class="cy-new-row">
-            <div class="liquid-form-group">
-                <span class="liquid-form-label">Start date</span>
-                {start_html}
-            </div>
-            <div class="liquid-form-group">
-                <span class="liquid-form-label">End date</span>
-                {_cy_date_field("edit-cycle-end", end_iso, 'data-gd-min="edit-cycle-start"')}
-            </div>
+    <form class="cy-new cye" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('update_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}', start_date:document.getElementById('edit-cycle-start').value, end_date:document.getElementById('edit-cycle-end').value, rating_start:document.getElementById('edit-cycle-rating').value}}));">
+        <div class="cye-head">
+            <span class="cye-ico">{get_icon("calendar", 20)}</span>
+            <div class="cye-id"><b>{escape(cyc.name)}</b><span>{escape(cyc.code)}</span></div>
+            <span class="cye-state {state_cls}">{state_lbl}</span>
         </div>
-        <div class="cy-new-row">
-            {_cy_window_field("edit-cycle", rating)}
-        </div>
-        <p class="cy-new-note">The cycle closes by itself the day after its end date, so extend the end date here before then. The {RATING_WINDOW_DAYS}-day rating window must stay inside the cycle; everybody in the cycle is told about a change.</p>
+        <section class="cye-sec" aria-label="Cycle dates">
+            <h4 class="cye-h">{get_icon("calendar", 16)}<span>Cycle dates</span></h4>
+            <div class="cye-row">
+                <div class="liquid-form-group">
+                    <span class="liquid-form-label">Start date</span>
+                    {start_html}
+                    <small class="cye-help">{start_help}</small>
+                </div>
+                <div class="liquid-form-group">
+                    <span class="liquid-form-label">End date</span>
+                    {_cy_date_field("edit-cycle-end", end_iso, 'data-gd-min="edit-cycle-start"')}
+                    <small class="cye-help">The cycle closes by itself the day after this date: extend it here before then.</small>
+                </div>
+            </div>
+        </section>
+        <section class="cye-sec" aria-label="Rating window">
+            <h4 class="cye-h">{get_icon("star", 16)}<span>Rating window</span><em>{RATING_WINDOW_DAYS} days</em></h4>
+            {_cy_window_field("edit-cycle", rating, split=True)}
+        </section>
+        <p class="cye-notice">{get_icon("bell", 15)}<span>Everybody in the cycle is told about a change.</span></p>
         <div class="cy-new-foot">
             <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
             <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save changes</span></button>

@@ -225,7 +225,7 @@ class TestEditingACycle(Base):
         self.assertEqual(self.g.active_modal, "edit_cycle_modal")
         self.g.render()
         h = self.g.last_rendered_regions["modalHtml"]
-        for needle in ('id="edit-cycle-end"', 'id="edit-cycle-rating"', "update_cycle", "fixed once the cycle has started"):
+        for needle in ('id="edit-cycle-end"', 'id="edit-cycle-rating"', "update_cycle", "Fixed once the cycle has started"):
             self.assertIn(needle, h)
         self.g.handle_event("update_cycle", json.dumps({"cycle_id": running, "end_date": "2027-01-20", "rating_start": "2027-01-10", "start_date": ""}))
         self.assertEqual(self.g.flash_type, "success")
@@ -347,8 +347,9 @@ class TestWhatEveryoneSees(Base):
     def test_guardian_cycles_page_shows_window_close_and_edit(self):
         self.set_window()
         h = _page(self.g, "g_cycles")
-        self.assertIn("Rating window", h)
-        self.assertIn("Closes automatically after 31 Dec 2026", h)
+        self.assertNotIn("Rating window ", h)                                    # the date-range and rating-window chips are gone from the hero card
+        self.assertIn("Closes automatically after this date", h)
+        self.assertIn("31 Dec 2026", h)
         self.assertIn("open_edit_cycle_modal", h)
         self.assertIn("Edit Cycle", h)
         self.assertNotIn("closes by itself after", h)                                        # no reminder yet: 26 days left

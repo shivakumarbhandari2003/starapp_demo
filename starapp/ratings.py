@@ -6,7 +6,7 @@ The rules, all decided here on the server (the buttons only mirror them):
 * a person rates only themselves; only the person's CURRENT reporting manager gives the manager rating. People with nobody above them but the Guardian
   (B6, Guardian-managed) have the self rating only;
 * a rating is written once and locked (a second submit is refused);
-* the other side's rating stays hidden until the window has ended (the Guardian sees who has rated at any time, and the numbers once the window has ended)."""
+* the other side's rating stays hidden until the window has ended; the GUARDIAN sees every rating (who gave it and the numbers) at all times, from the moment it is given."""
 from typing import Any, Dict, Optional, Tuple
 
 from starapp.cycles import _nice, rating_window_state

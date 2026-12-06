@@ -226,6 +226,26 @@ def _scores_line(r: Optional[Dict[str, Any]]) -> str:
     return "".join(f'<span class="bc-rv"><small>{LABELS[k]}</small><b>{int(r[k])}</b></span>' for k in KEYS)
 
 
+def render_candidate_ratings(ratings: Dict[str, Any], self_name: str, manager_name: str, seen: bool = True) -> str:
+    """The Guardian's candidate dialog: the self rating and the reporting manager's rating SIDE BY SIDE, one card each: the average of the three as a ring and
+    one bar per metric (1 to 5). `seen` False = the numbers are still hidden (not the Guardian, window not over)."""
+    def card(role: str, title: str, hint: str) -> str:
+        r = ratings.get(role)
+        if r and seen:
+            avg = sum(int(r[k]) for k in KEYS) / len(KEYS)
+            rows = "".join(f'<div class="cd-mb"><span>{LABELS[k]}</span><div class="cd-bar"><i style="width:{int(r[k]) * 20}%"></i></div><b>{int(r[k])}</b></div>' for k in KEYS)
+            body = (f'<div class="cd-rc is-{role}"><div class="cd-ring" style="--p:{avg / 5 * 100:.1f}%" role="img" aria-label="Average {avg:.1f} of 5" title="Average of the three"><b>{avg:.1f}</b></div>'
+                    f'<div class="cd-mbs">{rows}</div></div>')
+        elif r:
+            body = '<div class="cd-rate-empty">Submitted, shown when the rating window ends</div>'
+        else:
+            body = '<div class="cd-rate-empty">Not given yet</div>'
+        return (f'<section class="cd-sec"><div class="cd-sec-head"><span class="cd-sec-ico">{get_icon("star", 16)}</span><h4>{title}</h4><span class="cd-sec-hint">{hint}</span></div>'
+                f'<div class="cd-sec-body">{body}</div></section>')
+    return ('<div class="cd-two cd-rate-pair">' + card("self", "Self rating", f"by {escape(self_name)}")
+            + card("manager", "Manager rating", (f"by {escape(manager_name)}" if manager_name else "no reporting manager")) + '</div>')
+
+
 def render_rating_controls(ctx: Dict[str, Any], subject_id: str, subject_name: str = "", own: bool = True) -> str:
     """The Rating button (Set Goals: 'Rate this cycle' / Direct Reports: 'Rate <name>') and the state chip next to it. Enabled only on the window days."""
     if not ctx.get("role"):

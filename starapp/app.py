@@ -25,11 +25,11 @@ from starapp.cycles import (
 from starapp.clock import today_ist_iso
 from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_move, pending_moves_by_user,
                                    can_be_promoted)
-from starapp.ratings import rating_context, submit_rating, KEYS as RATING_KEYS, LABELS as RATING_LABELS
+from starapp.ratings import rating_context, submit_rating, manager_of, KEYS as RATING_KEYS, LABELS as RATING_LABELS
 from starapp.carry_forward import carry_forward_if_needed, is_carried
 from starapp.views_band import (render_criteria_toggle, render_band_criteria_panel, render_band_progress_card, render_rating_controls, render_rating_modal,
                                 render_self_rate_button, render_goal_actions, render_cycle_picker,
-                                render_rating_summary, render_promote_confirm_modal, _scores_line)
+                                render_rating_summary, render_promote_confirm_modal, render_candidate_ratings, _scores_line)
 from starapp.assessment import (
     validate_rubric_scores, calculate_assessment_totals,
     calculate_batch_aggregate_analytics, calculate_batch_leaderboard,
@@ -6571,13 +6571,11 @@ if __name__ == "__main__":
                     _st = compute_star_metrics(c_id, rows, store).get(u_id)
                     _ev = describe_star_events(store, store.get_star_events(u_id, c_id, 60))
                     _rt = {r["rater_role"]: r for r in store.get_cycle_ratings(cyc.id, u_id)}
-                    _seen = cyc.status == "closed" or (getattr(cyc, "rating_end", "") and self._today_ist_iso() > cyc.rating_end)
+                    # the Guardian sees every rating the moment it is given; anyone else only once the window has ended / the cycle is closed
+                    _seen = self._is_guardian_user() or cyc.status == "closed" or (getattr(cyc, "rating_end", "") and self._today_ist_iso() > cyc.rating_end)
                     if getattr(cyc, "rating_start", ""):
-                        _rows_html = "".join(
-                            f'<div class="bc-rate-line"><span>{lab}</span><div>' + (_scores_line(_rt.get(role)) if _seen else
-                            ('<span class="bc-none">submitted, shown when the window ends</span>' if _rt.get(role) else '<span class="bc-none">not given yet</span>')) + '</div></div>'
-                            for role, lab in (("self", "Self rating"), ("manager", "Manager rating")))
-                        _extra = f'<section class="cd-sec"><div class="cd-sec-head"><h4>Ratings (1 to 5)</h4></div><div class="cd-sec-body">{_rows_html}</div></section>'
+                        _mgr_user = store.get_user_by_id(manager_of(store, u_id))
+                        _extra = render_candidate_ratings(_rt, u_obj.name, getattr(_mgr_user, "name", ""), seen=bool(_seen))
                     else:
                         _extra = ""
                     body = render_cycle_candidate_detail_modal(rows[0], cyc, is_closed=(cyc.status == "closed"), stars=_st, events=_ev, extra_html=_extra)
