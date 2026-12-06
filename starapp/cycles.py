@@ -20,6 +20,7 @@ from starapp.models import (
 )
 from starapp.mapping_data import BAND_CODES, get_higher_bands
 from starapp.clock import today_ist_iso
+from starapp.carry_forward import carry_forward_incomplete
 
 
 def _next_band(band_code: str) -> str:
@@ -647,6 +648,7 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
         summary=f"Activated 6-month cycle '{target.name}' ({target.start_date} → {target.end_date}) for all Cosmonauts & Reviewers.",
         cycle_id=target.id,
     )
+    carry_forward_incomplete(store, target.id)      # badges not completed in the cycle that just closed move on with their people
     return True, f"'{target.name}' is now the Active cycle for all Cosmonauts & Reviewers.", target
 
 

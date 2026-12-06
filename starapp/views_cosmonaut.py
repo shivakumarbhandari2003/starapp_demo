@@ -2848,7 +2848,7 @@ def _sd_file_field(field_id: str, label: str, icon: str, accept: str, tone: str,
         </label>"""
 
 
-def render_cosmonaut_submission_modal(badge: Badge, current_user: User, store: Any, existing_sub: Optional[ProjectSubmission] = None) -> str:
+def render_cosmonaut_submission_modal(badge: Badge, current_user: User, store: Any, existing_sub: Optional[ProjectSubmission] = None, error: str = "") -> str:
     """
     The Submit / Edit Deliverables dialog (opened from the project page): a clean glass form for the three deliverables - PDF report,
     source code and GitHub link. Submitting routes them to the cosmonaut's mapped reviewer, who then sees and grades them.
@@ -2871,6 +2871,8 @@ def render_cosmonaut_submission_modal(badge: Badge, current_user: User, store: A
         when = format_ist(getattr(existing_sub, "submitted_at", "") or "")
         notice = (f'<div class="sd-notice">{get_icon("check_circle", 16)}<span>Attempt #{existing_sub.attempt_number} submitted'
                   + (f' on <b>{escape(when)}</b>' if when else "") + '. Saving replaces your current files.</span></div>')
+    if error:
+        notice += f'<div class="sd-notice is-error" role="alert">{get_icon("alert_triangle", 16)}<span>{escape(error)}</span></div>'
     pdf_cur = getattr(existing_sub, "pdf_name", "") if existing_sub else ""
     code_cur = getattr(existing_sub, "code_name", "") if existing_sub else ""
     gh_val = getattr(existing_sub, "github_url", "") if existing_sub else ""
@@ -5060,7 +5062,7 @@ def render_reviewer_badge_schedule(
     store: Any,
     badges_map: Optional[Dict[str, Badge]] = None,
     cosmo_map: Optional[Dict[str, User]] = None,
-    expanded_badge_id: Optional[str] = None
+    collapsed_badge_ids: Optional[set] = None
 ) -> str:
     """
     Renders the Reviewer Badge Review Schedule Workspace.
@@ -5326,14 +5328,7 @@ def render_reviewer_badge_schedule(
         num_cadets = len(cadets_list)
         badge_obj = bg.get("badge")
 
-        if expanded_badge_id == b_id:
-            is_expanded = True
-        elif expanded_badge_id == "":
-            is_expanded = False
-        elif expanded_badge_id is None:
-            is_expanded = True
-        else:
-            is_expanded = False
+        is_expanded = b_id not in (collapsed_badge_ids or ())
 
         b_prompt = store.get_reviewer_project_prompts(badge_id=b_id, reviewer_id=current_user.id) if store else []
 
@@ -5454,24 +5449,24 @@ def render_reviewer_badge_schedule(
             f'<div class="rv-tree"><div class="asm-tree-cosmo-list">{"".join(cadet_branches)}</div></div>'
             if is_expanded else ""
         )
-        chevron = get_icon("chevron_up" if is_expanded else "chevron_down", 14)
+        title_dom_id = f"rv-title-{escape(b_id)}"
 
         (completed_cards_html if group_done else upcoming_cards_html).append(f"""
         <div class="rv-badge-card">
-            <div class="rv-badge-head" onclick="window.StarAppBridge.dispatchAction('toggle_reviewer_badge_expand', '{escape(b_id)}')">
+            <div class="rv-badge-head">
                 <div class="rv-badge-id">
-                    <div class="rv-badge-title" role="heading" aria-level="3">{escape(bg["badge_title"])}</div>
+                    <button type="button" class="rv-arrow" aria-expanded="{"true" if is_expanded else "false"}" aria-labelledby="{title_dom_id}" title="{"Hide" if is_expanded else "Show"} mapped cosmonauts"
+                            onclick="window.StarAppBridge.dispatchAction('toggle_reviewer_badge_expand', '{escape(b_id)}')">{get_icon("chevron_down", 18)}</button>
+                    <div class="rv-badge-title" id="{title_dom_id}" role="heading" aria-level="3">{escape(bg["badge_title"])}</div>
                 </div>
                 <div class="rv-badge-facts">
                     <div class="rv-fact"><div class="rv-fact-lbl">Review window</div><div class="rv-fact-val">{escape(_nice_window_label(bg["review_date"]))}</div></div>
                     <div class="rv-fact"><div class="rv-fact-lbl">Submission deadline</div><div class="rv-fact-val rv-red">{escape(format_short_date(bg["deadline"]) or bg["deadline"])}</div></div>
                     {window_cell}
                 </div>
-                <div class="rv-badge-actions" onclick="event.stopPropagation();">
+                <div class="rv-badge-actions">
                     {create_btn_html}
-                    <button type="button" class="btn-secondary btn-sm rv-toggle" onclick="window.StarAppBridge.dispatchAction('toggle_reviewer_badge_expand', '{escape(b_id)}')">
-                        {get_icon("users", 14)}<span>{num_cadets} mapped cosmonaut{'s' if num_cadets != 1 else ''}</span>{chevron}
-                    </button>
+                    <span class="rv-mapped">{get_icon("users", 14)}<span>{num_cadets} mapped cosmonaut{'s' if num_cadets != 1 else ''}</span></span>
                 </div>
             </div>
             {tree_html}
@@ -5674,9 +5669,6 @@ def render_reviewer_assessment_detail(
             <div class="review-left-column" style="background:#FFFFFF; border:1.5px solid var(--icy-steel); border-radius:var(--radius-md); box-shadow:var(--shd, 0 4px 18px rgba(7,22,41,0.06)); display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden;">
                 <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 12px; background:rgba(234,244,255,0.7); border-bottom:1px solid var(--icy-steel-50); flex-shrink:0; height:42px; box-sizing:border-box;">
                     <div style="display:flex; align-items:center; gap:10px;">
-                        <button type="button" class="btn-secondary btn-sm" style="font-weight:700; font-size:0.71875rem; padding:4px 10px; display:inline-flex; align-items:center; gap:4px;" onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', 'c_badge_reviews')">
-                            {get_icon("chevron_left", 14)} Back to Badge Reviews
-                        </button>
                         <div class="asm-deliverable-toolbar-group">
                             <span class="asm-deliverable-icon-badge">{active_tab_icon}</span>
                             <div class="liquid-select-wrapper asm-deliverable-select-wrap">

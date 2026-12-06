@@ -361,8 +361,8 @@ class TestProgressFromTheData(Base):
         h = _view(c, "c_submission")
         self.assertIn('class="bc-progress', h)
         self.assertIn("Band progress", h)
-        self.assertIn("carried across your cycles", h)
-        self.assertIn("sm-gauge", h)                                                  # the same red-to-green star gauge
+        self.assertIn("bcr-lane", h)                                                  # current band -> progress -> next band (finish flag)
+        self.assertNotIn("carried across your cycles", h)
         h = _view(c, "c_insights")
         self.assertIn('class="bc-progress', h)
 

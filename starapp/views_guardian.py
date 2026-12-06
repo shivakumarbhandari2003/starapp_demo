@@ -223,7 +223,7 @@ def render_guardian_sidebar(
     )
     header_cls = "sidebar-header" if show_band else "sidebar-header is-empty"
 
-    brand_html = ("" if hidden else
+    brand_html = ("" if hidden or not is_pillar_home else   # the brand belongs to the first sidebar (Learning / Earning / Contribution) only
                   '<div class="sidebar-brand" aria-label="StarApp 2.0"><span class="sidebar-brand-ico"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">'
                   '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg></span>'
                   '<span class="sidebar-brand-name">StarApp 2.0</span></div>')
@@ -1178,8 +1178,8 @@ def render_guardian_review_queue(
                 rev_cell = f"""
                 <span class="lg-sum-val" style="color:#047857;">{rev_asm.total_marks:.1f} / 50.0</span>
                 <span class="lg-eval-pct">{rev_asm.percentage:.1f}%</span>
-                {_meter(rev_asm.percentage, "#059669")}
                 {render_recommendation_chip(reviewer_recommendation_key(rev_asm), "Recommends")}
+                {_meter(rev_asm.percentage, "#059669")}
                 """
             else:
                 rev_cell = '<span class="lg-sum-none">Pending</span>'

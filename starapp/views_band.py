@@ -146,7 +146,7 @@ def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[st
 
 # ============================================================================================================== global band progress
 def render_band_progress_card(p: Dict[str, Any], pending: Optional[Dict[str, Any]] = None, compact: bool = False) -> str:
-    """The first thing a cosmonaut sees: how far the person is from the next band, carried across cycles. Same red -> green gauge as the star bars."""
+    """The first thing a cosmonaut sees: how far the person is from the next band, carried across cycles, drawn as a race from the current band to the next one."""
     if not p or p.get("status") == "none":
         return ""
     band, title = p["band"], p.get("title", "")
@@ -154,27 +154,21 @@ def render_band_progress_card(p: Dict[str, Any], pending: Optional[Dict[str, Any
         return (f'<section class="bc-progress is-top" aria-label="Band progress"><div class="bc-pg-head"><span class="bc-pg-ico">{get_icon("award", 20)}</span>'
                 f'<div><div class="bc-pg-title" role="heading" aria-level="3">Band progress</div>'
                 f'<div class="bc-pg-sub">{escape(band)} &middot; {escape(title)}: you are in the top band, there is no next band.</div></div></div></section>')
-    gauge = star_cell({"actual": p["stars"], "target": p["stars_need"], "pct": p["pct"], "over": False}, "Band progress")
+    pct = max(0, min(100, int(p["pct"])))
     chips = "".join(
         f'<span class="bc-pw{" is-done" if p["earned"][pw] >= p["need"][pw] else ""}" title="{pw}: {p["earned"][pw]} of {p["need"][pw]} mandatory badges">'
         f'<b>{p["earned"][pw]} / {p["need"][pw]}</b>{pw}</span>' for pw in POWERS if p["need"][pw])
+    msg = ""
     if pending:
-        msg = (f'<div class="bc-pg-msg is-pending">{get_icon("clock", 15)}<span>Promotion decided: you move to {escape(pending["to_band"])} '
-               f'{escape(BAND_LABELS.get(pending["to_band"], {}).get("title", ""))} when the next cycle starts.</span></div>')
+        msg = f'<div class="bc-pg-msg is-pending">{get_icon("clock", 15)}<span>You move to {escape(pending["to_band"])} when the next cycle starts.</span></div>'
     elif p["status"] == "ready":
-        msg = (f'<div class="bc-pg-msg is-ready">{get_icon("check_circle", 15)}<span>You have earned every mandatory badge of {escape(band)}. '
-               f'The Guardian decides your move to {escape(p["next_band"])}.</span></div>')
-    else:
-        left = p["need_total"] - p["earned_total"]
-        msg = (f'<div class="bc-pg-msg">{get_icon("target", 15)}<span>{left} more mandatory badge{"s" if left != 1 else ""} to go '
-               f'({left * STARS_PER_BADGE} stars). Each badge is {STARS_PER_BADGE} stars and must score 75% or more.</span></div>')
-    return (f'<section class="bc-progress{" is-compact" if compact else ""}" aria-label="Band progress">'
-            f'<div class="bc-pg-head"><span class="bc-pg-ico">{get_icon("layers", 20)}</span>'
-            f'<div><div class="bc-pg-title" role="heading" aria-level="3">Band progress</div>'
-            f'<div class="bc-pg-sub">{escape(band)} &middot; {escape(title)} <i>to</i> {escape(p["next_band"])} &middot; {escape(p["next_title"])}'
-            f' &middot; carried across your cycles until you move</div></div>'
-            f'<div class="bc-pg-count"><b>{p["earned_total"]}</b><span>of {p["need_total"]} badges</span></div></div>'
-            f'<div class="bc-pg-body"><div class="bc-pg-gauge">{gauge}</div><div class="bc-pws">{chips}</div></div>{msg}</section>')
+        msg = f'<div class="bc-pg-msg is-ready">{get_icon("check_circle", 15)}<span>Every mandatory badge earned: your move to {escape(p["next_band"])} awaits the Guardian.</span></div>'
+    return (f'<section class="bc-progress bc-race{" is-compact" if compact else ""}" aria-label="Band progress">'
+            f'<div class="bcr-track">'
+            f'<div class="bcr-end"><b>{escape(band)}</b><span>{escape(title)}</span></div>'
+            f'<div class="bcr-lane">{star_cell({"actual": p["stars"], "target": p["stars_need"], "pct": pct, "over": False}, "Band progress")}</div>'
+            f'<div class="bcr-end is-finish"><span class="bcr-flag">{get_icon("flag", 15)}</span><b>{escape(p["next_band"])}</b><span>{escape(p["next_title"])}</span></div>'
+            f'</div><div class="bc-pws">{chips}</div>{msg}</section>')
 
 
 def render_progress_mini(p: Dict[str, Any]) -> str:

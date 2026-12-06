@@ -18,6 +18,13 @@ def _login(uid):
     return c
 
 
+def _login_on_map(uid):
+    """Signs in (lands on the Badges tab) and opens the Capabilities tab."""
+    c = _login(uid)
+    c.handle_event("select_badges_tab", "capabilities")
+    return c
+
+
 def _find(node, node_id):
     if node["id"] == node_id:
         return node
@@ -114,38 +121,38 @@ class TestCapabilityData(CapabilityCase):
 
 
 class TestBadgesPage(CapabilityCase):
-    def test_a_cosmonaut_lands_on_the_capabilities_tab_and_can_switch_tabs(self):
+    def test_a_cosmonaut_lands_on_the_badges_tab_and_can_switch_tabs(self):
         self.timeline(self.badges[0], "completed")
         c = _login(UID)
         self.assertEqual(c.current_view, "c_submission")
-        self.assertEqual(c.cosmonaut_badges_tab, "capabilities")
-        h = c.last_rendered_regions["mainContentHtml"]
-        for part in ('class="gl-page cap-page"', "cap-tree", "capability map", "kind-power", self.badges[0].power):
-            self.assertIn(part, h)
-        self.assertRegex(h, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Capabilities')
-        c.handle_event("select_badges_tab", "badges")
-        h2 = c.last_rendered_regions["mainContentHtml"]
-        self.assertNotIn("cap-tree", h2)
-        self.assertRegex(h2, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Badges')
-        c.handle_event("select_badges_tab", "nonsense")                                # an unknown tab is ignored
         self.assertEqual(c.cosmonaut_badges_tab, "badges")
+        h = c.last_rendered_regions["mainContentHtml"]
+        self.assertNotIn("cap-tree", h)
+        self.assertRegex(h, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Badges')
+        c.handle_event("select_badges_tab", "capabilities")
+        h2 = c.last_rendered_regions["mainContentHtml"]
+        for part in ('class="gl-page cap-page"', "cap-tree", "capability map", "kind-power", self.badges[0].power):
+            self.assertIn(part, h2)
+        self.assertRegex(h2, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Capabilities')
+        c.handle_event("select_badges_tab", "nonsense")                                # an unknown tab is ignored
+        self.assertEqual(c.cosmonaut_badges_tab, "capabilities")
 
-    def test_every_sign_in_starts_on_the_capabilities_tab(self):
+    def test_every_sign_in_starts_on_the_badges_tab(self):
         c = _login(UID)
-        c.handle_event("select_badges_tab", "badges")
+        c.handle_event("select_badges_tab", "capabilities")
         c.handle_event("logout", "")
         c.handle_event("select_demo_account", UID)
-        self.assertEqual(c.cosmonaut_badges_tab, "capabilities")
+        self.assertEqual(c.cosmonaut_badges_tab, "badges")
 
     def test_the_map_shows_only_the_signed_in_persons_own_badges(self):
         self.timeline(self.badges[0], "completed")
-        h = _login(UID).last_rendered_regions["mainContentHtml"]
+        h = _login_on_map(UID).last_rendered_regions["mainContentHtml"]
         self.assertIn(self.badges[0].title, h)
         self.assertNotIn(self.badges[1].title, h)
 
     def test_a_badge_leaf_opens_the_badge_page(self):
         self.timeline(self.badges[0], "completed")
-        c = _login(UID)
+        c = _login_on_map(UID)
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertIn(f"open_cosmonaut_badge_page', '{self.badges[0].id}'", h)
         c.handle_event("open_cosmonaut_badge_page", self.badges[0].id)
@@ -174,7 +181,7 @@ class TestPerPersonMap(CapabilityCase):
         self.assertIsNone(_find(mine["root"], f"b:{c.id}"))
         self.assertIsNotNone(_find(theirs["root"], f"b:{c.id}"))
         self.assertIsNone(_find(theirs["root"], f"b:{a.id}"))
-        h1, h2 = _login(UID).last_rendered_regions["mainContentHtml"], _login(self.OTHER).last_rendered_regions["mainContentHtml"]
+        h1, h2 = _login_on_map(UID).last_rendered_regions["mainContentHtml"], _login_on_map(self.OTHER).last_rendered_regions["mainContentHtml"]
         self.assertIn(f'data-user="{UID}"', h1)
         self.assertIn(f'data-user="{self.OTHER}"', h2)                               # the remembered open nodes are kept per person
         self.assertIn(a.title, h1)
@@ -184,7 +191,7 @@ class TestPerPersonMap(CapabilityCase):
     def test_earning_a_badge_changes_the_map_on_the_next_render(self):
         a = self.badges[0]
         self.timeline(a, "active")
-        c = _login(UID)
+        c = _login_on_map(UID)
         before = c.last_rendered_regions["mainContentHtml"]
         self.assertIn("is-pending", before)
         self.assertEqual(build_capability_map(store, UID)["summary"]["badges_earned"], 0)

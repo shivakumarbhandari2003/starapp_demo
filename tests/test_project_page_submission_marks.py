@@ -199,7 +199,7 @@ class TestSubmissionReachesTheMappedReviewer(Base):
         self.assertEqual(after.count("rv-assess is-locked"), before.count("rv-assess is-locked") - 1)   # one fewer locked button
         rev.handle_event("open_reviewer_assessment_page", self.sub().id)
         w = _main(rev)
-        self.assertIn("Back to Badge Reviews", w)
+        self.assertNotIn("Back to Badge Reviews", w)               # the global Back button of the top bar is the way out
         self.assertEqual(rev.last_rendered_regions["activeNavId"], "c_badge_reviews")
         rev.handle_event("submit_reviewer_assessment", json.dumps(dict(MARKS, submission_id=self.sub().id)))
         self.assertEqual(rev.current_view, "c_badge_reviews")                                # marks allocated -> back on the schedule

@@ -821,6 +821,8 @@ button.nav-link { width: 100%; background: transparent; font-family: inherit; te
    changes, so nothing shifts when a section becomes the open one) */
 .nav-group-head { transition: background 0.22s ease, color 0.2s ease, border-color 0.22s ease, box-shadow 0.25s ease; }
 .nav-group-head > span:first-of-type { font-size: 0.9375rem; font-weight: 800; letter-spacing: -0.005em; }
+/* the two standalone links (Direct Reports / Dashboard) use the same title font as the section titles above */
+.app-sidebar[data-portal-role="cosmonaut"] .sidebar-nav > .nav-item:not(.nav-group) > .nav-link > span:first-of-type { font-size: 0.9375rem; font-weight: 800; letter-spacing: -0.005em; }
 /* the section that holds the open page: a white card with a navy outline */
 .nav-group.has-active > .nav-group-head { background: rgba(255, 255, 255, 0.95); color: #17345c; border-color: rgba(23, 52, 92, 0.38); box-shadow: 0 2px 8px rgba(23, 52, 92, 0.1); }
 .app-sidebar:hover .nav-group.has-active .nav-chevron, .app-sidebar.pinned-expanded .nav-group.has-active .nav-chevron { opacity: 1; }
@@ -850,12 +852,16 @@ button.nav-link { width: 100%; background: transparent; font-family: inherit; te
 .nav-sub-item { position: relative; margin-top: 4px; --seg: var(--line); --elb: var(--line); --dot: var(--line); }
 .nav-sub-item:last-child { margin-bottom: 6px; }
 .nav-sub-item::before {                                                /* the vertical run through this branch */
-  content: ""; position: absolute; left: calc(var(--g) * -1); top: -4px; height: calc(100% + 5px); width: 2px; background: var(--seg); z-index: 1;   /* above the elbows: a light elbow never paints over the dark trunk */
+  content: ""; position: absolute; left: calc(var(--g) * -1); top: -4px; height: calc(100% + 5px); width: 3px; background: var(--seg); z-index: 1;   /* above the elbows: a light elbow never paints over the dark trunk */
 }
-.nav-sub-item:last-child::before { height: calc(var(--c) - 7px); }   /* the last branch ends exactly where its elbow starts to curve: nothing runs past it */
+.nav-sub-item:last-child::before { height: calc(var(--c) - 6px); }   /* the last branch ends exactly where its elbow starts to curve: nothing runs past it */
 .nav-elbow {
-  position: absolute; left: calc(var(--g) * -1); top: calc(var(--c) - 11px); width: calc(var(--g) - 4px); height: 12px; box-sizing: border-box;
-  border-left: 2px solid var(--elb); border-bottom: 2px solid var(--elb); border-bottom-left-radius: 12px; pointer-events: none; z-index: 0;
+  position: absolute; left: calc(var(--g) * -1); top: calc(var(--c) - 19px); width: calc(var(--g) - 4px); height: 20.5px; box-sizing: border-box;
+  /* drawn with gradients, not borders: Chrome rounds a border down to whole device pixels (125 % / 150 % screens) but not a fill, so a border-drawn curve came out thinner than the 3 px trunk */
+  background:
+    linear-gradient(var(--elb), var(--elb)) 0 0 / 3px 9px no-repeat,
+    radial-gradient(circle at 100% 0, transparent 8.75px, var(--elb) 9.25px, var(--elb) 11.75px, transparent 12.25px) 0 8.5px / 12px 12px no-repeat;
+  pointer-events: none; z-index: 0;
 }
 .nav-sub-item::after {                                                 /* the dot */
   content: ""; position: absolute; left: -8px; top: calc(var(--c) - 6px); width: 12px; height: 12px; box-sizing: border-box; border-radius: 999px;
@@ -863,7 +869,7 @@ button.nav-link { width: 100%; background: transparent; font-family: inherit; te
 }
 /* the open page: only ITS dot and elbow are dark, plus the trunk that leads down to it; every other dot stays light */
 .nav-sub-item:has(~ .nav-sub-item > .nav-link.active) { --seg: var(--on); }                      /* items above it: only the trunk passing them is dark, their own elbow and dot stay light */
-.nav-sub-item:has(> .nav-link.active) { --elb: var(--on); --dot: var(--on); --seg: linear-gradient(var(--on) 0 calc(var(--c) - 7px), var(--line) 0); }
+.nav-sub-item:has(> .nav-link.active) { --elb: var(--on); --dot: var(--on); --seg: linear-gradient(var(--on) 0 calc(var(--c) - 6px), var(--line) 0); }
 .nav-sub-item:has(> .nav-link.active):last-child { --seg: var(--on); }
 .nav-sub-item:has(> .nav-link.active)::before { z-index: 0; }                              /* its own dark elbow must paint OVER its (light, lower) part of the trunk */
 .nav-sub-item:has(> .nav-link.active)::after { box-shadow: 0 0 0 2px var(--on), 0 0 0 6px rgba(23, 52, 92, 0.18); }

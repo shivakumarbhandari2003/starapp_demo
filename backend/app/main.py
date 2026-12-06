@@ -94,6 +94,7 @@ _UI_RELOAD_ORDER = (
     "starapp.analytics",
     "starapp.badge_generator",
     "starapp.cycles",
+    "starapp.carry_forward",
     "starapp.roadmap",
     "starapp.mapping_data",
     "starapp.dashboard_demo",

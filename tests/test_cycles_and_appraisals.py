@@ -47,11 +47,11 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         enrollments = store.get_cycle_enrollments("cycle_1")
         self.assertGreaterEqual(len(enrollments), 36)
 
-        # Every seeded badge belongs to cycle_1
+        # Every seeded badge belongs to cycle_1, except the ones carried forward from the closed cycle_0 (unfinished there; listed here with cycle_id "cycle_0")
         badges = store.get_all_badges(cycle_id="cycle_1")
         self.assertGreater(len(badges), 0)
         for b in badges:
-            self.assertEqual(b.cycle_id, "cycle_1")
+            self.assertIn(b.cycle_id, ("cycle_1", "cycle_0"))
 
     def test_02_full_cycle_lifecycle_dual_role_metrics_close_and_rollover(self):
         """
@@ -219,7 +219,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
             "title": "Cycle 2 Hardware Fresh Badge",
             "code": "B1-HDW-C2"
         }))
-        c2_badges = store.get_all_badges(cycle_id=c2_id)
+        c2_badges = [b for b in store.get_all_badges(cycle_id=c2_id) if b.cycle_id == c2_id]      # (badges carried forward from Cycle 1 are listed too, with cycle_id "cycle_1")
         c1_badges = store.get_all_badges(cycle_id="cycle_1")
         self.assertEqual(len(c2_badges), 1)
         self.assertEqual(c2_badges[0].title, "Cycle 2 Hardware Fresh Badge")

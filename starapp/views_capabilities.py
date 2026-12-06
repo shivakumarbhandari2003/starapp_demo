@@ -94,6 +94,12 @@ def render_capability_map(cmap: Dict[str, Any], name: str = "", user_id: str = "
     </section>"""
 
 
+def render_previous_cycle_section(grid_html: str, n: int) -> str:
+    """Badges of a closed cycle that were not completed and moved on into this one (starapp/carry_forward.py): a section inside the Badges tab."""
+    return (f'<section class="cap-prev" aria-label="Previous cycle badges"><h3 class="cap-prev-title">{get_icon("clock", 17)}<span>Previous cycle badges</span>'
+            f'<span class="gl-tab-count" title="{n} not completed in a closed cycle">{n}</span></h3>{grid_html}</section>')
+
+
 def render_badges_page(active_tab: str, n_badges: int, cmap: Dict[str, Any], badges_html: str, name: str = "", user_id: str = "", progress_html: str = "") -> str:
     body = badges_html if active_tab == "badges" else render_capability_map(cmap, name, user_id)
     return (f'<div class="gl-page cap-page"><h2 class="gl-page-title">Badges</h2>'

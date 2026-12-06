@@ -26,6 +26,7 @@ from starapp.clock import today_ist_iso
 from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_move, pending_moves_by_user,
                                    can_be_promoted)
 from starapp.ratings import rating_context, submit_rating, KEYS as RATING_KEYS, LABELS as RATING_LABELS
+from starapp.carry_forward import carry_forward_if_needed, is_carried
 from starapp.views_band import (render_criteria_toggle, render_band_criteria_panel, render_band_progress_card, render_rating_controls, render_rating_modal,
                                 render_self_rate_button, render_goal_actions, render_cycle_picker,
                                 render_rating_summary, render_promote_confirm_modal, _scores_line)
@@ -74,7 +75,7 @@ from starapp.mapping_data import (
     get_consecutive_review_days, get_working_days_between, parse_iso_date
 )
 from starapp.capabilities import build_capability_map
-from starapp.views_capabilities import render_badges_page
+from starapp.views_capabilities import render_badges_page, render_previous_cycle_section
 from starapp.views_cosmonaut import (
     render_cosmonaut_sidebar, render_cosmonaut_dashboard,
     render_cosmonaut_profile, render_gamified_roadmap,
@@ -140,7 +141,7 @@ class StarAppController:
         self.selected_viewer_tab: str = "pdf"
         self.cosmonaut_submission_badge_id: str = "badge_cur_102"
         self.cosmonaut_expanded_badge_id: Optional[str] = None
-        self.reviewer_expanded_badge_id: Optional[str] = None
+        self.reviewer_collapsed_badge_ids: set = set()   # Badge Review Schedule: the badge cards the reviewer has closed (all start open; each toggles on its own)
         self.cosmonaut_results_badge_id: str = "badge_gov_101"
         self.reportee_id: str = ""                          # Direct Reports: the reportee whose goals are open ("" = the first one)
         self.reportee_tab: str = "learning"                 # ... and the open section of that window
@@ -150,7 +151,7 @@ class StarAppController:
         self.reportee_q: str = ""                           # Direct Reports list: search text
         self.reportee_filter: str = "all"                   # ... "all" | "attention" (goals waiting for me)
         self.reportee_limit: int = 15                       # ... how many cards are shown ("Show more" adds 15)
-        self.cosmonaut_badges_tab: str = "capabilities"    # the open tab of the Badges page (capabilities | badges); the Capabilities map is the first thing a cosmonaut sees
+        self.cosmonaut_badges_tab: str = "badges"    # the open tab of the Badges page (badges | capabilities); the Badges tab (with the previous cycle badges inside it) is where every sign-in lands
         self.goals_criteria_open: bool = False              # Set Goals: the band-criteria panel beside the form (toggle_goals_criteria)
         self.cosmonaut_goals_tab: str = "learning"          # the open section of the Set Goals page (learning | earning | contribution)
         self.cosmonaut_results_picked: bool = False        # True once the cosmonaut chose a badge on the marksheet page (else: the newest evaluated badge)
@@ -345,16 +346,15 @@ class StarAppController:
                     if user:
                         self.current_user = user
                         is_guardian_user = (user.role in ("guardian", "badge_reviewer") or user.has_role("guardian") or user.has_role("badge_reviewer"))
-                        # Restore the exact page if it is valid for the user's role
+                        # A Guardian gets the exact page back; a cosmonaut always lands on Badges (the website's landing page), whatever page was open
                         if is_guardian_user and saved_view in self._GUARDIAN_VIEWS:
-                            self.current_view = saved_view
-                        elif saved_view in self._COSMONAUT_VIEWS:
                             self.current_view = saved_view
                         else:
                             self.current_view = "g_cycles" if is_guardian_user else self.COSMONAUT_HOME_VIEW
             except Exception as e:
                 print(f"[Controller] Session restore error: {e}")
 
+        self._carry_forward_unfinished()
         self._get_effective_cycle_id()
         self.sync_storage(force_data=True)
         self._last_render_source = "initialize"
@@ -952,10 +952,19 @@ class StarAppController:
         except Exception as exc:  # the sweep must never block the action the user actually asked for
             print(f"[Controller] cycle auto-close sweep failed: {exc!r}")
 
+    def _carry_forward_unfinished(self):
+        """Badges not completed in a cycle that has closed move on into the running cycle (carry_forward.py): the closed cycle keeps only what was completed."""
+        try:
+            if carry_forward_if_needed(store):
+                self.sync_storage(force_data=True)
+        except Exception as exc:  # never block the action the user asked for
+            print(f"[Controller] carry-forward failed: {exc!r}")
+
     def handle_event(self, action: str, payload_json: str = "{}"):
         self._expire_overdue_mapping_requests()
         self._expire_overdue_badge_reviews()
         self._close_overdue_cycles()
+        self._carry_forward_unfinished()
         self._follow_active_cycle()
         if action in self._GUARDIAN_ONLY_ACTIONS and not self._is_guardian_user():
             self.set_flash("You do not have permission to perform that action.", "error")
@@ -1028,7 +1037,7 @@ class StarAppController:
         # --- Authentication Actions ---
         if action == "login":
             self.view_history = []
-            self.reviewer_expanded_badge_id = None
+            self.reviewer_collapsed_badge_ids = set()
             has_email_or_pwd = isinstance(payload, dict) and (
                 "email" in payload or "password" in payload or bool(payload.get("require_password"))
             )
@@ -1060,7 +1069,7 @@ class StarAppController:
                     self.create_badge_band = None
                 else:
                     self.current_view = self.COSMONAUT_HOME_VIEW
-                    self.cosmonaut_badges_tab = "capabilities"
+                    self.cosmonaut_badges_tab = "badges"
                 self.set_flash(f"Welcome back, {user.name}!", "success")
             else:
                 self.current_user = None
@@ -1070,7 +1079,7 @@ class StarAppController:
 
         elif action == "select_demo_account":
             self.view_history = []
-            self.reviewer_expanded_badge_id = None
+            self.reviewer_collapsed_badge_ids = set()
             user_id = payload.get("user_id") if isinstance(payload, dict) else payload
             user = store.get_user_by_id(user_id) if _demo_mode_enabled() else None
             if not user and not _demo_mode_enabled():
@@ -1088,7 +1097,7 @@ class StarAppController:
                     self.create_badge_band = None
                 else:
                     self.current_view = self.COSMONAUT_HOME_VIEW
-                    self.cosmonaut_badges_tab = "capabilities"
+                    self.cosmonaut_badges_tab = "badges"
                 self.set_flash(f"Logged in as {user.name} ({', '.join(user_roles).replace('_', ' ').title()})", "success")
 
         # --- Create Badge & Reviewer Approval Workflow ---
@@ -1664,10 +1673,8 @@ class StarAppController:
         elif action == "toggle_reviewer_badge_expand":
             b_id = payload if isinstance(payload, str) else (payload.get("badge_id", "") if isinstance(payload, dict) else "")
             b_id = str(b_id).strip().replace('"', '')
-            if getattr(self, "reviewer_expanded_badge_id", None) == b_id:
-                self.reviewer_expanded_badge_id = ""
-            else:
-                self.reviewer_expanded_badge_id = b_id
+            if b_id:
+                self.reviewer_collapsed_badge_ids.symmetric_difference_update({b_id})
 
         elif action == "edit_submitted_badge":
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
@@ -1946,7 +1953,7 @@ class StarAppController:
                 self.cosmonaut_expanded_badge_id = None
                 self.cosmonaut_submission_badge_id = None
                 self.cosmonaut_results_badge_id = None
-                self.reviewer_expanded_badge_id = None
+                self.reviewer_collapsed_badge_ids = set()
                 self.selected_review_sub_id = None
                 self.assessment_selected_badge_id = None
                 self.assessment_selected_cosmonaut_id = None
@@ -2202,7 +2209,7 @@ class StarAppController:
                         self.create_badge_band = None
                     elif not is_guard and self.current_view != self.COSMONAUT_HOME_VIEW:
                         self.current_view = self.COSMONAUT_HOME_VIEW
-                    self.cosmonaut_badges_tab = "capabilities"
+                    self.cosmonaut_badges_tab = "badges"
 
         elif action == "nav_guardian":
             view_id = payload if isinstance(payload, str) else payload.get("view_id")
@@ -4540,6 +4547,12 @@ class StarAppController:
         )
         self.set_flash(f"Project requested from {reviewer.name}. You will be notified when it arrives.", "success")
 
+    def _submission_modal_error(self, message: str):
+        """The Submit Deliverables dialog covers the page, so a refusal (missing file, wrong type, too large, already graded...) is shown INSIDE the dialog,
+        which stays open; a page flash would sit invisibly behind the backdrop."""
+        self.modal_payload = {**(self.modal_payload or {}), "error": message}
+        self.set_flash(message, "error")                              # and the page keeps the record of it (shown once the dialog is closed)
+
     def execute_submit_project(self, payload_dict: Any = None):
         if not self.current_user:
             return
@@ -4562,7 +4575,7 @@ class StarAppController:
 
             badge = store.get_badge(badge_id)
             if not badge:
-                self.set_flash("Invalid badge selection.", "error")
+                self._submission_modal_error("Invalid badge selection.")
                 return
 
             # Check prerequisites
@@ -4570,7 +4583,7 @@ class StarAppController:
             approved_ids = {a.badge_id for a in approved_asms if a.decision == "approve"}
             for p in badge.prerequisites:
                 if p not in approved_ids:
-                    self.set_flash(f"Cannot submit: Prerequisite milestone '{p}' is not yet completed and approved.", "error")
+                    self._submission_modal_error(f"Cannot submit: Prerequisite milestone '{p}' is not yet completed and approved.")
                     return
 
             # ELIGIBILITY: a cadet may only submit against a badge that is mapped/assigned to them and
@@ -4578,23 +4591,23 @@ class StarAppController:
             my_tl = store.get_timeline(badge_id, self.current_user.id)
             my_badge_ids = {b.id for b in store.get_badges_for_cosmonaut(self.current_user.id)}
             if not my_tl and badge_id not in my_badge_ids:
-                self.set_flash("This milestone is not allotted to you, so deliverables cannot be submitted for it.", "error")
+                self._submission_modal_error("This milestone is not allotted to you, so deliverables cannot be submitted for it.")
                 return
 
             # The deliverables answer the project the mapped reviewer sent; without it there is nothing to submit.
             if not store.get_project_prompt_for_cadet(badge_id, self.current_user.id):
-                self.set_flash("Your project has not been sent yet. Your mapped reviewer will send it; it then appears under \"Project Allocated\".", "error")
+                self._submission_modal_error("Your project has not been sent yet. Your mapped reviewer will send it; it then appears under \"Project Allocated\".")
                 return
 
             # Determine single submission / edit vs new submission
             existing_subs = store.get_submissions_for_cosmonaut(self.current_user.id, badge_id)
             latest_sub = existing_subs[-1] if existing_subs else None
             if latest_sub and latest_sub.status == "approved":
-                self.set_flash(f"{badge.code} has already been earned. No further attempts are needed.", "info")
+                self._submission_modal_error(f"{badge.code} has already been earned. No further attempts are needed.")
                 return
             if latest_sub and latest_sub.status == "reviewer_assessed":
-                self.set_flash("Your latest attempt has been graded by the reviewer and is awaiting the Guardian's final decision. "
-                               "You can submit a new attempt only if a retake is requested.", "info")
+                self._submission_modal_error("Your latest attempt has been graded by the reviewer and is awaiting the Guardian's final decision. "
+                               "You can submit a new attempt only if a retake is requested.")
                 return
             # Only treat as edit if latest attempt is still pending or draft
             is_edit = bool(latest_sub and latest_sub.status in ("pending", "draft"))
@@ -4642,17 +4655,17 @@ class StarAppController:
                     ("GitHub repository URL", gh_url),
                 ) if not val]
                 if missing:
-                    self.set_flash("Please provide all deliverables before submitting. Missing: " + ", ".join(missing) + ".", "error")
+                    self._submission_modal_error("Please provide all deliverables before submitting. Missing: " + ", ".join(missing) + ".")
                     return
 
             if gh_url and not (gh_url.lower().startswith("https://") or gh_url.lower().startswith("http://")):
-                self.set_flash("The GitHub repository must be a valid http(s) URL (for example https://github.com/org/repo).", "error")
+                self._submission_modal_error("The GitHub repository must be a valid http(s) URL (for example https://github.com/org/repo).")
                 return
             if pdf_name and not pdf_name.lower().endswith(".pdf"):
-                self.set_flash("The architecture report must be a PDF file.", "error")
+                self._submission_modal_error("The architecture report must be a PDF file.")
                 return
             if len(pdf_payload) > MAX_UPLOAD_CHARS or len(code_payload) > MAX_UPLOAD_CHARS:
-                self.set_flash("A deliverable is too large (limit about 9 MB per file). Please upload a smaller file.", "error")
+                self._submission_modal_error("A deliverable is too large (limit about 9 MB per file). Please upload a smaller file.")
                 return
 
             if not pdf_name:
@@ -4763,7 +4776,7 @@ if __name__ == "__main__":
             self.set_flash(f"Deliverables for {badge.code} {action_word.lower()} successfully! PDF, Source Code, and GitHub repository are ready for formal assessment.", "success")
         except Exception as e:
             print("EXCEPTION in execute_submit_project:", e)
-            self.set_flash(f"Submission failed: {e}", "error")
+            self._submission_modal_error(f"Submission failed: {e}")
 
     _GOAL_ACTIONS = frozenset({
         # the cosmonaut's side
@@ -6455,7 +6468,7 @@ if __name__ == "__main__":
             if badge and self.current_user:
                 existing_subs = store.get_submissions_for_cosmonaut(self.current_user.id, b_id)
                 latest_sub = existing_subs[-1] if existing_subs else None
-                body = render_cosmonaut_submission_modal(badge, self.current_user, store, existing_sub=latest_sub)
+                body = render_cosmonaut_submission_modal(badge, self.current_user, store, existing_sub=latest_sub, error=self.modal_payload.get("error", ""))
             else:
                 body = "<div style='padding:24px; text-align:center; color:var(--frost-navy-50);'>Milestone badge not found.</div>"
 
@@ -7189,9 +7202,16 @@ if __name__ == "__main__":
             elif self.current_view == "c_submission":
                 page_title = "Badges & Technical Milestones"
                 cap_map = build_capability_map(store, self.current_user.id)
-                _grid = (render_cosmonaut_submission_workspace(assigned_badges, self.cosmonaut_submission_badge_id, user_subs, current_user=self.current_user, store=store, expanded_badge_id=None, grid_only=True)
-                         if self.cosmonaut_badges_tab == "badges" else "")
-                main_content_html = render_badges_page(self.cosmonaut_badges_tab, len(assigned_badges), cap_map, _grid, name=getattr(self.current_user, "name", ""), user_id=self.current_user.id,
+                _cid = store.get_effective_read_cycle_id()
+                _own = [b for b in assigned_badges if not is_carried(store, b, _cid)]
+                _carried = [b for b in assigned_badges if is_carried(store, b, _cid)]
+                _grid_of = lambda badges: render_cosmonaut_submission_workspace(badges, self.cosmonaut_submission_badge_id, user_subs, current_user=self.current_user, store=store, expanded_badge_id=None, grid_only=True)
+                _grid = ""
+                if self.cosmonaut_badges_tab == "badges":
+                    _grid = _grid_of(_own) if (_own or not _carried) else ""
+                    if _carried:                                          # unfinished badges of a closed cycle: a section INSIDE the Badges tab
+                        _grid += render_previous_cycle_section(_grid_of(_carried), len(_carried))
+                main_content_html = render_badges_page(self.cosmonaut_badges_tab, len(_own) + len(_carried), cap_map, _grid, name=getattr(self.current_user, "name", ""), user_id=self.current_user.id,
                                                     progress_html=render_band_progress_card(band_progress_for(store, self.current_user), pending_move(store, self.current_user.id)))
 
             elif self.current_view == "c_badge_detail":
@@ -7338,7 +7358,7 @@ if __name__ == "__main__":
                     store=store,
                     badges_map=badges_map,
                     cosmo_map=cosmo_map,
-                    expanded_badge_id=getattr(self, "reviewer_expanded_badge_id", None)
+                    collapsed_badge_ids=self.reviewer_collapsed_badge_ids
                 )
 
             elif self.current_view == "c_assessment_detail":

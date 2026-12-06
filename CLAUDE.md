@@ -12,3 +12,9 @@ Non-negotiables (details in `memory/RULES_AND_CRITERIA.md`):
 - Don't commit unintended changes to the tracked binary `data/starapp.db` (`git status data/` must be clean).
 - After changing anything in `css/` or `js/`, bump the `?v=` query string in `index.html` + `sw.js` (the server caches versioned assets for 24 h, so browsers otherwise keep showing old styles) and the matching asserts in the tests.
 - Log every meaningful change in `memory/WORK_DONE_AND_STATUS.md` §6 (date · area · previous logic · new logic · reason) and update the affected `memory/` file.
+
+Token discipline (owner's standing rule, 2026-12-06 — applies to every change):
+- Small UI / CSS / wording change: make exactly the change; no tests, no screenshots, no extra docs; one line in the change log.
+- Logic change: run only the affected test files, once, at the end (`python tests/run_tests.py "<file>"`).
+- Full suite, e2e scripts and the bundle rebuild: only when asked, or once at the end of a multi-file / logic change.
+- Don't re-read files already read; don't open screenshots unless the task is visual and the result is truly uncertain.
