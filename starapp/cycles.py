@@ -20,7 +20,6 @@ from starapp.models import (
 )
 from starapp.mapping_data import BAND_CODES, get_higher_bands
 from starapp.clock import today_ist_iso
-from starapp.carry_forward import carry_forward_incomplete
 
 
 def _next_band(band_code: str) -> str:
@@ -648,7 +647,6 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
         summary=f"Activated 6-month cycle '{target.name}' ({target.start_date} → {target.end_date}) for all Cosmonauts & Reviewers.",
         cycle_id=target.id,
     )
-    carry_forward_incomplete(store, target.id)      # badges not completed in the cycle that just closed move on with their people
     return True, f"'{target.name}' is now the Active cycle for all Cosmonauts & Reviewers.", target
 
 
@@ -788,6 +786,44 @@ def schedule_cycle(store: Any, name: str, code: str, start_date: str, end_date: 
     store.add_activity(event_type="cycle_scheduled", actor_id=created_by, actor_name="Guardian", cosmonaut_id="", badge_id="",
                        summary=f"Saved cycle '{cyc.name}' ({cyc.start_date} -> {cyc.end_date}), rating window {cyc.rating_start} -> {cyc.rating_end}; not started yet.", cycle_id=cyc.id)
     return True, f"Cycle '{cyc.name}' saved. Start it from the cycles page whenever you are ready.", cyc
+
+
+def schedule_cycle_year(store: Any, year_label: str, halves: List[Dict[str, str]], created_by: str = "guardian_1") -> Tuple[bool, str, List[PerformanceCycle]]:
+    """Saves a whole PERFORMANCE YEAR (e.g. '2026 - 2027') as its two half cycles, H1 (Apr-Sep) and H2 (Oct-Mar), both `upcoming`. `halves` = [H1, H2], each
+    {start_date, end_date, rating_start}; blank dates default to the year's. Everything is checked BEFORE anything is saved, so a mistake in H2 never leaves H1 behind.
+    The halves are named '2026 - 2027 \u00b7 H1' / '2026 - 2027 \u00b7 H2' (ids FY2026-2027-H1 / -H2) and each can be started from the cycles page."""
+    from starapp.band_criteria import cycle_slot, cycle_year_label, year_cycle_dates
+    defaults = year_cycle_dates(year_label)
+    if not defaults:
+        return False, "Choose the performance year as two years in a row, for example 2026 - 2027.", []
+    label = cycle_year_label(defaults[0][0])
+    if len(halves) != 2:
+        return False, "A performance year has two cycles, H1 and H2.", []
+    existing = store.get_all_cycles()
+    plan = []
+    for n, (half, (d_start, d_end)) in enumerate(zip(halves, defaults), 1):
+        start, end = str(half.get("start_date") or d_start)[:10], str(half.get("end_date") or d_end)[:10]
+        name, code = f"{label} \u00b7 H{n}", f"FY{label.replace(' ', '')}-H{n}"
+        if not (_valid_iso(start) and _valid_iso(end)) or end <= start:
+            return False, f"H{n}: choose a start date and an end date after it.", []
+        if cycle_slot(start) != n or cycle_year_label(start) != label:
+            return False, f"H{n} of {label} must start in {'Apr-Sep' if n == 1 else 'Oct-Mar'} of that year.", []
+        rating = str(half.get("rating_start") or "") or (datetime.date.fromisoformat(end) - datetime.timedelta(days=RATING_WINDOW_DAYS - 1)).isoformat()    # blank = the last 7 days
+        ok_w, msg_w, _re = check_rating_window(start, end, rating)
+        if not ok_w:
+            return False, f"H{n}: {msg_w}", []
+        if any((c.code or "").strip().lower() == code.lower() or (c.name or "").strip().lower() == name.lower() for c in existing):
+            return False, f"The performance year {label} already has its {'H1' if n == 1 else 'H2'} cycle.", []
+        plan.append((name, code, start, end, rating))
+    if plan[0][3] >= plan[1][2]:
+        return False, "H1 must end before H2 starts.", []
+    saved: List[PerformanceCycle] = []
+    for name, code, start, end, rating in plan:
+        ok, msg, cyc = schedule_cycle(store, name, code, start, end, created_by=created_by, rating_start=rating)
+        if not ok or cyc is None:
+            return False, msg, saved
+        saved.append(cyc)
+    return True, f"Performance year {label} saved with its two cycles, H1 and H2. Start each one from the cycles page when it is time.", saved
 
 
 def update_cycle_dates(store: Any, cycle_id: str, end_date: str, rating_start: str, start_date: str = "", actor_id: str = "guardian_1",

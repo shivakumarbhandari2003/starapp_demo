@@ -77,3 +77,16 @@ def stars_tiles_html(st: Dict[str, Any]) -> str:
         tile("Extra stars", "award", "bonus", extra_stars_cell(st["extra"])),
     ])
     return f'<div class="db-sts">{tiles}</div>'
+
+
+def render_cycle_progress(store: Any, user: Any) -> str:
+    """'Cycle progress' of the cycle on screen: ONE bar, the same red -> green gauge as the star metrics, filled by the band's weighted result
+    (Learning + Earning + Contribution, weights from the band's KRA row)."""
+    from starapp.cycle_progress import cycle_progress_for
+    prog = cycle_progress_for(store, user)
+    me = next(s for s in prog["slots"] if s["slot"] == prog["current"])
+    pct = int(me["pct"])
+    sub = " &bull; ".join(escape(x) for x in (me["cycle_name"] or me["label"], f'{me["band"]} {me["title"]}'.strip()) if x)
+    return (f'<section class="cpg" data-live-sync="cycle" aria-label="Cycle progress"><div class="cpg-head"><b>Cycle progress</b><span>{sub}</span></div>'
+            f'<div class="sm-gauge cpg-gauge" role="img" aria-label="Cycle progress {pct}%" style="--sm-c:{star_color(pct)}">'
+            f'<div class="sm-bar"></div><s class="sm-arrow" style="left:{pct}%"></s><em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></div></section>')

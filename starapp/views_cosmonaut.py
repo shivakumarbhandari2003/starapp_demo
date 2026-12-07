@@ -21,6 +21,7 @@ from starapp.views_common import (
     REVIEWER_RECOMMENDATIONS, reviewer_recommendation_key, render_recommendation_chip
 )
 from starapp.roadmap import generate_roadmap_graph
+from starapp.star_ui import render_cycle_progress
 from starapp.views_badge_document import (
     render_badge_document, render_badge_edit_controls, render_badge_edit_footer_bar, split_badge_document
 )
@@ -768,6 +769,7 @@ def render_cosmonaut_dashboard(
             </div>
         </div>
 
+        {render_cycle_progress(_store_ref, current_user)}
         <!-- SECTION B: Executive Performance KPIs Grid -->
         <div class="kpi-grid guardian-kpi-row" style="margin-bottom:24px;">
             <div class="liquid-glass-card kpi-card" style="padding:16px 18px; border-radius:var(--radius-md); display:flex; flex-direction:column; justify-content:space-between; min-width:0;">
@@ -3572,6 +3574,31 @@ def _goal_meta_chips(g: Dict[str, Any]) -> List[str]:
     return [_goal_chip(g.get("criteria", ""), "", "layers"), _goal_chip(f"{g.get('point_value', 0)} points", "is-points", "star")]
 
 
+def _goal_power_chips(g: Dict[str, Any]) -> List[str]:
+    """A Learning goal is a badge of one Power (Tech, Domain or Leadership)."""
+    return [_goal_chip(g["criteria"], "is-info", "layers")] if g.get("category") == "learning" and g.get("criteria") in ("Tech", "Domain", "Leadership") else []
+
+
+def _goal_tick(g: Dict[str, Any], mgr_name: str, editable: bool) -> str:
+    """The completion tick box. Ticking it opens the completion form (note + file) and sends the goal to the reporting manager; it shows ticked while the manager has
+    not verified it yet and turns green once the manager has accepted it - only then does the cycle's progress bar move."""
+    st, gid = g["status"], escape(g["id"])
+    if st in ("approved", "returned"):
+        label = "Redo and tick again" if st == "returned" else "Mark as completed"
+        tip = f"Tick when this goal is finished: you add a note and a file, then {mgr_name} verifies it."
+        if editable:
+            return (f'<label class="gl-tick gl-complete" title="{escape(tip)}"><input type="checkbox" aria-label="{escape(label)}: {escape(g["title"])}" '
+                    f'onchange="this.checked=false; window.StarAppBridge.dispatchAction(\'open_goal_complete_modal\', \'{gid}\')"><span>{label}</span></label>')
+        return f'<label class="gl-tick is-off" title="{escape(tip)}"><input type="checkbox" disabled aria-label="{escape(label)}"><span>{label}</span></label>'
+    if st in ("in_review", "completed"):
+        return (f'<label class="gl-tick is-on" title="Ticked by you. It counts in your progress once {escape(mgr_name)} has verified it.">'
+                f'<input type="checkbox" checked disabled aria-label="Completed, waiting for verification"><span>Waiting for {escape(mgr_name)}</span></label>')
+    if st == "accepted":
+        return (f'<label class="gl-tick is-verified" title="Verified by {escape(_uname(g["evaluated_by"]) or mgr_name)}"><input type="checkbox" checked disabled aria-label="Completed and verified">'
+                f'<span>Verified</span></label>')
+    return ""
+
+
 def _goal_tree_parent(title: str, gs: List[Dict[str, Any]], branches: str, to_review: int = 0) -> str:
     """A parent glass card (same as the reviewer's Upcoming Reviews) with its goals on the connected-dot tree below it."""
     earned = sum(x.get("points", 0) for x in gs if x["status"] == "accepted")
@@ -3604,7 +3631,7 @@ def _manager_goal_branch(g: Dict[str, Any], times: Dict[str, Any], editable: boo
     """One goal of a reportee on the tree: what it is and where it stands on the left; its points and the manager's buttons on the right."""
     st = g["status"]
     gid = escape(g["id"])
-    chips = _goal_status_chips(g, mgr_name, points_in_chip=False) + _goal_date_chips(g)
+    chips = _goal_power_chips(g) + _goal_status_chips(g, mgr_name, points_in_chip=False) + _goal_date_chips(g)
     if g.get("catalog_id") and times.get(g["catalog_id"], ({}, 0))[1] > 1:
         chips.insert(0, _goal_chip(f"Time {times[g['catalog_id']][0].get(g['id'], 1)} of {times[g['catalog_id']][1]}", "is-info", "refresh"))
     acts = []
@@ -3667,7 +3694,7 @@ def _goal_file_button(g: Dict[str, Any]) -> str:
             f'{get_icon("file_text", 13)}<span>{escape(g["proof_name"])}</span></button>')
 
 
-def _goal_tabs(items_by_cat: Dict[str, List[Dict[str, Any]]], active_tab: str, action: str, count_statuses: tuple) -> str:
+def _goal_tabs(items_by_cat: Dict[str, List[Dict[str, Any]]], active_tab: str, action: str, count_statuses: tuple, seg: bool = False) -> str:
     tabs = []
     for key, label, icon, _desc, _ph in _GOAL_SECTIONS:
         n = sum(1 for g in items_by_cat[key] if g["status"] in count_statuses)
@@ -3677,16 +3704,20 @@ def _goal_tabs(items_by_cat: Dict[str, List[Dict[str, Any]]], active_tab: str, a
             f'onclick="window.StarAppBridge.dispatchAction(\'{action}\', \'{key}\')">'
             f'<span class="gl-tab-ico">{get_icon(icon, 18)}</span><span class="gl-tab-lbl">{label}</span>'
             f'<span class="gl-tab-count" title="{n} need attention">{n}</span></button>')
-    return f'<div class="gl-tabs" role="tablist" aria-label="Goal sections">{"".join(tabs)}</div>'
+    return f'<div class="gl-tabs{" is-seg" if seg else ""}" role="tablist" aria-label="Goal sections">{"".join(tabs)}</div>'
 
 
-def _goal_points_card(summary: Dict[str, Any], key: str = "learning") -> str:
+def _goal_points_card(summary: Dict[str, Any], key: str = "learning", meter: bool = False) -> str:
     """The Points pill (same pill style as the section tabs) for the OPEN section only: Learning, Earning and Contribution each show their own points."""
     cat = (summary.get("categories") or {}).get(key) or {"total": 0, "accepted": 0, "points": 0, "possible": 0}
     done = cat["total"] > 0 and cat["accepted"] == cat["total"]
     label = {"learning": "Learning", "earning": "Earning", "contribution": "Contribution"}.get(key, "")
     tip = ("Each Learning and Earning goal is worth 10 points." if key != "contribution" else "A Contribution goal is worth the points listed for it.") + \
           " Points are awarded when your reporting manager approves the goal."
+    if meter:                                                          # Set Goals: a slim inline meter in the panel header
+        pct = min(100, round(cat["points"] * 100 / cat["possible"])) if cat["possible"] else 0
+        return (f'<div class="gl-points{" is-done" if done else ""} gl-pts" role="status" aria-label="{label} points" title="{tip}"><span class="gl-pts-k">{label} points</span>'
+                f'<span class="gl-pts-bar"><i style="width:{pct}%"></i></span><span class="gl-tab-count">{cat["points"]} / {cat["possible"]}</span></div>')
     return (f'<div class="gl-points{" is-done" if done else ""}" role="status" aria-label="{label} points" title="{tip}">'
             f'<span class="gl-tab-ico">{get_icon("star", 18)}</span><span class="gl-tab-lbl">{label} points</span>'
             f'<span class="gl-tab-count">{cat["points"]} / {cat["possible"]}</span></div>')
@@ -3694,7 +3725,8 @@ def _goal_points_card(summary: Dict[str, Any], key: str = "learning") -> str:
 
 def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True,
                            manager_name: str = "your reporting manager", summary: Optional[Dict[str, Any]] = None,
-                           rating_start: str = "", rating_end: str = "", today_iso: str = "", extras_html: str = "", criteria_panel_html: str = "", cycle_picker_html: str = "", cycle_status: str = "") -> str:
+                           rating_start: str = "", rating_end: str = "", today_iso: str = "", extras_html: str = "", criteria_panel_html: str = "", cycle_picker_html: str = "", cycle_status: str = "",
+                           learning_plan: Optional[Dict[str, Any]] = None) -> str:
     """
     Set Goals page: Learning / Earning / Contribution as pill tabs and a Points card (top right). Add a goal (no date: it belongs to the active cycle and
     is due when the cycle ends) -> it goes to the reporting manager -> approved (or rejected with a reason: edit and resubmit) -> Complete it with a
@@ -3724,16 +3756,13 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
     def row_html(g: Dict[str, Any], grouped: bool = False) -> str:
         st = g["status"]
         gid = escape(g["id"])
-        chips = _goal_status_chips(g, manager_name, points_in_chip=not grouped) + ([] if grouped else _goal_meta_chips(g)) + _goal_date_chips(g)
+        chips = _goal_power_chips(g) + _goal_status_chips(g, manager_name, points_in_chip=not grouped) + ([] if grouped else _goal_meta_chips(g)) + _goal_date_chips(g)
         if g.get("catalog_id") and times.get(g["catalog_id"], (0, 0))[1] > 1:          # the same contribution done more than once: which time is this?
             chips.insert(0, _goal_chip(f"Time {times[g['catalog_id']][0].get(g['id'], 1)} of {times[g['catalog_id']][1]}", "is-info", "refresh"))
         if st in ("approved", "returned", "pending") and due_txt:
             chips.append(_goal_chip(f'{"Overdue - " if overdue_all else "Due "}{due_txt}', "is-overdue" if overdue_all else "", "calendar"))
-        action_html = ""
-        if editable and st in ("approved", "returned"):
-            action_html = (f'<button type="button" class="btn-metal gl-complete" onclick="window.StarAppBridge.dispatchAction(\'open_goal_complete_modal\', \'{gid}\')">'
-                           f'{get_icon("check_circle", 15)}<span>{"Redo" if st == "returned" else "Complete"}</span></button>')
-        elif editable and st == "rejected":
+        action_html = _goal_tick(g, manager_name, editable)
+        if editable and st == "rejected":
             action_html = (f'<button type="button" class="btn-metal gl-complete" onclick="window.StarAppBridge.dispatchAction(\'open_goal_resubmit_modal\', \'{gid}\')">'
                            f'{get_icon("edit", 15)}<span>Edit &amp; resubmit</span></button>')
         icon_name = "check" if st == "accepted" else ("x" if st == "rejected" else "target")
@@ -3791,8 +3820,12 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
             <div class="gl-empty-title">No {escape(label.lower())} yet</div>
             <p>{("Click Add contribution to choose from the list. Each one goes to " + escape(manager_name) + " for approval." if key == "contribution" else "Add your first goal above. It goes to " + escape(manager_name) + " for approval.") if editable else "No goals were set in this cycle."}</p>
         </div>"""
+    plan = learning_plan if (key == "learning" and learning_plan and learning_plan.get("total")) else None
+    power_select = ('<select class="liquid-glass-control liquid-glass-select gl-in-power" name="power" required aria-label="Power of the badge">'
+                    '<option value="" disabled selected>Power</option>' + "".join(f'<option value="{p}">{p}</option>' for p in ("Tech", "Domain", "Leadership")) + '</select>') if plan else ""
     form = f"""
-            <form class="gl-form" onsubmit="event.preventDefault(); var f=this; window.StarAppBridge.dispatchAction('add_cosmonaut_goal', JSON.stringify({{category:'{key}', title:f.elements['title'].value}}));">
+            <form class="gl-form{" has-power" if plan else ""}" onsubmit="event.preventDefault(); var f=this; window.StarAppBridge.dispatchAction('add_cosmonaut_goal', JSON.stringify({{category:'{key}', title:f.elements['title'].value, power:f.elements['power'] ? f.elements['power'].value : ''}}));">
+                {power_select}
                 <input class="liquid-glass-control gl-in-title" name="title" type="text" maxlength="120" required placeholder="{escape(placeholder)}" aria-label="Goal title" autocomplete="off">
                 <button type="submit" class="btn-metal gl-add">{get_icon("plus", 15)}<span>Add goal</span></button>
             </form>""" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>'
@@ -3800,20 +3833,16 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
     if key == "contribution" and editable:
         form = (f'<div class="gl-addbar"><span class="gl-addbar-txt">Choose from the contribution goals set by the Guardian. You can pick the same goal again later and earn its points every time.</span>'
                 f'<button type="button" class="btn-metal gl-add" onclick="window.StarAppBridge.dispatchAction(\'open_contribution_picker\', \'{{}}\')">{get_icon("plus", 15)}<span>Add contribution</span></button></div>')
-    # only the cycle dropdown sits in that line (the end date and the rating window are in the Guardian's cycle page and in the Self Rate tooltip)
-    cycle_line = f'<div class="gl-cycleline">{cycle_picker_html}</div>' if cycle_picker_html else ""
+    plan_html = ""
+    if plan:
+        chips = "".join(f'<span class="gl-chip{" is-done" if plan["set"][p] >= plan["target"][p] else ""}">{p} {plan["set"][p]} of {plan["target"][p]} set</span>' for p in ("Tech", "Domain", "Leadership") if plan["target"][p])
+        plan_html = (f'<div class="gl-plan" role="status"><div class="gl-plan-txt"><b>{escape(plan["label"])}: set {plan["total"]} badge{"s" if plan["total"] != 1 else ""} this cycle</b></div><div class="gl-chips">{chips}</div></div>')
 
     return f"""
     <div class="gl-page">
         <h2 class="gl-page-title">Set Goals</h2>
-        {cycle_line}
-        <div class="gl-toprow">
-            <div class="gl-tabrow">
-                {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"))}
-                {extras_html}
-            </div>
-            {_goal_points_card(summary, active_tab)}
-        </div>
+        <div class="gl-head">{cycle_picker_html}{extras_html}</div>
+        {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"), seg=True)}
 
         <div class="gl-split{" is-split" if criteria_panel_html else ""}">
         <div class="gl-split-main">
@@ -3821,7 +3850,9 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
             <div class="gl-panel-head">
                 <span class="gl-panel-ico">{get_icon(icon, 22)}</span>
                 <div class="gl-panel-txt"><div class="gl-panel-title" role="heading" aria-level="3">{escape(label)}</div></div>
+                {_goal_points_card(summary, active_tab, meter=True)}
             </div>
+            {plan_html}
             {form}
             <div class="gl-list">{"".join(rows) if rows else empty}</div>
         </section>

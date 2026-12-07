@@ -890,6 +890,24 @@ class DatabaseManager:
                     "VALUES (?, ?, ?, ?, 1, ?, 'system', ?, ?)", (f"cc_{n:03d}", criteria, name, points, n, now, now))
         self.conn.commit()
 
+    def _restore_carried_cycles(self) -> int:
+        """A cycle keeps its own data. An older version moved the UNFINISHED (badge, cosmonaut) pairs of a closed cycle into the next running cycle (their timeline,
+        attempts and marksheets changed `cycle_id`), which made the new cycle show the old cycle's badges and reviews. The badge itself never moved, so its own
+        `cycle_id` says where the pair belongs: put every such row back. Idempotent (a second run finds nothing). Returns how many pairs went home."""
+        try:
+            pairs = self.conn.execute(
+                "SELECT t.badge_id, t.cosmonaut_id, b.cycle_id FROM badge_timelines t JOIN badges b ON b.id = t.badge_id "
+                "WHERE COALESCE(b.cycle_id, '') != '' AND COALESCE(t.cycle_id, '') != b.cycle_id").fetchall()
+            with self.conn:
+                for badge_id, cosmo_id, home in pairs:
+                    self.conn.execute("UPDATE badge_timelines SET cycle_id = ? WHERE badge_id = ? AND cosmonaut_id = ?", (home, badge_id, cosmo_id))
+                    self.conn.execute("UPDATE project_submissions SET cycle_id = ? WHERE badge_id = ? AND cosmonaut_id = ? AND cycle_id != ?", (home, badge_id, cosmo_id, home))
+                    self.conn.execute("UPDATE assessment_marksheets SET cycle_id = ? WHERE badge_id = ? AND cosmonaut_id = ? AND cycle_id != ?", (home, badge_id, cosmo_id, home))
+            return len(pairs)
+        except Exception as exc:
+            print(f"[Database] restoring carried cycle rows failed: {exc!r}")
+            return 0
+
     def _goals_rehome(self):
         """A goal's stored manager follows the owner's CURRENT reporting manager (it can change after the goal was written): re-point any stale copies."""
         try:
@@ -1026,6 +1044,7 @@ class DatabaseManager:
             except Exception:
                 pass
 
+        self._restore_carried_cycles()                  # needs the cycle_id columns above
         self.ensure_performance_indexes()
         self.ensure_default_cycle()
         self.conn.commit()

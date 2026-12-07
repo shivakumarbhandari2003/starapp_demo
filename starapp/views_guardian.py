@@ -5586,6 +5586,7 @@ def render_guardian_cycles_view(
     pending_moves: Optional[Dict[str, Dict[str, Any]]] = None,
     show_promote: bool = False,
     rating_info: Optional[Dict[str, Any]] = None,
+    year_filter: str = "",
 ) -> str:
     """Renders Guardian Cycle Manager and Dual-Role Candidate Performance (+ each person's global band progress and the Promote button)."""
     c_id = getattr(selected_cycle, "id", "cycle_1")
@@ -5643,7 +5644,13 @@ def render_guardian_cycles_view(
 
     # Scalable Cycle Selector Grid (supports 2..N cycles cleanly)
     cycle_cards_html = []
-    for cyc in cycles:
+    from starapp.band_criteria import cycle_slot, cycle_year_label
+    year_of = lambda c: cycle_year_label(getattr(c, "start_date", "")) or "-"
+    # only ONE performance year is shown at a time (the picked one, else the year of the selected cycle): its H1 and H2
+    years = sorted({year_of(c) for c in cycles}, reverse=True)
+    shown_year = year_filter if year_filter in years else year_of(selected_cycle)
+    ordered_cycles = sorted((c for c in cycles if year_of(c) == shown_year), key=lambda c: cycle_slot(getattr(c, "start_date", "")))
+    for cyc in ordered_cycles:
         cyc_status = (getattr(cyc, "status", "closed") or "closed").lower()
         is_sel = (cyc.id == c_id)
         item_cls = "cycle-item is-selected" if is_sel else "cycle-item"
@@ -5656,7 +5663,7 @@ def render_guardian_cycles_view(
         else:
             st_pill = '<span style="font-size:0.6875rem; font-weight:700; color:var(--frost-navy); background:rgba(157,183,213,0.28); padding:2px 9px; border-radius:999px;">Archived</span>'
 
-        cyc_window = _fmt_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
+        cyc_window = f"H{cycle_slot(getattr(cyc, 'start_date', ''))} \u00b7 " + _fmt_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
         if cyc_status == "upcoming":
             foot_action = f"""
             <span class="cy-card-actions">
@@ -5692,7 +5699,7 @@ def render_guardian_cycles_view(
         """)
 
     switcher_tabs_html = ""
-    if len(cycles) > 2:
+    if len(ordered_cycles) > 2:
         switcher_tabs_html = """
         <div class="cycle-switcher-tabs" role="tablist" aria-label="Filter Cycles by Status">
             <button type="button" class="cycle-tab-btn is-active" onclick="window.StarAppBridge.filterCycleCards('all', this)">All</button>
@@ -5789,12 +5796,12 @@ def render_guardian_cycles_view(
             {closing_note}
 
             <div class="cycle-switcher-section">
-                <div class="cycle-switcher-bar">
-                    <span style="font-size:0.78125rem; font-weight:800; text-transform:uppercase; letter-spacing:0.45px; color:var(--frost-navy);">Performance Cycles ({len(cycles)})</span>
-                    {switcher_tabs_html}
-                </div>
-                <div id="cycle-switcher-grid" class="cycle-grid">
-                    {"".join(cycle_cards_html)}
+                {f'<div class="cycle-switcher-bar">{switcher_tabs_html}</div>' if switcher_tabs_html else ""}
+                <div class="cycle-switcher-row">
+                    <div id="cycle-switcher-grid" class="cycle-grid">
+                        {"".join(cycle_cards_html)}
+                    </div>
+                    <label class="cycle-year-pick"><span>Performance year</span><span class="liquid-select-wrapper"><select class="liquid-glass-control liquid-glass-select" aria-label="Performance year" onchange="window.StarAppBridge.dispatchAction('select_cycle_year', this.value)">{"".join(f'<option value="{escape(y)}"{" selected" if y == shown_year else ""}>{escape(y)}</option>' for y in years)}</select></span></label>
                 </div>
             </div>
         </div>
@@ -5877,51 +5884,65 @@ def _cy_default_window(start_iso: str, end_iso: str) -> str:
         return ""
 
 
-def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional[Any] = None) -> str:
-    """New cycle: a name, an id, the two dates and the 7-day rating window (self + reporting-manager rating, always inside the cycle); each date opens the glass
-    calendar. Saving does NOT start the cycle - it is started later from the cycles page."""
-    from starapp.models import add_six_months_iso
+def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional[Any] = None, year: str = "") -> str:
+    """New performance cycle = one performance YEAR (26-27, 27-28 ...) with its two half cycles, H1 (Apr-Sep) and H2 (Oct-Mar): pick the year, check / adjust the
+    dates and the 7-day rating window of each half. Saving creates both halves but starts neither: each is started later from the cycles page."""
+    from starapp.band_criteria import CYCLE_SLOTS, cycle_slot, cycle_year_label, year_cycle_dates
 
-    next_num = len(existing_cycles) + 1
-    default_start = today_ist_iso()
     latest_end = max([str(getattr(c, "end_date", "") or "")[:10] for c in existing_cycles] or [""])
+    after = today_ist_iso()
     if latest_end:
         try:
-            default_start = max(default_start, (datetime.date.fromisoformat(latest_end) + datetime.timedelta(days=1)).isoformat())
+            after = max(after, (datetime.date.fromisoformat(latest_end) + datetime.timedelta(days=1)).isoformat())
         except Exception:
             pass
-    default_end = add_six_months_iso(default_start, 6)
-    default_rating = _cy_default_window(default_start, default_end)
+    default_year = cycle_year_label(after)
+    if cycle_slot(after) == 2:                         # only the second half of that year is left: offer the next whole year
+        default_year = cycle_year_label(f"{int(after[:4]) + (1 if int(after[5:7]) >= 10 else 0)}-04-01")
+    year = year if year_cycle_dates(year) else default_year
+    first = int(year[:4])
+    options = "".join(f'<option value="{first + k} - {first + k + 1}"{" selected" if k == 0 else ""}>{first + k} - {first + k + 1}</option>' for k in range(-1, 4))
+    (h1s, h1e), (h2s, h2e) = year_cycle_dates(year)
+    if cycle_year_label(after) == year and cycle_slot(after) == 1 and h1s < after < h1e:      # do not start H1 before the last saved cycle ended (still editable)
+        h1s = after
 
+    def half(n: int, start: str, end: str) -> str:
+        first_m, last_m = CYCLE_SLOTS[n]
+        return f"""
+        <section class="cy-half" aria-label="H{n}">
+            <h4 class="cy-half-h"><b>H{n}</b><span>{first_m} to {last_m}</span></h4>
+            <div class="cy-new-row">
+                <div class="liquid-form-group">
+                    <span class="liquid-form-label">Start date</span>
+                    {_cy_date_field(f"new-h{n}-start", start, f'data-gd-pair="new-h{n}-end"')}
+                </div>
+                <div class="liquid-form-group">
+                    <span class="liquid-form-label">End date</span>
+                    {_cy_date_field(f"new-h{n}-end", end, f'data-gd-min="new-h{n}-start"')}
+                </div>
+            </div>
+            <div class="cy-new-row">
+                {_cy_window_field(f"new-h{n}", _cy_default_window(start, end))}
+            </div>
+        </section>"""
+
+    val = lambda i: f"document.getElementById('{i}').value"
+    payload = ("{year:document.getElementById('new-cycle-year').value, " + ", ".join(
+        f"h{n}_start:{val(f'new-h{n}-start')}, h{n}_end:{val(f'new-h{n}-end')}, h{n}_rating:{val(f'new-h{n}-rating')}" for n in (1, 2)) + "}")
     return f"""
-    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('save_cycle', JSON.stringify({{name:document.getElementById('new-cycle-name').value, code:document.getElementById('new-cycle-code').value, start_date:document.getElementById('new-cycle-start').value, end_date:document.getElementById('new-cycle-end').value, rating_start:document.getElementById('new-cycle-rating').value}}));">
+    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('save_cycle_year', JSON.stringify({payload}));">
         <div class="cy-new-row">
             <div class="liquid-form-group cy-new-name">
-                <label class="liquid-form-label" for="new-cycle-name">Cycle name</label>
-                <input type="text" id="new-cycle-name" class="liquid-glass-control" maxlength="80" value="{escape(f"Cycle {next_num}")}" required>
-            </div>
-            <div class="liquid-form-group cy-new-id">
-                <label class="liquid-form-label" for="new-cycle-code">Cycle id</label>
-                <input type="text" id="new-cycle-code" class="liquid-glass-control cy-mono" maxlength="24" value="{escape(f"C{next_num}-{default_start[:4]}")}" required>
+                <label class="liquid-form-label" for="new-cycle-year">Performance year</label>
+                <span class="liquid-select-wrapper"><select id="new-cycle-year" class="liquid-glass-control liquid-glass-select" onchange="window.StarAppBridge.dispatchAction('pick_cycle_year', this.value)">{options}</select></span>
             </div>
         </div>
-        <div class="cy-new-row">
-            <div class="liquid-form-group">
-                <span class="liquid-form-label">Start date</span>
-                {_cy_date_field("new-cycle-start", default_start, 'data-gd-pair="new-cycle-end"')}
-            </div>
-            <div class="liquid-form-group">
-                <span class="liquid-form-label">End date</span>
-                {_cy_date_field("new-cycle-end", default_end, 'data-gd-min="new-cycle-start"')}
-            </div>
-        </div>
-        <div class="cy-new-row">
-            {_cy_window_field("new-cycle", default_rating)}
-        </div>
-        <p class="cy-new-note">Self rating and reporting-manager rating (Learning, Earning, Contribution, 1 to 5) open only on these {RATING_WINDOW_DAYS} days, inside the cycle. The cycle closes by itself after its end date. Saving does not start the cycle: start it from the cycles page whenever you are ready.</p>
+        {half(1, h1s, h1e)}
+        {half(2, h2s, h2e)}
+        <p class="cy-new-note">The year holds two cycles: <b>{escape(year)} &middot; H1</b> and <b>{escape(year)} &middot; H2</b>. Self rating and reporting-manager rating (Learning, Earning, Contribution, 1 to 5) open only on the {RATING_WINDOW_DAYS} days chosen for each half, inside it. Each cycle closes by itself after its end date. Saving does not start a cycle: start H1, and later H2, from the cycles page.</p>
         <div class="cy-new-foot">
             <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
-            <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save cycle</span></button>
+            <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save year</span></button>
         </div>
     </form>
     """

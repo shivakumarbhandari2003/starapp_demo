@@ -47,11 +47,11 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         enrollments = store.get_cycle_enrollments("cycle_1")
         self.assertGreaterEqual(len(enrollments), 36)
 
-        # Every seeded badge belongs to cycle_1, except the ones carried forward from the closed cycle_0 (unfinished there; listed here with cycle_id "cycle_0")
+        # A cycle lists only its own badges
         badges = store.get_all_badges(cycle_id="cycle_1")
         self.assertGreater(len(badges), 0)
         for b in badges:
-            self.assertIn(b.cycle_id, ("cycle_1", "cycle_0"))
+            self.assertEqual(b.cycle_id, "cycle_1")
 
     def test_02_full_cycle_lifecycle_dual_role_metrics_close_and_rollover(self):
         """
@@ -219,7 +219,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
             "title": "Cycle 2 Hardware Fresh Badge",
             "code": "B1-HDW-C2"
         }))
-        c2_badges = [b for b in store.get_all_badges(cycle_id=c2_id) if b.cycle_id == c2_id]      # (badges carried forward from Cycle 1 are listed too, with cycle_id "cycle_1")
+        c2_badges = store.get_all_badges(cycle_id=c2_id)
         c1_badges = store.get_all_badges(cycle_id="cycle_1")
         self.assertEqual(len(c2_badges), 1)
         self.assertEqual(c2_badges[0].title, "Cycle 2 Hardware Fresh Badge")
@@ -331,7 +331,11 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.ctrl.handle_event("login", _json.dumps({"username": "guardian"}))
         self.assertEqual(store.get_active_cycle_id(), "cycle_1")
 
-        # 1. Choose Cycle displays both cycle_1 (Active) and cycle_0 (Previous Cycle archive) + modal creator trigger
+        # 1. The cycles page shows ONE performance year (its H1 / H2): cycle_1 (Active, 2026 - 2027) now, cycle_0 (Previous Cycle archive, 2025 - 2026) once that year is picked + modal creator trigger
+        cyc_html = self.ctrl.render()
+        self.assertIn("Cycle 1 (Jul–Dec 2026)", cyc_html)
+        self.assertNotIn("Previous Cycle (Jan–Jun 2026)", cyc_html)
+        self.ctrl.handle_event("select_cycle_year", "2025 - 2026")
         cyc_html = self.ctrl.render()
         self.assertIn("Previous Cycle (Jan–Jun 2026)", cyc_html)
         self.assertIn("open_create_cycle_modal", cyc_html)
@@ -345,9 +349,9 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.assertNotIn("Switch Cycle Filter", cyc_html)
         self.ctrl.handle_event("open_create_cycle_modal", "{}")
         modal_html = self.ctrl.render()
-        self.assertIn('data-gd-input="new-cycle-start"', modal_html)                 # the dates open the glass calendar
-        self.assertIn('data-gd-input="new-cycle-end"', modal_html)
-        self.assertIn("save_cycle", modal_html)                                      # saving does not launch the cycle
+        self.assertIn('data-gd-input="new-h1-start"', modal_html)                    # the dates of both halves open the glass calendar
+        self.assertIn('data-gd-input="new-h2-end"', modal_html)
+        self.assertIn("save_cycle_year", modal_html)                                 # saving the year does not launch a cycle
         self.assertNotIn("create_six_month_cycle", modal_html)
         self.ctrl.handle_event("close_modal", "{}")
 

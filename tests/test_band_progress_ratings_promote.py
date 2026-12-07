@@ -101,7 +101,8 @@ class TestCriteriaBesideGoals(Base):
         c.handle_event("toggle_goals_criteria", "{}")
         h = _view(c, "c_goals")
         self.assertIn("12 badges", h)                                   # B1: 5 Tech + 5 Domain + 2 Leadership
-        self.assertIn("65 stars", h)                                    # this cycle's share (65 % of 100)
+        self.assertIn("Minimum badges: Tech 5, Domain 5, Leadership 2 (12 total)", h)   # the PDF's sentence
+        self.assertIn("6 of the 12 badges", h)                          # this cycle's half of the year's badges
         self.assertIn("Data &amp; Machine Foundations", h)
         self.assertIn("75%+", h)
         c.handle_event("select_goals_tab", "earning")
@@ -362,24 +363,18 @@ class TestProgressFromTheData(Base):
         store.db.conn.commit()
         self.assertGreaterEqual(band_progress_for(store, u)["raw"]["Domain"], 1)
 
-    def test_the_progress_card_is_on_the_landing_page_and_the_dashboard(self):
-        u = self.earned_user()
-        c = _login(u.id)
-        h = _view(c, "c_submission")
-        self.assertIn('class="bc-progress', h)
-        self.assertIn("Band progress", h)
-        self.assertIn("bcr-lane", h)                                                  # current band -> progress -> next band (finish flag)
-        self.assertNotIn("carried across your cycles", h)
-        h = _view(c, "c_insights")
-        self.assertIn('class="bc-progress', h)
+    def test_no_progress_card_on_the_landing_page_or_the_dashboard(self):
+        c = _login(self.earned_user().id)
+        for view in ("c_submission", "c_insights"):
+            h = _view(c, view)
+            self.assertNotIn("Progress by cycle", h)                                  # the cycle cards and the "Bx to By" bar are gone
+            self.assertNotIn("bc-progress", h)
+            self.assertNotIn("Previous cycle badges", h)
 
     def test_the_guardian_has_no_progress_card_and_b6_is_the_top_band(self):
-        c = _login(B6)
-        self.assertIn("top band", _view(c, "c_submission"))
+        h = _view(_login(B6), "c_submission")
+        self.assertNotIn("Progress by cycle", h)
 
-
-# ====================================================================================================================== phase 6: promote
-class TestPromote(Base):
     def test_only_the_guardian_can_promote(self):
         for action in ("open_promote_confirm", "promote_cosmonaut", "cancel_promotion"):
             c = _login(COSMO)
@@ -419,7 +414,7 @@ class TestPromote(Base):
         again = promote_cosmonaut(store, COSMO, GUARDIAN)
         self.assertFalse(again[0])                                                    # one waiting promotion at a time
         c = _login(COSMO)
-        self.assertIn("when the next cycle starts", _view(c, "c_submission"))
+        self.assertTrue(any("next cycle starts" in n.message for n in store.get_notifications(COSMO)))        # the person is told by notification
         # the next cycle starts: the waiting promotion comes into force and the person is enrolled in the new band
         self.g.handle_event("save_cycle", json.dumps({"name": "Next", "code": "NXT-27", "start_date": "2027-01-01", "end_date": "2027-06-30", "rating_start": "2027-06-23"}))
         nxt = next(c for c in store.get_all_cycles() if c.code == "NXT-27")
@@ -507,12 +502,16 @@ class TestSetGoalsLayout(Base):
         c = _login(COSMO)
         with _day(DURING):
             h = _view(c, "c_goals")
-        row = h[h.index('<div class="gl-tabrow">'):h.index("gl-points")]
-        for needle in ("Learning Goals", "Earning Goals", "Contribution Goals", "Self Rate", "Band criteria"):
-            self.assertIn(needle, row, needle)
-        self.assertLess(row.index("Contribution Goals"), row.index("Self Rate"))
-        self.assertLess(row.index("Self Rate"), row.index("Band criteria"))
-        self.assertEqual(row.count('class="gl-tab gl-act'), 2)                    # the same pill as the tabs (`gl-tab`)
+        head = h[h.index('<div class="gl-head">'):h.index('<div class="gl-tabs is-seg"')]         # ONE toolbar line: picker on the left, the two actions on the right
+        for needle in ("Performance year", "Self Rate", "Band criteria"):
+            self.assertIn(needle, head, needle)
+        self.assertLess(head.index("Performance year"), head.index("Self Rate"))
+        self.assertLess(head.index("Self Rate"), head.index("Band criteria"))
+        self.assertEqual(head.count('class="gl-tab gl-act'), 2)
+        tabs = h[h.index('<div class="gl-tabs is-seg"'):h.index('class="gl-split')]
+        for needle in ("Learning Goals", "Earning Goals", "Contribution Goals"):
+            self.assertIn(needle, tabs, needle)
+        self.assertIn("gl-points", h[h.index('class="gl-panel-head"'):])           # the points sit in the panel header
         for gone in ("Window open", "1 to 5 for Learning, Earning, Contribution</span>", "bc-rate-note", "Rate this cycle</span>"):
             self.assertNotIn(gone, h, gone)
 
@@ -547,16 +546,19 @@ class TestSetGoalsLayout(Base):
 
 
 class TestSetGoalsCyclePicker(Base):
-    def test_the_dropdown_lists_the_active_cycle_first_then_the_previous_ones(self):
+    def test_the_picker_is_a_performance_year_and_a_cycle_dropdown(self):
         c = _login(COSMO)
         _start_next(self.g)
         h = _view(c, "c_goals")
-        sel = h[h.index('class="liquid-glass-control liquid-glass-select gl-cyc-select"'):h.index("</select>")]
-        opts = re.findall(r"<option[^>]*>(.*?)</option>", h[h.index('class="liquid-glass-control liquid-glass-select gl-cyc-select"'):h.index("</select>") + 9])
-        self.assertEqual(len(opts), 3)
-        self.assertTrue(opts[0].startswith("Cycle 9") and opts[0].endswith("(Active)"), opts)
-        self.assertTrue(all(o.endswith("(Previous)") for o in opts[1:]), opts)
-        self.assertIn(f'value="{store.get_active_cycle_id()}" selected', sel)
+        years = h[h.index('aria-label="Performance year"'):]
+        years = years[:years.index("</select>")]
+        self.assertTrue(all(re.fullmatch(r"\d{4} - \d{4}", o) for o in re.findall(r"<option[^>]*>(.*?)</option>", years)), years)      # years, not cycle names
+        cyc = h[h.index('aria-label="Cycle of the performance year"'):]
+        cyc = cyc[:cyc.index("</select>")]
+        opts = re.findall(r"<option[^>]*>(.*?)</option>", cyc)
+        self.assertTrue(all(o.startswith("H") and " &middot; " in o for o in opts), opts)                                  # "H1 · Apr–Sep · <cycle name>"
+        self.assertIn(f'value="{store.get_active_cycle_id()}" selected', cyc)
+        self.assertNotIn("cyp-btn", h)                                                                                      # dropdowns, not buttons
 
     def test_a_cycle_that_has_not_started_is_not_listed(self):
         self.g.handle_event("save_cycle", json.dumps({"name": "Later", "code": "LATER-1", "start_date": "2027-01-01", "end_date": "2027-06-30", "rating_start": "2027-06-23"}))
@@ -580,7 +582,7 @@ class TestSetGoalsCyclePicker(Base):
         self.assertIn("view-only", h)
         self.assertNotIn("gl-form", h)                                             # nothing can be added to an ended cycle
         self.assertNotIn("Cycle ended", h)                                         # no chip any more: the dropdown says "(Previous)"
-        self.assertIn(f'value="{old}" selected', h)
+        self.assertIn(f'value="{old}" selected', h)                                              # the cycle dropdown shows the chosen cycle
         self.assertIn("Learning Goals", h)
         c.handle_event("select_cycle", nxt.id)                                     # back to the active cycle
         c.render()

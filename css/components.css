@@ -4420,6 +4420,17 @@
   overflow: visible;
 }
 
+.cycle-switcher-row { display: flex; align-items: center; gap: 16px; }
+.cycle-switcher-row .cycle-grid { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 700px) { .cycle-switcher-row { flex-direction: column-reverse; align-items: stretch; } }
+.cycle-year-pick > span:first-child { white-space: nowrap; }
+.cycle-year-pick { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; margin-left: auto; flex-shrink: 0; font-size: 0.78125rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.45px; color: var(--frost-navy); }
+.cycle-year-pick .liquid-select-wrapper { min-width: 170px; text-transform: none; letter-spacing: 0; }
+.cy-half { margin: 0 0 14px; padding: 12px 14px 2px; border-radius: var(--radius-md); background: #f3f8fe; border: 1px solid rgba(157, 183, 213, 0.6); }
+.cy-half-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 0.9375rem; color: #0f2747; }
+.cy-half-h b { font-weight: 800; }
+.cy-half-h span { font-size: 0.8125rem; font-weight: 700; color: #3f5878; }
+
 .cycle-grid::-webkit-scrollbar {
   width: 5px;
 }
@@ -9892,6 +9903,7 @@ textarea,
 .gl-panel-txt p { margin: 2px 0 0; font-size: 0.9375rem; font-weight: 500; opacity: 0.85; }
 
 .gl-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.gl-form.has-power { grid-template-columns: 132px minmax(0, 1fr) auto; }
 .gl-form .liquid-glass-control { width: 100%; min-width: 0; height: 44px; }
 .gl-add { height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 800; white-space: nowrap; }
 
@@ -9909,6 +9921,21 @@ textarea,
 .gl-item-title { font-size: 1.0625rem; font-weight: 800; overflow-wrap: anywhere; }
 .gl-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .gl-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; background: #eaf2fc; border: 1px solid rgba(157, 183, 213, 0.7); }
+.gl-plan { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-md); background: #eaf2fc; border: 1px solid rgba(157, 183, 213, 0.6); }
+.gl-plan-txt { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.gl-plan-txt b { font-size: 0.875rem; font-weight: 800; color: #0f2747; }
+.gl-plan-txt span { font-size: 0.78125rem; font-weight: 600; color: #3f5878; }
+/* completion tick: ticking opens the completion form; it stays ticked while the manager has not verified it and turns green once verified */
+.gl-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 10px; background: #ffffff; border: 1px solid rgba(157, 183, 213, 0.9); font-size: 0.8125rem; font-weight: 800; color: #17345c; white-space: nowrap; cursor: pointer; flex-shrink: 0; align-self: center; transition: background-color 0.15s ease-out, border-color 0.15s ease-out; }
+.gl-tick input { width: 20px; height: 20px; margin: 0; accent-color: #17345c; cursor: inherit; flex-shrink: 0; }
+.gl-tick:hover { background: #eaf2fc; border-color: #17345c; }
+.gl-tick:has(input:focus-visible) { outline: 3px solid rgba(42, 92, 168, 0.5); outline-offset: 2px; }
+.gl-tick.gl-complete { height: auto; min-height: 40px; padding: 0 14px; justify-content: flex-start; }
+.gl-tick.is-on, .gl-tick.is-off { cursor: default; background: #f3f8fe; }
+.gl-tick.is-off { opacity: 0.6; }
+.gl-tick.is-verified { cursor: default; color: #065f46; background: #d1fae5; border-color: #6ee7b7; }
+.gl-tick.is-verified input { accent-color: #10b981; }
+@media (max-width: 600px) { .gl-tick { width: 100%; justify-content: flex-start; } }
 .gl-chip.is-overdue { color: #991b1b; background: #fee2e2; border-color: #fca5a5; }
 .gl-chip.is-done { color: #065f46; background: #d1fae5; border-color: #6ee7b7; }
 .gl-complete { align-self: center; height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 16px; font-weight: 800; white-space: nowrap; flex-shrink: 0; }
@@ -9929,7 +9956,7 @@ textarea,
   .gl-tab { justify-content: flex-start; }
   .gl-tab-count { margin-left: auto; }
   .gl-panel { padding: 16px 14px 18px; }
-  .gl-form { grid-template-columns: minmax(0, 1fr); }
+  .gl-form, .gl-form.has-power { grid-template-columns: minmax(0, 1fr); }
   .gl-item { flex-wrap: wrap; }
   .gl-complete { width: 100%; }
 }
@@ -10002,7 +10029,6 @@ textarea,
 }
 
 /* Set Goals: tabs on the left, the Points card on the right (under the Back button); manager's verify dialog */
-.gl-toprow { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; }
 .gl-points {
   display: inline-flex; align-items: center; gap: 10px; margin-left: auto; padding: 10px 16px 10px 12px; cursor: default; border-radius: 999px;
   font-size: 0.9375rem; font-weight: 800; color: var(--frost-navy);
@@ -10216,21 +10242,6 @@ textarea,
 .db-bar-fill { display: block; height: 100%; border-radius: 999px; }
 .db-bar-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #17345c; opacity: 0.55; }
 .db-bar-val { min-width: 54px; text-align: right; font-family: var(--font-family-mono); font-size: 0.8125rem; font-weight: 800; white-space: nowrap; }
-.db-scs { display: grid; gap: 10px; }
-.db-sc { --sc: #94a3b8; display: grid; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); background: rgba(246, 250, 255, 0.86); box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.5), inset 0 1px 0 rgba(255, 255, 255, 1); }
-.db-sc-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.db-sc-code { flex-shrink: 0; padding: 3px 9px; border-radius: 8px; font-family: var(--font-family-mono); font-size: 0.75rem; font-weight: 800; color: #ffffff; background: linear-gradient(145deg, #3b82f6, #17345c); }
-.db-sc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; font-weight: 700; opacity: 0.85; }
-.db-sc-state { flex-shrink: 0; padding: 3px 10px; border-radius: 999px; font-size: 0.6875rem; font-weight: 800; letter-spacing: 0.03em; color: var(--sc); background: rgba(255, 255, 255, 0.8); box-shadow: 0 0 0 1px var(--sc); }
-.db-sc.is-wait .db-sc-state { color: #475569; }
-.db-sc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; }
-.db-sc .db-bar { height: 10px; background: rgba(23, 52, 92, 0.1); box-shadow: inset 0 1px 2px rgba(7, 22, 41, 0.12); }
-.db-sc-pct { min-width: 64px; text-align: right; font-family: var(--font-family-mono); font-size: 1.75rem; line-height: 1; letter-spacing: -0.02em; color: var(--sc); }
-.db-sc.is-wait .db-sc-pct { color: #475569; }
-.db-sc-pct small { font-size: 0.9375rem; opacity: 0.7; }
-.db-note { margin-top: 12px; font-size: 0.75rem; font-weight: 600; opacity: 0.75; }
-.db-note i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; vertical-align: -1px; }
-.db-note i.is-pass { background: #17345c; width: 3px; } .db-note i.is-grey { background: #94a3b8; }
 .db-goal + .db-goal { margin-top: 16px; padding-top: 16px; border-top: 1px dashed rgba(157, 183, 213, 0.7); }
 .db-goal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
 .db-goal-name { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9375rem; font-weight: 800; }
@@ -10634,8 +10645,6 @@ textarea,
    ===================================================================== */
 .cap-page { --cap-line: rgba(42, 92, 168, 0.62); --cap-w: 2px; --cap-lift: 0 3px 0 rgba(23, 52, 92, 0.12); --cap-drop: 28px; --cap-bw: 216px; --cap-bh: 76px; --cap-gapx: 10px; }
 .cap-body { display: grid; gap: 16px; min-width: 0; }
-.cap-prev { display: grid; gap: 12px; margin-top: 8px; padding-top: 16px; border-top: 1px solid rgba(157, 183, 213, 0.6); }
-.cap-prev-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 1.125rem; font-weight: 800; color: #0f2747; }
 
 .cap-hero { display: flex; align-items: center; justify-content: space-between; gap: 14px 28px; flex-wrap: wrap; padding: 18px 24px; border-radius: 22px;corner-shape: var(--corner-shape); color: #ffffff; position: relative; overflow: hidden;
   background: linear-gradient(135deg, #1d4a86 0%, #17345c 48%, #071629 100%); box-shadow: var(--shd, 0 16px 30px -16px rgba(7, 22, 41, 0.6)), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
@@ -10787,42 +10796,14 @@ button.cap-node:focus-visible { outline: 3px solid rgba(42, 92, 168, 0.5); outli
 .bc-panel { background: rgba(246, 250, 255, 0.92); border: 1px solid rgba(157, 183, 213, 0.6); border-radius: var(--radius-lg); padding: 18px 20px; margin: 0 0 18px; min-width: 0; }
 .bc-fine, .bc-note { margin: 10px 0 0; font-size: 0.8125rem; font-weight: 600; color: #3f5878; }
 
-.bc-progress { background: rgba(246, 250, 255, 0.92); border: 1px solid rgba(157, 183, 213, 0.6); border-radius: var(--radius-lg); padding: 12px 16px; margin: 0 0 14px; min-width: 0; }
-.bc-pg-head { display: flex; align-items: center; gap: 12px; }
-.bc-pg-ico { width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: #ffffff; background: #17345c; flex-shrink: 0; }
-.bc-pg-head > div:nth-child(2) { flex: 1 1 0; min-width: 0; }
-.bc-pg-title { font-size: 1rem; line-height: 1.25; font-weight: 800; color: #0f2747; }
-.bc-pg-sub { font-size: 0.78125rem; font-weight: 700; line-height: 1.35; color: #3f5878; }
-.bc-pg-sub small { display: block; font-size: 0.71875rem; font-weight: 600; opacity: 0.85; }
-.bc-pg-sub i { font-style: normal; opacity: 0.7; }
 .bc-pg-gauge { min-width: 0; }
-.bc-pws { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
-.bc-pw { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 4px 8px; border-radius: 10px; background: #ffffff; border: 1px solid rgba(157, 183, 213, 0.7); font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; color: #3f5878; }
-.bc-pw b { font-size: 1rem; letter-spacing: 0; color: #0f2747; }
-.bc-pw.is-done { background: #d1fae5; border-color: #6ee7b7; }
-.bc-pw.is-done b { color: #065f46; }
-.bc-pg-msg { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 7px 11px; border-radius: 10px; background: #eaf2fc; border: 1px solid rgba(157, 183, 213, 0.6); font-size: 0.8125rem; font-weight: 700; color: #17345c; }
-.bc-pg-msg.is-ready { background: #d1fae5; border-color: #6ee7b7; color: #065f46; }
-.bc-pg-msg.is-pending { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
-.bc-progress.is-top { padding-bottom: 12px; }
-/* Band progress as a race: start (current band) ---- progress ---- finish flag (next band), and the three Power values. Nothing else. */
-.bc-race { display: grid; gap: 12px; padding: 12px 18px; }
-.bc-race > .bc-pg-msg { margin-top: 0; }
-.bcr-track { padding-top: 10px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 16px; min-width: 0; }
-.bcr-end { display: flex; align-items: center; gap: 8px; line-height: 1.15; margin-top: -6px; white-space: nowrap; }   /* one line ("B3 Expert"), centred on the bar, which is the top of the gauge */
-.bcr-end b { font-size: 1.375rem; font-weight: 800; color: #0f2747; }
-.bcr-end span { font-size: 0.75rem; font-weight: 700; color: #3f5878; }
-.bcr-end .bcr-flag { color: #ffffff; width: 30px; height: 30px; flex-shrink: 0; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: #ffffff; background: #17345c; }
-/* the gauge is the Guardian table's (.sm-*): numbers, red -> green bar, arrow and percentage pill */
-.bcr-lane { min-width: 120px; }
-.bcr-lane .sm-cell { min-width: 0; }
-.bcr-lane .sm-nums { display: none; }                                                   /* only the gauge: the stars stay in its hover title */
-@media (min-width: 1000px) {
-  .bc-race { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 28px; }
-  .bc-race .bc-pws { grid-template-columns: repeat(3, 92px); }
-  .bc-race > .bc-pg-msg { grid-column: 1 / -1; }
-}
-@media (max-width: 520px) { .bcr-track { gap: 10px; } .bcr-end b { font-size: 1.125rem; } .bcr-flag { display: none; } }
+/* Progress by cycle (Badges page + Dashboard): two cards, Cycle 1 (Oct-Mar) and Cycle 2 (Apr-Sep); each = overall bar + Learning / Earning / Contribution rows */
+
+/* the badges of each cycle in the criteria panel: the open cycle's column is tinted */
+.bc-split th, .bc-split td { text-align: center; }
+.bc-split th:first-child { text-align: left; }
+.bc-split th.is-on, .bc-split td.is-on { background: #e0ecfa; color: #0f2747; }
+.bc-split tfoot th, .bc-split tfoot td { font-weight: 800; border-top: 1px solid rgba(157, 183, 213, 0.7); }
 
 .bc-pcell { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
 .bc-mini { min-width: 120px; }
@@ -10880,17 +10861,42 @@ button.cap-node:focus-visible { outline: 3px solid rgba(42, 92, 168, 0.5); outli
 .cycle-item-head { min-width: 0; }
 
 /* ---- Set Goals layout (2026-12-05): cycle dropdown, Self Rate + Band criteria pills in the tab row, 60 / 40 split with the criteria ---- */
-.gl-cycleline { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: -6px; }
-.gl-cycleline .gl-chips { margin: 0; }
-.gl-cyc { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 800; color: var(--frost-navy); }
-.gl-cyc-ico { display: inline-flex; color: #17345c; }
-.gl-cyc-cap { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.4px; }
-.gl-cyc-wrap { min-width: 250px; max-width: 100%; }
-.gl-cyc-select { height: 38px; font-size: 0.875rem; font-weight: 700; }
-.gl-tabrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
-.gl-tabrow .gl-tabs, .gl-tabrow .gl-acts { display: contents; }               /* every pill wraps on its own, whatever the width */
-.gl-sep { width: 1px; height: 30px; margin: 0 4px; background: rgba(157, 183, 213, 0.9); }
-.gl-act .gl-tab-count { display: inline-flex; align-items: center; justify-content: center; }
+.db-cycleline { margin: 0 0 14px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+/* Set Goals header: ONE toolbar line (year, cycle, status on the left; Self Rate + Band criteria on the right), then the segmented section tabs; the points sit in the panel header */
+.gl-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-width: 0; }
+.gl-head .gl-acts { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.gl-head .gl-act { height: 38px; padding: 0 14px; gap: 8px; border-radius: 10px; font-size: 0.875rem; box-shadow: none; }
+.gl-head .gl-act .gl-tab-ico { width: auto; height: auto; background: none; }
+.gl-tabs.is-seg { flex-wrap: nowrap; gap: 4px; padding: 5px; background: #dfeaf8; border: 1px solid rgba(157, 183, 213, 0.7); border-radius: 14px; }
+.gl-tabs.is-seg .gl-tab { flex: 1 1 0; min-width: 0; justify-content: center; height: 44px; padding: 0 10px; gap: 9px; border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: #3f5878; }
+.gl-tabs.is-seg .gl-tab:hover { color: #17345c; background: rgba(255, 255, 255, 0.55); }
+.gl-tabs.is-seg .gl-tab.is-active { color: #17345c; background: #ffffff; box-shadow: 0 2px 8px rgba(7, 22, 41, 0.12); }
+.gl-tabs.is-seg .gl-tab-ico, .gl-tabs.is-seg .gl-tab.is-active .gl-tab-ico { width: auto; height: auto; background: none; }
+.gl-tabs.is-seg .gl-tab.is-active .gl-tab-count { background: rgba(23, 52, 92, 0.12); }
+.gl-panel-head .gl-pts { margin-left: auto; padding: 0; border: 0; background: none; box-shadow: none; border-radius: 0; gap: 10px; font-size: 0.875rem; }
+.gl-pts-k { color: #3f5878; white-space: nowrap; }
+.gl-pts-bar { width: 110px; height: 7px; border-radius: 999px; background: #dbe7f5; overflow: hidden; }
+.gl-pts-bar i { display: block; height: 100%; border-radius: 999px; background: #10b981; transition: width 0.3s ease-out; }
+.gl-pts .gl-tab-count { padding: 0; background: none; font-size: 0.875rem; font-weight: 800; }
+.gl-points.is-done.gl-pts .gl-tab-count { background: none; color: #065f46; }
+.cyp-chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; white-space: nowrap; background: #eaf2fc; border: 1px solid rgba(157, 183, 213, 0.7); color: #17345c; }
+.cyp-chip.is-live { background: #d1fae5; border-color: #6ee7b7; color: #065f46; }
+@media (max-width: 760px) {
+  .gl-head .gl-act .gl-tab-lbl { display: none; }                      /* icon only: the title attribute names them */
+  .gl-head .gl-act { width: 40px; padding: 0; justify-content: center; }
+  .gl-tabs.is-seg { display: flex; }                                   /* three segments in a row (the generic phone rule stacks plain tabs) */
+  .gl-tabs.is-seg .gl-tab { flex-direction: column; justify-content: center; gap: 2px; height: auto; min-height: 48px; padding: 6px 4px; font-size: 0.75rem; line-height: 1.15; text-align: center; white-space: normal; }
+  .gl-tabs.is-seg .gl-tab-ico { display: none; }
+  .gl-pts-bar { width: 70px; }
+}
+@media (prefers-reduced-motion: reduce) { .gl-pts-bar i { transition: none; } }
+.cyp { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-width: 0; }
+.cyp-year { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 800; color: var(--frost-navy); }
+.cyp-ico { display: inline-flex; color: #17345c; }
+.cyp-cap { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; }
+.cyp-wrap { min-width: 170px; max-width: 100%; }
+.cyp-wrap.is-cycle { min-width: 300px; }
+.cyp-sel { height: 38px; font-size: 0.875rem; font-weight: 700; }
 .gl-act[disabled] { opacity: 0.6; cursor: not-allowed; }
 .gl-act[disabled]:hover { border-color: rgba(157, 183, 213, 0.65); }
 .gl-split { display: block; min-width: 0; }
@@ -10903,10 +10909,8 @@ button.cap-node:focus-visible { outline: 3px solid rgba(42, 92, 168, 0.5); outli
     .gl-split-side { order: -1; position: static; max-height: none; overflow: visible; }
 }
 @media (max-width: 640px) {
-    .gl-sep { display: none; }
-    .gl-cyc { flex: 1 1 100%; }
-    .gl-cyc-wrap { flex: 1; min-width: 0; }
-    .gl-tabrow .gl-tab { flex: 1 1 auto; justify-content: center; }
+    .cyp-year { flex: 1 1 100%; }
+    .cyp-wrap { flex: 1; min-width: 0; }
 }
 
 /* ---- Band criteria as an official document (2026-12-05): title block, weightage table, numbered section, aligned tables (.bc-doc) ---- */
@@ -10947,14 +10951,43 @@ button.cap-node:focus-visible { outline: 3px solid rgba(42, 92, 168, 0.5); outli
 .bc-dfoot { display: flex; align-items: flex-start; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(157, 183, 213, 0.8); font-size: 0.8125rem; font-weight: 700; color: #3f5878; }
 .bc-dfoot svg { flex-shrink: 0; margin-top: 2px; }
 
-/* Set Goals: the points pill stays on the SAME line as the tabs (the tab row shrinks and wraps inside itself instead of pushing the points down) */
-.gl-toprow { flex-wrap: nowrap; align-items: flex-start; }
-.gl-toprow .gl-tabrow { flex: 1 1 0; min-width: 0; }
-.gl-toprow .gl-points { flex: 0 0 auto; }
-.gl-tabrow .gl-tab { gap: 8px; padding: 8px 14px 8px 10px; font-size: 0.875rem; }
-.gl-tabrow .gl-tab-ico { width: 26px; height: 26px; }
-@media (max-width: 760px) { .gl-toprow { flex-wrap: wrap; } .gl-toprow .gl-points { margin-left: 0; } }
-.gl-toprow .gl-points { gap: 8px; padding: 8px 14px 8px 10px; font-size: 0.875rem; }
-.gl-toprow .gl-points .gl-tab-ico { width: 26px; height: 26px; }
-.gl-toprow .gl-points .gl-tab-count { font-size: 0.8125rem; padding: 1px 8px; }
-.gl-sep { margin: 0 2px; }
+/* Set Goals: the points pill stays on the SAME line as the tabs (the tab row shrinks and wraps inside itself instead of pushing the points down) */
+
+/* Tree tab (Badges page): the capability tree drawn as one tree (starapp/views_capability_tree.py) */
+.ctree { display: block; padding: 18px 22px 20px; border-radius: 22px; background: rgba(246, 250, 255, 0.92); border: 1.5px solid rgba(157, 183, 213, 0.65); box-shadow: 0 12px 32px rgba(7, 22, 41, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.98); min-width: 0; }
+.ctree-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 6px; }
+.ctree-top b { font-size: 1.125rem; font-weight: 800; color: #0f2747; }
+.ctree-top > span { font-size: 0.8125rem; font-weight: 700; color: #3f5878; }
+.ctree-legend { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.75rem; font-weight: 700; color: #3f5878; align-items: center; }
+.ctree-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -2px; }
+.ctree-legend i.is-earned { background: #2563eb; }
+.ctree-legend i.is-locked { background: #ffffff; border: 2px dashed #b3c5da; }
+.ctree-legend i.is-new { background: #10b981; }
+.ctree-scroll { overflow-x: auto; }
+.ctree-svg { display: block; margin: 0 auto; width: 100%; height: auto; min-width: 880px; }
+
+/* Cycle progress (Badges > Badges tab, Dashboard): one star-gauge bar for the cycle on screen */
+.cpg { background: rgba(246, 250, 255, 0.94); border: 1px solid rgba(157, 183, 213, 0.6); border-radius: var(--radius-lg); padding: 16px 20px 14px; margin: 0 0 18px; min-width: 0; }
+.cpg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+.cpg-head b { font-size: 1.0625rem; font-weight: 800; color: #0f2747; }
+.cpg-head span { font-size: 0.8125rem; font-weight: 700; color: #3f5878; min-width: 0; overflow-wrap: anywhere; }
+.cpg-gauge { margin: 14px 18px 0; }
+
+/* Badges page: the cycle progress sits on the tabs' line, filling the space to their right */
+.cap-toprow { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; margin-bottom: -18px; }      /* the bar is lifted 14px, so the content below follows it up (and a little more) */
+.cap-toprow .gl-tabs { margin: 0; flex: 0 0 auto; }
+.cap-toprow .cpg { flex: 0 1 min(100%, 520px); margin: 0 0 0 auto; padding: 10px 18px 6px; position: relative; top: -14px; }
+.cap-toprow .cpg-gauge { margin-top: 6px; }
+.cap-toprow .db-cycleline { margin: 0; }
+
+/* Global progress panel (Dashboard): the band's mandatory badges over all cycles */
+.gp-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.gp-head b { font-family: var(--font-family-mono); font-size: 1.5rem; font-weight: 800; color: #0f2747; }
+.gp-head span { font-size: 0.8125rem; font-weight: 700; color: #3f5878; }
+.gp-gauge { margin: 14px 18px 12px; }
+.gp-rows { display: grid; gap: 10px; }
+.gp-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 56px; align-items: center; gap: 12px; }
+.gp-name { font-size: 0.875rem; font-weight: 800; color: #17345c; }
+.gp-bar { height: 8px; border-radius: 999px; background: #dbe7f5; overflow: hidden; }
+.gp-bar i { display: block; height: 100%; border-radius: 999px; background: #10b981; }
+.gp-n { text-align: right; font-family: var(--font-family-mono); font-size: 0.875rem; font-weight: 800; color: #0f2747; }

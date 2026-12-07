@@ -5,7 +5,7 @@ from html import escape
 from typing import Any, Dict, List, Optional
 
 from starapp.band_criteria import (BAND_LABELS, BADGE_SLOTS, CLIENT_OUTCOME_KRAS, CONTRIBUTION_KPIS, EARNING_KPIS, GOAL_PATTERN, POWERS, ROLE_FOCUS, ROLE_NAMES,
-                                   STARS_PER_BADGE, kpi_share, role_order)
+                                   STARS_PER_BADGE, cycle_slot, cycle_slot_label, cycle_year_label, kpi_share, minimum_badges_text, role_order, split_badges)
 from starapp.cycles import _nice
 from starapp.ratings import KEYS, LABELS
 from starapp.star_ui import star_cell
@@ -50,18 +50,41 @@ def render_self_rate_button(ctx: Dict[str, Any], subject_id: str) -> str:
 def render_goal_actions(*buttons: str) -> str:
     """Self Rate + Band criteria, in the same line as the Learning / Earning / Contribution pills."""
     inner = "".join(b for b in buttons if b)
-    return f'<span class="gl-sep" aria-hidden="true"></span><div class="gl-acts" role="group" aria-label="Rating and band criteria">{inner}</div>' if inner else ""
+    return f'<div class="gl-acts" role="group" aria-label="Rating and band criteria">{inner}</div>' if inner else ""
 
 
-def render_cycle_picker(options: List[Any], selected_id: str) -> str:
-    """The cycle dropdown of Set Goals: the active cycle and every previous one. Choosing one reloads the page for that cycle (read-only when it has ended)."""
-    opts = "".join(f'<option value="{escape(cid)}"{" selected" if cid == selected_id else ""}>{escape(label)}</option>' for cid, label in options)
-    return (f'<label class="gl-cyc"><span class="gl-cyc-ico">{get_icon("calendar", 16)}</span><span class="gl-cyc-cap">Cycle</span>'
-            f'<span class="liquid-select-wrapper gl-cyc-wrap"><select class="liquid-glass-control liquid-glass-select gl-cyc-select" aria-label="Choose a cycle" '
-            f'onchange="window.StarAppBridge.dispatchAction(\'select_cycle\', this.value)">{opts}</select></span></label>')
+def render_year_cycle_picker(cycles: List[Any], selected_id: str) -> str:
+    """Set Goals and Dashboard: two dropdowns. 'Performance year' (2026 - 2027 ...) and 'Cycle' = the cycles created for that year, e.g. 'H1 - Apr-Sep - Cycle 1 (Jul-Dec 2026)'.
+    Choosing a year opens its ongoing cycle (or, for a finished year, its last one); choosing a cycle opens it. Both use the `select_cycle` action, so the choice
+    filters every cosmonaut page (they all read the same effective cycle). Cycles that have not started are never offered."""
+    started = [c for c in cycles if getattr(c, "status", "") != "upcoming"]
+    if not started:
+        return ""
+    by_year: Dict[str, List[Any]] = {}
+    for c in sorted(started, key=lambda c: str(c.start_date)):
+        by_year.setdefault(cycle_year_label(c.start_date) or "-", []).append(c)
+
+    def current_of(year: str) -> Any:
+        running = [c for c in by_year[year] if getattr(c, "status", "") in ("active", "evaluating")]
+        return (running or by_year[year][-1:])[0]
+
+    shown = next((c for c in started if c.id == selected_id), None) or max(started, key=lambda c: str(c.start_date))
+    year = cycle_year_label(shown.start_date) or "-"
+    year_opts = "".join(f'<option value="{escape(current_of(y).id)}"{" selected" if y == year else ""}>{escape(y)}</option>' for y in sorted(by_year, reverse=True))
+    cycle_opts = "".join(f'<option value="{escape(c.id)}"{" selected" if c.id == shown.id else ""}>{escape(cycle_slot_label(cycle_slot(c.start_date)))} &middot; {escape(c.name)}</option>'
+                         for c in by_year[year])
+
+    def field(cap: str, icon: str, aria: str, opts: str, wrap_cls: str = "") -> str:
+        return (f'<label class="cyp-year"><span class="cyp-ico">{get_icon(icon, 16)}</span><span class="cyp-cap">{cap}</span>'
+                f'<span class="liquid-select-wrapper cyp-wrap {wrap_cls}"><select class="liquid-glass-control liquid-glass-select cyp-sel" aria-label="{aria}" '
+                f'onchange="window.StarAppBridge.dispatchAction(\'select_cycle\', this.value)">{opts}</select></span></label>')
+
+    live = getattr(shown, "status", "") in ("active", "evaluating")
+    chip = f'<span class="cyp-chip {"is-live" if live else "is-ended"}">{"Active" if live else "Closed"}</span>'
+    return f'<div class="cyp">{field("Performance year", "calendar", "Performance year", year_opts)}{field("Cycle", "clock", "Cycle of the performance year", cycle_opts, "is-cycle")}{chip}</div>'
 
 
-def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[str, int]) -> str:
+def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[str, int], slot: int = 1) -> str:
     """The owner's PDF for THIS person's band, laid out like an official document: a title block, the weightage table, then ONE numbered section for the
     open tab (1 Learning, 2 Earning, 3 Contribution) made of aligned tables. Shown beside the goal form so goals can be matched to it."""
     band = str(band or "").upper()
@@ -93,13 +116,24 @@ def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[st
         else:
             need = {p: sum(1 for _c, pw, _n in slots if pw == p) for p in POWERS}
             total = len(slots)
+            this, other = split_badges(band, slot), split_badges(band, 2 if slot == 1 else 1)
             nb = BAND_LABELS.get(f"B{int(band[1:]) + 1}", {}) if band[1:].isdigit() and int(band[1:]) < 6 else {}
             facts = kv([
-                ("This cycle", f"{_num(w)} stars ({w}% of 100) = {_num(w / STARS_PER_BADGE)} badges, at {STARS_PER_BADGE} stars a badge"),
+                ("This cycle", f"{cycle_slot_label(slot)}: {sum(this.values())} of the {total} badges (Tech {this['Tech']}, Domain {this['Domain']}, Leadership {this['Leadership']}); "
+                               f"the other {sum(other.values())} are set in the next cycle"),
                 (f"To move up{(' to ' + nb.get('title', '')) if nb else ''}",
-                 f"{total} badges: {need['Tech']} Tech, {need['Domain']} Domain, {need['Leadership']} Leadership = {total * STARS_PER_BADGE} stars, over your cycles"),
+                 f"{total} badges: {need['Tech']} Tech, {need['Domain']} Domain, {need['Leadership']} Leadership, over your two cycles"),
                 ("Pass mark", "75%+ on each badge, within the agreed timeline"),
             ])
+            split_rows = "".join(
+                f'<tr><th scope="row">{p}</th><td{ON if slot == 1 else ""}>{split_badges(band, 1)[p]}</td><td{ON if slot == 2 else ""}>{split_badges(band, 2)[p]}</td><td>{need[p]}</td></tr>'
+                for p in POWERS)
+            split_tbl = (f'<h5 class="bc-sub">{num}.2 Badges to set in each cycle</h5><div class="bc-table-wrap"><table class="bc-dt bc-split" aria-label="Badges per cycle">'
+                         f'<thead><tr><th scope="col">Power</th><th scope="col"{ON if slot == 1 else ""}>{escape(cycle_slot_label(1))}</th><th scope="col"{ON if slot == 2 else ""}>{escape(cycle_slot_label(2))}</th>'
+                         f'<th scope="col">Year</th></tr></thead><tbody>{split_rows}</tbody>'
+                         f'<tfoot><tr><th scope="row">Total</th><td{ON if slot == 1 else ""}>{sum(split_badges(band, 1).values())}</td><td{ON if slot == 2 else ""}>{sum(split_badges(band, 2).values())}</td>'
+                         f'<td>{total}</td></tr></tfoot></table></div>'
+                         f'<p class="bc-fine">The minimum of each Power is shared equally between the two cycles; when it is odd, the extra badge goes to Cycle 1 or Cycle 2 in turn so the two cycles stay equal.</p>')
             rows, n = [], 0
             for p in POWERS:
                 if not need[p]:
@@ -109,7 +143,7 @@ def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[st
                     if pw == p:
                         n += 1
                         rows.append(f'<tr class="bc-slot"><td class="c-no">{n}</td><td>{escape(name)}</td><td class="c-code">{escape(c)}</td></tr>')
-            badges = (f'<h5 class="bc-sub">{num}.2 Mandatory badges</h5><div class="bc-table-wrap"><table class="bc-dt"><thead><tr><th class="c-no" scope="col">No.</th>'
+            badges = (f'<h5 class="bc-sub">{num}.3 Mandatory badges</h5><div class="bc-table-wrap"><table class="bc-dt"><thead><tr><th class="c-no" scope="col">No.</th>'
                       f'<th scope="col">Badge</th><th class="c-code" scope="col">Capabilities</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
                       f'<p class="bc-fine">Period achievement = badges earned with 75%+ within time &divide; badges allocated.</p>')
             order = role_order(band, track)
@@ -118,12 +152,12 @@ def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[st
                 role = ROLE_NAMES.get(str(track).upper(), "your role")
                 art = "an" if role[:1].lower() in "aeiou" else "a"
                 orows = "".join(f'<tr><td class="c-no">{i}</td><td>{escape(nme)}</td><td class="c-code">{escape(c)}</td></tr>' for i, (c, nme) in enumerate(order, 1))
-                role_html = (f'<h5 class="bc-sub">{num}.3 Suggested order for {art} {escape(role)}</h5>'
+                role_html = (f'<h5 class="bc-sub">{num}.4 Suggested order for {art} {escape(role)}</h5>'
                              f'<p class="bc-fine is-first">{escape(ROLE_FOCUS.get(str(track).upper(), ""))}</p>'
                              f'<div class="bc-table-wrap"><table class="bc-dt"><thead><tr><th class="c-no" scope="col">Order</th><th scope="col">Badge</th>'
                              f'<th class="c-code" scope="col">Capabilities</th></tr></thead><tbody>{orows}</tbody></table></div>'
                              f'<p class="bc-fine">A guide only: every mandatory badge above is still required.</p>')
-            body = f'<h5 class="bc-sub">{num}.1 Summary</h5>{facts}{badges}{role_html}'
+            body = f'<p class="bc-note is-first">{escape(minimum_badges_text(band))}</p><h5 class="bc-sub">{num}.1 Summary</h5>{facts}{split_tbl}{badges}{role_html}'
     else:
         kpis = (EARNING_KPIS if tab == "earning" else CONTRIBUTION_KPIS).get(band, [])
         share = kpi_share(w, len(kpis))
@@ -145,32 +179,6 @@ def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[st
 
 
 # ============================================================================================================== global band progress
-def render_band_progress_card(p: Dict[str, Any], pending: Optional[Dict[str, Any]] = None, compact: bool = False) -> str:
-    """The first thing a cosmonaut sees: how far the person is from the next band, carried across cycles, drawn as a race from the current band to the next one."""
-    if not p or p.get("status") == "none":
-        return ""
-    band, title = p["band"], p.get("title", "")
-    if p["status"] == "top":
-        return (f'<section class="bc-progress is-top" aria-label="Band progress"><div class="bc-pg-head"><span class="bc-pg-ico">{get_icon("award", 20)}</span>'
-                f'<div><div class="bc-pg-title" role="heading" aria-level="3">Band progress</div>'
-                f'<div class="bc-pg-sub">{escape(band)} &middot; {escape(title)}: you are in the top band, there is no next band.</div></div></div></section>')
-    pct = max(0, min(100, int(p["pct"])))
-    chips = "".join(
-        f'<span class="bc-pw{" is-done" if p["earned"][pw] >= p["need"][pw] else ""}" title="{pw}: {p["earned"][pw]} of {p["need"][pw]} mandatory badges">'
-        f'<b>{p["earned"][pw]} / {p["need"][pw]}</b>{pw}</span>' for pw in POWERS if p["need"][pw])
-    msg = ""
-    if pending:
-        msg = f'<div class="bc-pg-msg is-pending">{get_icon("clock", 15)}<span>You move to {escape(pending["to_band"])} when the next cycle starts.</span></div>'
-    elif p["status"] == "ready":
-        msg = f'<div class="bc-pg-msg is-ready">{get_icon("check_circle", 15)}<span>Every mandatory badge earned: your move to {escape(p["next_band"])} awaits the Guardian.</span></div>'
-    return (f'<section class="bc-progress bc-race{" is-compact" if compact else ""}" aria-label="Band progress">'
-            f'<div class="bcr-track">'
-            f'<div class="bcr-end"><b>{escape(band)}</b><span>{escape(title)}</span></div>'
-            f'<div class="bcr-lane">{star_cell({"actual": p["stars"], "target": p["stars_need"], "pct": pct, "over": False}, "Band progress")}</div>'
-            f'<div class="bcr-end is-finish"><span class="bcr-flag">{get_icon("flag", 15)}</span><b>{escape(p["next_band"])}</b><span>{escape(p["next_title"])}</span></div>'
-            f'</div><div class="bc-pws">{chips}</div>{msg}</section>')
-
-
 def render_progress_mini(p: Dict[str, Any]) -> str:
     """A compact version for the Guardian's table cell."""
     if not p or p.get("status") == "none":

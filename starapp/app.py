@@ -16,19 +16,20 @@ from starapp.models import (
 )
 from starapp.storage import store, StorageWriteError
 from starapp.pagination import bind_page_state, reset_page_state
-from starapp.star_ui import describe_star_events
+from starapp.star_ui import describe_star_events, render_cycle_progress
 from starapp.cycles import (
     compute_cycle_candidate_performance, calculate_and_save_cycle_appraisals,
-    finalize_and_close_cycle, create_new_six_month_cycle, activate_cycle, schedule_cycle, cycles_still_running, compute_star_metrics,
+    finalize_and_close_cycle, create_new_six_month_cycle, activate_cycle, schedule_cycle, schedule_cycle_year, cycles_still_running, compute_star_metrics,
     close_overdue_cycles, update_cycle_dates
 )
 from starapp.clock import today_ist_iso
-from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_move, pending_moves_by_user,
+from starapp.cycle_progress import learning_plan
+from starapp.band_criteria import cycle_slot, power_group
+from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_moves_by_user,
                                    can_be_promoted)
 from starapp.ratings import rating_context, submit_rating, manager_of, KEYS as RATING_KEYS, LABELS as RATING_LABELS
-from starapp.carry_forward import carry_forward_if_needed, is_carried
-from starapp.views_band import (render_criteria_toggle, render_band_criteria_panel, render_band_progress_card, render_rating_controls, render_rating_modal,
-                                render_self_rate_button, render_goal_actions, render_cycle_picker,
+from starapp.views_band import (render_criteria_toggle, render_band_criteria_panel, render_rating_controls, render_rating_modal,
+                                render_self_rate_button, render_goal_actions, render_year_cycle_picker,
                                 render_rating_summary, render_promote_confirm_modal, render_candidate_ratings, _scores_line)
 from starapp.assessment import (
     validate_rubric_scores, calculate_assessment_totals,
@@ -75,7 +76,8 @@ from starapp.mapping_data import (
     get_consecutive_review_days, get_working_days_between, parse_iso_date
 )
 from starapp.capabilities import build_capability_map
-from starapp.views_capabilities import render_badges_page, render_previous_cycle_section
+from starapp.views_capabilities import render_badges_page
+from starapp.views_capability_tree import render_capability_tree
 from starapp.views_cosmonaut import (
     render_cosmonaut_sidebar, render_cosmonaut_dashboard,
     render_cosmonaut_profile, render_gamified_roadmap,
@@ -354,7 +356,6 @@ class StarAppController:
             except Exception as e:
                 print(f"[Controller] Session restore error: {e}")
 
-        self._carry_forward_unfinished()
         self._get_effective_cycle_id()
         self.sync_storage(force_data=True)
         self._last_render_source = "initialize"
@@ -783,7 +784,7 @@ class StarAppController:
         # the Guardian's final decision on a submission can be undone only by the Guardian
         "open_revoke_decision_confirm", "revoke_guardian_decision",
         # cycles & appraisals (salary / hike / promotion)
-        "activate_cycle", "create_six_month_cycle", "save_cycle", "open_cycle_metrics_modal", "calculate_cycle_appraisals",
+        "activate_cycle", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal", "calculate_cycle_appraisals",
         "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion", "reset_demo_data",
         # badge authoring & publication
         "save_generated_badge", "create_badge", "save_badge_edits", "send_badge_review_request", "cancel_badge_reviewer", "manage_badge_reviewer",
@@ -841,7 +842,7 @@ class StarAppController:
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
         "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
-        "select_cycle", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "open_cycle_metrics_modal",
+        "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
         "toggle_goals_criteria", "open_rating_modal",
         "view_cycle_candidate_detail", "filter_cycle_performance",
@@ -952,19 +953,10 @@ class StarAppController:
         except Exception as exc:  # the sweep must never block the action the user actually asked for
             print(f"[Controller] cycle auto-close sweep failed: {exc!r}")
 
-    def _carry_forward_unfinished(self):
-        """Badges not completed in a cycle that has closed move on into the running cycle (carry_forward.py): the closed cycle keeps only what was completed."""
-        try:
-            if carry_forward_if_needed(store):
-                self.sync_storage(force_data=True)
-        except Exception as exc:  # never block the action the user asked for
-            print(f"[Controller] carry-forward failed: {exc!r}")
-
     def handle_event(self, action: str, payload_json: str = "{}"):
         self._expire_overdue_mapping_requests()
         self._expire_overdue_badge_reviews()
         self._close_overdue_cycles()
-        self._carry_forward_unfinished()
         self._follow_active_cycle()
         if action in self._GUARDIAN_ONLY_ACTIONS and not self._is_guardian_user():
             self.set_flash("You do not have permission to perform that action.", "error")
@@ -1941,7 +1933,11 @@ class StarAppController:
             self.set_flash("StarApp demo data has been restored to factory default.", "success")
 
         # --- 6-Month Cycle & Performance Management Actions ---
+        elif action == "select_cycle_year":                                  # the cycles page shows one performance year (its H1 and H2) at a time
+            self.cycles_year = str(payload.get("year", "") if isinstance(payload, dict) else payload or "").strip().strip('"')[:11]
+
         elif action == "select_cycle":
+            self.cycles_year = ""                                            # opening a cycle makes the page follow that cycle's year
             c_id = payload if isinstance(payload, str) else payload.get("cycle_id", "")
             c_id = str(c_id).strip().replace('"', '')
             cyc = store.get_cycle(c_id)
@@ -2039,6 +2035,22 @@ class StarAppController:
             ok, msg, new_cyc = schedule_cycle(store, p_dict.get("name", ""), p_dict.get("code", ""), p_dict.get("start_date", ""), p_dict.get("end_date", ""),
                                               created_by=self.current_user.id if self.current_user else "guardian_1",
                                               rating_start=str(p_dict.get("rating_start", "") or ""))
+            if ok:
+                self.active_modal = None
+                self.modal_payload = {}
+                self.current_view = "g_cycles"
+                self.set_flash(msg, "success")
+                self.sync_storage(force_data=True)
+            else:
+                self.set_flash(msg, "error")                                # the dialog stays open so nothing typed is lost
+
+        elif action == "pick_cycle_year":                                    # the New cycle dialog: another performance year -> its dates are filled in again
+            self.modal_payload = {"year": str(payload.get("year", "") if isinstance(payload, dict) else payload or "").strip().strip('"')[:11]}
+
+        elif action == "save_cycle_year":
+            p_dict = payload if isinstance(payload, dict) else {}
+            halves = [{"start_date": p_dict.get(f"h{n}_start", ""), "end_date": p_dict.get(f"h{n}_end", ""), "rating_start": p_dict.get(f"h{n}_rating", "")} for n in (1, 2)]
+            ok, msg, _saved = schedule_cycle_year(store, str(p_dict.get("year", "")), halves, created_by=self.current_user.id if self.current_user else "guardian_1")
             if ok:
                 self.active_modal = None
                 self.modal_payload = {}
@@ -2255,7 +2267,7 @@ class StarAppController:
 
         elif action == "select_badges_tab":
             tab = str(payload if isinstance(payload, str) else (payload.get("tab", "") if isinstance(payload, dict) else "")).strip().strip('"')
-            if tab in ("capabilities", "badges"):
+            if tab in ("capabilities", "badges", "tree"):
                 self.cosmonaut_badges_tab = tab
 
         elif action == "toggle_goals_criteria":
@@ -4876,11 +4888,17 @@ if __name__ == "__main__":
             if len(title) < 3 or len(title) > 120:
                 self.set_flash("A goal needs a short title (3-120 characters).", "error")
                 return
+            power = ""
+            if category == "learning" and str(p.get("power", "")).strip():
+                power = power_group(p.get("power", ""))                  # a Learning goal names the Power of its badge; only Tech / Domain / Leadership are accepted
+                if not power:
+                    self.set_flash("Choose the Power of the badge: Tech, Domain or Leadership.", "error")
+                    return
             if store.count_goals(user.id, category, active_cid) >= 30:
                 self.set_flash("You already have 30 goals in this section - complete some first.", "warning")
                 return
             cyc = store.get_cycle(active_cid)
-            goal = store.add_goal(f"goal_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}", user.id, category, title, getattr(cyc, "end_date", "") or "")
+            goal = store.add_goal(f"goal_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}", user.id, category, title, getattr(cyc, "end_date", "") or "", criteria=power)
             mgr = store.get_user_by_id(goal.get("manager_id", ""))
             self._goal_notify(goal.get("manager_id", ""), f"Goal awaiting approval: {user.name}", f"{user.name} added a {category} goal: \"{title}\".")
             self.cosmonaut_goals_tab = category
@@ -6505,8 +6523,8 @@ if __name__ == "__main__":
                 body = render_goal_proof_modal(goal, _pn, _pd, verify=(self.active_modal == "goal_verify" and goal["manager_id"] == me_id and goal["status"] == "in_review"))
 
         elif self.active_modal == "create_cycle_modal":
-            title = "New Cycle"
-            body = render_create_cycle_modal(store.get_all_cycles())
+            title = "New performance cycle"
+            body = render_create_cycle_modal(store.get_all_cycles(), year=(self.modal_payload or {}).get("year", "") if isinstance(self.modal_payload, dict) else "")
 
         elif self.active_modal == "cycle_metrics_modal":
             title = "Metrics"
@@ -7127,7 +7145,8 @@ if __name__ == "__main__":
                     pending_moves=pending_moves_by_user(store),
                     show_promote=(effective_cid == self._latest_cycle_id()),
                     rating_info=({"self": store.rating_counts(effective_cid)["self"], "manager": store.rating_counts(effective_cid)["manager"], "people": len(cand_rows),
-                                  "rateable": store.count_rateable_by_manager(effective_cid)} if getattr(sel_cyc, "rating_start", "") else None)
+                                  "rateable": store.count_rateable_by_manager(effective_cid)} if getattr(sel_cyc, "rating_start", "") else None),
+                    year_filter=getattr(self, "cycles_year", "")
                 )
 
         else:  # Cosmonaut Portal
@@ -7200,17 +7219,12 @@ if __name__ == "__main__":
             elif self.current_view == "c_submission":
                 page_title = "Badges & Technical Milestones"
                 cap_map = build_capability_map(store, self.current_user.id)
-                _cid = store.get_effective_read_cycle_id()
-                _own = [b for b in assigned_badges if not is_carried(store, b, _cid)]
-                _carried = [b for b in assigned_badges if is_carried(store, b, _cid)]
                 _grid_of = lambda badges: render_cosmonaut_submission_workspace(badges, self.cosmonaut_submission_badge_id, user_subs, current_user=self.current_user, store=store, expanded_badge_id=None, grid_only=True)
-                _grid = ""
-                if self.cosmonaut_badges_tab == "badges":
-                    _grid = _grid_of(_own) if (_own or not _carried) else ""
-                    if _carried:                                          # unfinished badges of a closed cycle: a section INSIDE the Badges tab
-                        _grid += render_previous_cycle_section(_grid_of(_carried), len(_carried))
-                main_content_html = render_badges_page(self.cosmonaut_badges_tab, len(_own) + len(_carried), cap_map, _grid, name=getattr(self.current_user, "name", ""), user_id=self.current_user.id,
-                                                    progress_html=render_band_progress_card(band_progress_for(store, self.current_user), pending_move(store, self.current_user.id)))
+                main_content_html = render_badges_page(self.cosmonaut_badges_tab, len(assigned_badges), cap_map, _grid_of(assigned_badges) if self.cosmonaut_badges_tab == "badges" else "",
+                                                       name=getattr(self.current_user, "name", ""), user_id=self.current_user.id,
+                                                       tree_html=render_capability_tree(self.current_user, cap_map) if self.cosmonaut_badges_tab == "tree" else "",
+                                                       n_caps=cap_map["summary"]["capabilities"],
+                                                       progress_html=render_cycle_progress(store, self.current_user))
 
             elif self.current_view == "c_badge_detail":
                 target_badge = (
@@ -7290,22 +7304,20 @@ if __name__ == "__main__":
                 _wts = store.get_kra_weightages().get(_band, {"learning": 0, "earning": 0, "contribution": 0})
                 _extras = render_goal_actions(render_self_rate_button(rating_context(store, _gcyc, _me.id, _me.id, self._today_ist_iso()), _me.id),
                                               render_criteria_toggle(self.goals_criteria_open))
-                _panel = render_band_criteria_panel(_band, self._track_code(_me), self.cosmonaut_goals_tab, _wts) if self.goals_criteria_open else ""
-                # the cycle dropdown: the active cycle first, then every previous one (newest first); upcoming cycles are not shown
-                _started = [c for c in store.get_all_cycles() if getattr(c, "status", "") != "upcoming"]
-                _started.sort(key=lambda c: (0 if getattr(c, "status", "") in ("active", "evaluating") else 1, [-ord(ch) for ch in str(c.start_date)]))
-                _picker = render_cycle_picker([(c.id, f"{c.name} ({'Active' if getattr(c, 'status', '') in ('active', 'evaluating') else 'Previous'})") for c in _started], _gcid)
+                _panel = render_band_criteria_panel(_band, self._track_code(_me), self.cosmonaut_goals_tab, _wts, cycle_slot(getattr(_gcyc, "start_date", ""))) if self.goals_criteria_open else ""
+                _picker = render_year_cycle_picker(store.get_all_cycles(), _gcid)       # performance year + Current / Previous cycle
                 main_content_html = render_cosmonaut_goals(
                     store.get_goals(self.current_user.id, _gcid), self.cosmonaut_goals_tab,
                     cycle_name=getattr(_gcyc, "name", "") or "", cycle_end=getattr(_gcyc, "end_date", "") or "",
                     editable=(_gcid == store.get_active_cycle_id() and getattr(_gcyc, "status", "") in ("active", "evaluating")),
                     manager_name=_gmgr.name if _gmgr else "your reporting manager", summary=store.goal_summary(self.current_user.id, _gcid),
                     rating_start=getattr(_gcyc, "rating_start", "") or "", rating_end=getattr(_gcyc, "rating_end", "") or "", today_iso=self._today_ist_iso(),
-                    extras_html=_extras, criteria_panel_html=_panel, cycle_picker_html=_picker, cycle_status=getattr(_gcyc, "status", ""))
+                    extras_html=_extras, criteria_panel_html=_panel, cycle_picker_html=_picker, cycle_status=getattr(_gcyc, "status", ""),
+                    learning_plan=learning_plan(store, _me, _gcid))
 
             elif self.current_view == "c_insights":
                 page_title = "Dashboard"
-                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user))
+                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user), render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id()))
 
             elif self.current_view == "c_reportees":
                 page_title = "Direct Reports"

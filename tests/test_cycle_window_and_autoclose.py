@@ -162,9 +162,10 @@ class TestSavingWithTheWindow(Base):
         self.g.handle_event("open_create_cycle_modal", "{}")
         self.g.render()
         h = self.g.last_rendered_regions["modalHtml"]
-        self.assertIn('id="new-cycle-rating"', h)
+        for half in ("h1", "h2"):
+            self.assertIn(f'id="new-{half}-rating"', h)
+            self.assertIn(f'id="new-{half}-rating-range"', h)
         self.assertIn("Rating window (7 days)", h)
-        self.assertIn('id="new-cycle-rating-range"', h)
 
     def test_a_cycle_without_a_window_never_starts_and_never_cuts_the_running_cycle_short(self):
         running = store.get_active_cycle_id()
@@ -336,7 +337,7 @@ class TestWhatEveryoneSees(Base):
         h = _page(c, "c_goals")
         for gone in ("Cycle ends", "Cycle ended", "Rating opens", "Rating window open now", "Rating window ended"):
             self.assertNotIn(gone, h, gone)                                      # the two chips are gone: only the cycle dropdown is left
-        self.assertIn("gl-cyc-select", h)
+        self.assertIn("cyp-sel", h)
         self.assertIn("opens on 20 Dec 2026", h)                                 # the window is told in the Self Rate tooltip
         for today, text in (("2026-12-22", "Rate this cycle"), ("2026-12-28", "The rating window has ended")):
             with mock.patch.dict(os.environ, {"STARAPP_FAKE_TODAY": today}):

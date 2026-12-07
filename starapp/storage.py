@@ -470,7 +470,6 @@ class DataStore:
 
     def reset_to_seed(self):
         """Resets SQLite database and in-memory cache to the baseline 5-badge cohort dataset."""
-        self._carry_forward_key = None                  # the seed has unfinished work in a closed cycle again: carry it forward once more
         self.db.clear_all_tables()
         seed_data = get_initial_seed_data()
         self.db.migrate_from_dict(seed_data)
@@ -1007,13 +1006,6 @@ class DataStore:
         grouped: Dict[str, List[Badge]] = {}
         for b in self.badges.values():
             grouped.setdefault(getattr(b, "cycle_id", DEFAULT_CYCLE_ID) or DEFAULT_CYCLE_ID, []).append(b)
-        # a badge carried forward (see carry_forward.py) is also listed in the cycle its unfinished timelines moved to
-        for t in self.timelines.values():
-            b = self.badges.get(t.badge_id)
-            if b is not None and t.cycle_id and t.cycle_id != (getattr(b, "cycle_id", DEFAULT_CYCLE_ID) or DEFAULT_CYCLE_ID):
-                lst = grouped.setdefault(t.cycle_id, [])
-                if b not in lst:
-                    lst.append(b)
         return grouped
 
     def _sync_badges_from_db(self):
@@ -1292,15 +1284,11 @@ class DataStore:
         }
         ids_mapped = ids_mapped or set()
         ids_assigned = ids_assigned or set()
-        # Only published badges (or ones already certified) are visible to the cosmonaut. A pair whose timeline moved to another cycle (carried forward)
-        # is no longer part of this one.
-        def _here(b: Badge) -> bool:
-            tl = self.timelines.get(f"{b.id}_{cosmo_id}")
-            return tl is None or not tl.cycle_id or tl.cycle_id == target_cid
+        # Only published badges (or ones already certified) are visible to the cosmonaut, and only those of THIS cycle: a cycle keeps its own data.
         return [
             b for b in cycle_badges
             if (getattr(b, "is_published", False) or b.id in approved_hist_ids)
-            and (b.id in ids_assigned or b.id in ids_mapped) and _here(b)
+            and (b.id in ids_assigned or b.id in ids_mapped)
         ]
 
     # --- Timelines ---

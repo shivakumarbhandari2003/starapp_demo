@@ -7,6 +7,7 @@ Single source for what is fixed per band:
 
 The weightages (Learning / Earning / Contribution) are NOT here: they live in the table `kra_weightages` (seeded from `database.KRA_SEED`).
 Nothing in this module touches the database."""
+import re
 from typing import Dict, List, Optional, Tuple
 
 POWERS = ("Tech", "Domain", "Leadership")
@@ -200,3 +201,68 @@ def role_order(band: str, track: str) -> List[Tuple[str, str]]:
 def kpi_share(weight_pct: float, n_kpis: int) -> float:
     """Each KPI of a band carries the same share of that band's weightage (B1 Earning 30 % / 5 KPIs = 6.00 %)."""
     return round(float(weight_pct) / n_kpis, 2) if n_kpis else 0.0
+
+
+# ---------------------------------------------------------------------------------------------------------------------------- the two halves of a year
+# A band's mandatory badges are earned over ONE PERFORMANCE YEAR = two six-month cycles, so a cosmonaut sets half of them in each (owner, 2026-12-07). The year runs
+# April-March and is named like "2026 - 2027": H1 = Apr-Sep, H2 = Oct-Mar. A cycle's half is read from its start month, so any cycle the Guardian saves lands in one of the two.
+CYCLE_SLOTS: Dict[int, Tuple[str, str]] = {1: ("Apr", "Sep"), 2: ("Oct", "Mar")}
+_H1_START_MONTHS = (4, 5, 6, 7, 8, 9)
+
+
+def cycle_slot(start_date: str) -> int:
+    """1 (H1) for a cycle that starts in Apr-Sep, 2 (H2) for one that starts in Oct-Mar (a bad date counts as H1)."""
+    try:
+        month = int(str(start_date)[5:7])
+    except (TypeError, ValueError):
+        return 1
+    return 1 if month in _H1_START_MONTHS else 2
+
+
+def cycle_slot_label(slot: int) -> str:
+    slot = slot if slot in CYCLE_SLOTS else 1
+    first, last = CYCLE_SLOTS[slot]
+    return f"H{slot} \u00b7 {first}\u2013{last}"
+
+
+def cycle_year_label(start_date: str) -> str:
+    """The performance year a cycle belongs to, e.g. '2026 - 2027' for a cycle starting in Apr 2026 - Mar 2027 ('' for a bad date)."""
+    try:
+        y, m = int(str(start_date)[:4]), int(str(start_date)[5:7])
+    except (TypeError, ValueError):
+        return ""
+    y = y if m >= 4 else y - 1
+    return f"{y} - {y + 1}"
+
+
+def year_cycle_dates(label: str) -> Optional[Tuple[Tuple[str, str], Tuple[str, str]]]:
+    """((H1 start, H1 end), (H2 start, H2 end)) of a year label like '2026 - 2027': 1 Apr - 30 Sep 2026 and 1 Oct 2026 - 31 Mar 2027. None when the label is not 'YYYY - YYYY+1'."""
+    m = re.fullmatch(r"(\d{4})\s*-\s*(\d{4})", str(label or "").strip())
+    if not m or int(m.group(1)) + 1 != int(m.group(2)):
+        return None
+    y = int(m.group(1))
+    return (f"{y}-04-01", f"{y}-09-30"), (f"{y}-10-01", f"{y + 1}-03-31")
+
+
+def split_badges(band: str, slot: int) -> Dict[str, int]:
+    """The badges to set in cycle `slot` (1 or 2): each Power's minimum split 50/50. A Power with an odd minimum gives its extra badge to H1 the first time,
+    to H2 the next time, and so on in the order Tech, Domain, Leadership, so the two cycles stay as equal as possible
+    (B1 12 = 6 + 6: Tech 3 + 2, Domain 2 + 3, Leadership 1 + 1; B5 5 = 3 + 2: the only odd Power, Leadership, gives its extra badge to H1)."""
+    need = min_badges(band)
+    out: Dict[str, int] = {}
+    extra_to_cycle_1 = True
+    for p in POWERS:
+        half, odd = divmod(need[p], 2)
+        out[p] = half + (1 if odd and (extra_to_cycle_1 == (slot == 1)) else 0)
+        if odd:
+            extra_to_cycle_1 = not extra_to_cycle_1
+    return out
+
+
+def minimum_badges_text(band: str) -> str:
+    """The PDF's sentence for a band's Learning criteria, e.g. 'Minimum badges: Tech 5, Domain 5, Leadership 2 (12 total). Each badge must score 75% or more within the agreed timeline.'"""
+    need = min_badges(band)
+    if not sum(need.values()):
+        return "No Learning weightage at this band. Badges are optional."
+    return (f"Minimum badges: Tech {need['Tech']}, Domain {need['Domain']}, Leadership {need['Leadership']} ({sum(need.values())} total). "
+            "Each badge must score 75% or more within the agreed timeline.")

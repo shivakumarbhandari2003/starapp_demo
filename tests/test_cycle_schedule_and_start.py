@@ -32,17 +32,17 @@ class CycleCase(unittest.TestCase):
 
 
 class TestSavingACycle(CycleCase):
-    def test_new_cycle_dialog_has_name_id_two_dates_and_the_rating_window(self):
+    def test_new_cycle_dialog_is_a_performance_year_with_two_halves(self):
         self.g.handle_event("open_create_cycle_modal", "{}")
         self.g.render()
         h = self.g.last_rendered_regions["modalHtml"]
-        for field in ("new-cycle-name", "new-cycle-code", "new-cycle-start", "new-cycle-end", "new-cycle-rating"):
+        for field in ("new-cycle-year", "new-h1-start", "new-h1-end", "new-h1-rating", "new-h2-start", "new-h2-end", "new-h2-rating"):
             self.assertIn(f'id="{field}"', h)
-        for gone in ("new-cycle-notes", "new-cycle-clone", "new-cycle-auto-close", "Focus Goals", "Curriculum Setup", "Launch Cycle"):
+        for gone in ("new-cycle-notes", "new-cycle-clone", "new-cycle-auto-close", "Focus Goals", "Curriculum Setup", "Launch Cycle", "new-cycle-name"):
             self.assertNotIn(gone, h)
-        self.assertEqual(h.count('class="gd-btn'), 3)                                  # both dates and the window's first day open the glass calendar
-        self.assertIn('data-gd-max="new-cycle-end"', h)                                # the window picker only offers days that keep the 7 days inside the cycle
-        self.assertIn("Save cycle", h)
+        self.assertEqual(h.count('class="gd-btn'), 6)                                  # both dates and the window's first day of each half open the glass calendar
+        self.assertIn('data-gd-max="new-h1-end"', h)                                   # the window picker only offers days that keep the 7 days inside the half
+        self.assertIn("Save year", h)
 
     def test_saving_does_not_start_it_or_touch_the_running_cycle(self):
         before = store.get_active_cycle_id()

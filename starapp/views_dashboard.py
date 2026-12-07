@@ -8,8 +8,9 @@ from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
 from starapp.models import DEFAULT_PASS_MARK
-from starapp.views_band import render_band_progress_card
-from starapp.star_ui import stars_tiles_html
+from starapp.band_criteria import POWERS
+from starapp.band_progress import band_progress_for
+from starapp.star_ui import render_cycle_progress, star_color, stars_tiles_html
 from starapp.views_common import (
     get_icon, is_reviewer_band, reviewer_recommendation_key,
 )
@@ -127,9 +128,6 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
             data["reports"].append({"name": u.name, "band": str(getattr(u, "band", "")), "total": total, "done": cn.get("accepted", 0), "to_approve": cn.get("pending", 0),
                                     "to_evaluate": cn.get("in_review", 0), "points": pts.get(u.id, 0)})
         data["reports"].sort(key=lambda r: (-(r["to_approve"] + r["to_evaluate"]), -r["points"], r["name"].lower()))
-    from starapp.band_progress import band_progress_for, pending_move
-    data["band_progress"] = band_progress_for(store, user)
-    data["pending_move"] = pending_move(store, uid)
     return data
 
 
@@ -181,21 +179,21 @@ def _bars(rows: List[Dict[str, Any]], maxv: float, unit: str = "", marker: Optio
     return f'<div class="db-bars{" is-wide" if wide else ""}">{"".join(out)}</div>' if out else ""
 
 
-def _scores(rows: List[Dict[str, Any]], pass_mark: Optional[float]) -> str:
-    """One glass card per evaluated badge: code, title + attempt, status, the score bar (with the pass-mark tick) and the big percentage."""
-    out = []
-    for x in rows:
-        if x["final"]:
-            ok = x["pct"] >= x["pass"]
-            color, state, label = (GREEN, "pass", "Passed") if ok else (AMBER, "below", "Below pass mark")
-        else:
-            color, state, label = GREY, "wait", "Awaiting the Guardian"
-        mk = f'<span class="db-bar-mark" style="left:{min(100, x["pass"])}%" title="Pass mark {x["pass"]:.0f}%"></span>'
-        out.append(f'<div class="db-sc is-{state}" style="--sc:{color}"><div class="db-sc-head"><span class="db-sc-code">{escape(x["code"])}</span>'
-                   f'<span class="db-sc-title" title="{escape(x["title"])}">{escape(x["title"])} &middot; attempt {x["attempt"]}</span><span class="db-sc-state">{label}</span></div>'
-                   f'<div class="db-sc-row"><div class="db-bar"><span class="db-bar-fill" style="width:{max(2, min(100, x["pct"]))}%;background:{color}"></span>{mk}</div>'
-                   f'<b class="db-sc-pct">{x["pct"]:g}<small>%</small></b></div></div>')
-    return f'<div class="db-scs">{"".join(out)}</div>'
+def _global_progress(p: Dict[str, Any]) -> str:
+    """Global progress = the band's mandatory badges earned so far, over ALL cycles (`band_progress`): the star gauge for the whole, then one aligned row per Power."""
+    if not p or p.get("status") == "none":
+        return _empty("Your band has no mandatory badges.")
+    if p["status"] == "top":
+        return _empty(f"{p['band']} is the top band: there is no next band to work towards.")
+    pct = int(p["pct"])
+    head = (f'<div class="gp-head"><b>{p["earned_total"]} / {p["need_total"]}</b><span>mandatory badges &middot; {escape(p["band"])} {escape(p["title"])} '
+            f'&rarr; {escape(p["next_band"])} {escape(p["next_title"])}</span></div>')
+    gauge = (f'<div class="sm-gauge gp-gauge" role="img" aria-label="Global progress {pct}%" style="--sm-c:{star_color(pct)}"><div class="sm-bar"></div>'
+             f'<s class="sm-arrow" style="left:{pct}%"></s><em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></div>')
+    rows = "".join(
+        f'<div class="gp-row"><span class="gp-name">{escape(pw)}</span><div class="gp-bar"><i style="width:{_pct(p["earned"][pw], p["need"][pw])}%"></i></div>'
+        f'<b class="gp-n">{p["earned"][pw]} / {p["need"][pw]}</b></div>' for pw in POWERS if p["need"].get(pw))
+    return f'{head}{gauge}<div class="gp-rows">{rows}</div>'
 
 
 def _stack(parts: List[Tuple[str, int, str]]) -> str:
@@ -236,7 +234,8 @@ def _stars_panel(d: Dict[str, Any]) -> str:
     return _panel("Cycle stars", "star", stars_tiles_html(d["stars"]), "is-full")
 
 
-def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
+def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "") -> str:
+    from starapp.storage import store
     user = d["user"]
     cyc = d["cycle"]
     st = d["states"]
@@ -267,8 +266,6 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
     # badge journey
     journey = _donut([("Earned", st["earned"], GREEN), ("In review", st["in_review"], AMBER), ("Re-attempt", st["reattempt"], RED), ("In progress", st["in_progress"], BLUE)],
                      f"{_pct(st['earned'], d['allocated'])}%", "earned") if d["allocated"] else _empty("No badges are allocated to you yet.")
-    pass_mark = d["scores"][0]["pass"] if d["scores"] else None
-    scores = (_scores(d["scores"], pass_mark) + '<div class="db-note"><i class="is-pass"></i>pass mark &nbsp; <i class="is-grey"></i>awaiting the Guardian</div>') if d["scores"] else _empty("Scores appear once a deliverable is evaluated.")
 
     # goals and points: one card per section with its own ring and status pills
     labels = {"learning": ("Learning", "book", BLUE), "earning": ("Earning", "dollar", GREEN), "contribution": ("Contribution", "users", VIOLET)}
@@ -318,10 +315,9 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
     crit_panel = _panel("Contribution by category", "users", crit_body, "is-full", hint=f"{sum(x['taken'] for x in crit)} taken, {sum(x['done'] for x in crit)} done")
 
     sections = [
-        render_band_progress_card(d.get("band_progress") or {}, d.get("pending_move")),
         f'<div class="db-kpis is-6">{kpis}</div>',
         f'<div class="db-grid is-one">{_stars_panel(d)}</div>',
-        f'<div class="db-grid">{_panel("Badge journey", "award", journey)}{_panel("Score by badge", "analytics", scores)}</div>',
+        f'<div class="db-grid">{_panel("Badge journey", "award", journey)}{_panel("Global progress", "target", _global_progress(band_progress_for(store, user)), hint="all cycles")}</div>',
         f'<div class="db-grid is-one">{goals_panel}</div>',
         f'<div class="db-grid is-one">{crit_panel}</div>',
     ]
@@ -372,4 +368,6 @@ def render_cosmonaut_insights(d: Dict[str, Any]) -> str:
     sections.append(f'<div class="db-band"><span>As a reporting manager</span>{"" if reports else "<em>Fills in when people report to you</em>"}</div><div class="db-kpis">{mg_kpis}</div>')
     sections.append(f'<div class="db-grid is-one">{_panel("Goal completion per direct report", "users", _bars(rep_rows, rep_max, "", wide=True) if reports else _empty("No one reports to you yet."), hint="completed / set")}</div>')
 
-    return f'<div class="db-page"><h2 class="db-title">Dashboard</h2>{header}{"".join(sections)}</div>'
+    picker = f'<div class="gl-cycleline db-cycleline">{cycle_picker_html}</div>' if cycle_picker_html else ""
+    picker = f'<div class="cap-toprow">{picker}{render_cycle_progress(store, user)}</div>'      # the picker and the cycle progress share one line
+    return f'<div class="db-page"><h2 class="db-title">Dashboard</h2>{picker}{header}{"".join(sections)}</div>'
