@@ -10985,9 +10985,12 @@ button.cap-node:focus-visible { outline: 3px solid rgba(42, 92, 168, 0.5); outli
 .gp-head b { font-family: var(--font-family-mono); font-size: 1.5rem; font-weight: 800; color: #0f2747; }
 .gp-head span { font-size: 0.8125rem; font-weight: 700; color: #3f5878; }
 .gp-gauge { margin: 14px 18px 12px; }
-.gp-rows { display: grid; gap: 10px; }
-.gp-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 56px; align-items: center; gap: 12px; }
+/* one shared grid for all rows: the name column is as wide as the longest name, the bar is capped, the figure never wraps */
+.gp-rows { display: grid; grid-template-columns: minmax(0, max-content) minmax(48px, 340px) max-content; justify-content: start; align-items: center; gap: 10px 14px; }
+.gp-row { display: contents; }
 .gp-name { font-size: 0.875rem; font-weight: 800; color: #17345c; }
 .gp-bar { height: 8px; border-radius: 999px; background: #dbe7f5; overflow: hidden; }
 .gp-bar i { display: block; height: 100%; border-radius: 999px; background: #10b981; }
-.gp-n { text-align: right; font-family: var(--font-family-mono); font-size: 0.875rem; font-weight: 800; color: #0f2747; }
+.gp-n { white-space: nowrap; text-align: right; font-family: var(--font-family-mono); font-size: 0.875rem; font-weight: 800; color: #0f2747; }
+.db-panel-head .gp-wrap { flex: 0 0 auto; width: 136px; min-width: 0; margin-left: auto; }
+.gp-sel { height: 34px; font-size: 0.875rem; font-weight: 700; }

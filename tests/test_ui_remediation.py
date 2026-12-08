@@ -265,7 +265,7 @@ class TestUIRemediation(unittest.TestCase):
         self.assertIn("js/starapp_bundle.js?v=238", index_html)
 
         sw_js = (ROOT_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("starapp-runtime-cache-v211", sw_js)
+        self.assertIn("starapp-runtime-cache-v213", sw_js)
         self.assertIn("./css/liquid_glass.css?v=238", sw_js)
 
     def test_fastapi_ssr_login_and_no_eager_bundle(self):

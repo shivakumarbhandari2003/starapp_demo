@@ -140,20 +140,13 @@ class TestCosmonautDashboard(unittest.TestCase):
 
     def test_everyone_gets_the_core_insights_reviewers_and_managers_get_more(self):
         h = self.page("m_b1_1")
-        for part in ("Dashboard", "Badges allocated", "Badges earned", "Average score", "Goal points", "First-try passes", "Badge journey", "Score by badge",
+        for part in ("Dashboard", "Badges allocated", "Badges earned", "Average score", "Goal points", "First-try passes", "Badge journey", "Global progress",
                      "Goals and points", "Contribution by category", "Learning goals", "Earning goals", "Contribution goals", "Rank in B1"):
             self.assertIn(part, h, part)
         self.assertNotIn("Upcoming deadlines", h)                                                    # removed
         self.assertNotIn("Recent activity", h)
-        for part in ("As a reviewer", "Reviews taken", "Your recommendations", "Badge approval requests", "As a reporting manager", "Direct reports", "To approve",
-                     "Goal completion per direct report"):
-            self.assertIn(part, h, part)                                                             # the same dashboard for everybody (zeros / empty states where it does not apply yet)
-        self.assertIn("Reviewer tools start at Band 2", h)
-        self.assertIn("No one reports to you yet.", h)
-        h = self.page(MGR)
-        for part in ("As a reviewer", "Reviews taken", "Mapped cosmonauts", "Awaiting your marks", "Badge approvals", "Guardian agreement",
-                     "Your recommendations", "As a reporting manager", "Direct reports", "To approve", "To evaluate", "Points awarded", "Goal completion per direct report"):
-            self.assertIn(part, h, part)
+        for part in ("As a reviewer", "As a reporting manager", "Badge approval requests", "Goal completion per direct report"):
+            self.assertNotIn(part, h, part)                                                          # removed on request (2026-12-08)
 
     def test_numbers_come_from_the_data(self):
         gid = _earn(ME, MGR, "Dashboard goal", "learning")
@@ -166,16 +159,6 @@ class TestCosmonautDashboard(unittest.TestCase):
         s = store.goal_summary(ME)
         self.assertEqual(s["points"], 10)
         self.assertEqual(store.goal_breakdown(ME)["by_status"]["learning"], {"accepted": 1})
-        h = self.page(MGR)
-        self.assertIn("1 / 1", h)                                                                     # the manager's per-report completion bar
-
-    def test_reviewer_numbers(self):
-        c = _login("m_b2_1")
-        rows = [a for a in store.get_all_assessments() if a.reviewer_id == "m_b2_1" and a.assessor_role == "reviewer"]
-        from starapp.views_dashboard import build_dashboard_data
-        d = build_dashboard_data(c.current_user)
-        self.assertEqual(d["reviewer"]["reviews"], len(rows))
-        self.assertEqual(d["reviewer"]["cosmonauts_reviewed"], len({a.cosmonaut_id for a in rows}))
 
     def test_the_guardian_has_no_cosmonaut_dashboard(self):
         g = _login("guardian_1")

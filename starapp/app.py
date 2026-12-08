@@ -153,6 +153,7 @@ class StarAppController:
         self.reportee_q: str = ""                           # Direct Reports list: search text
         self.reportee_filter: str = "all"                   # ... "all" | "attention" (goals waiting for me)
         self.reportee_limit: int = 15                       # ... how many cards are shown ("Show more" adds 15)
+        self.dashboard_progress_kind: str = "learning"      # what the Dashboard's Global progress panel shows (learning | earning | contribution)
         self.cosmonaut_badges_tab: str = "badges"    # the open tab of the Badges page (badges | capabilities); the Badges tab (with the previous cycle badges inside it) is where every sign-in lands
         self.goals_criteria_open: bool = False              # Set Goals: the band-criteria panel beside the form (toggle_goals_criteria)
         self.cosmonaut_goals_tab: str = "learning"          # the open section of the Set Goals page (learning | earning | contribution)
@@ -840,7 +841,7 @@ class StarAppController:
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
-        "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
+        "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
@@ -2269,6 +2270,11 @@ class StarAppController:
             tab = str(payload if isinstance(payload, str) else (payload.get("tab", "") if isinstance(payload, dict) else "")).strip().strip('"')
             if tab in ("capabilities", "badges", "tree"):
                 self.cosmonaut_badges_tab = tab
+
+        elif action == "select_dashboard_progress":
+            kind = str(payload if isinstance(payload, str) else (payload.get("kind", "") if isinstance(payload, dict) else "")).strip().strip('"')
+            if kind in ("learning", "earning", "contribution"):
+                self.dashboard_progress_kind = kind
 
         elif action == "toggle_goals_criteria":
             self.goals_criteria_open = not self.goals_criteria_open
@@ -7317,7 +7323,7 @@ if __name__ == "__main__":
 
             elif self.current_view == "c_insights":
                 page_title = "Dashboard"
-                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user), render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id()))
+                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user), render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id()), self.dashboard_progress_kind)
 
             elif self.current_view == "c_reportees":
                 page_title = "Direct Reports"

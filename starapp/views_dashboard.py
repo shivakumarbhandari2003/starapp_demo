@@ -12,7 +12,7 @@ from starapp.band_criteria import POWERS
 from starapp.band_progress import band_progress_for
 from starapp.star_ui import render_cycle_progress, star_color, stars_tiles_html
 from starapp.views_common import (
-    get_icon, is_reviewer_band, reviewer_recommendation_key,
+    get_icon,
 )
 
 NAVY = "#17345c"
@@ -86,48 +86,6 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
         "avg_score": round(sum(final_scores) / len(final_scores), 1) if final_scores else None, "first_attempt": first_attempt_passes,
         "goals": summary, "breakdown": breakdown, "rank": rank, "stars": stars,
     }
-
-    # as a reviewer
-    data["is_reviewer"] = is_reviewer_band(getattr(user, "band", ""))
-    mapped = store.get_timelines_for_reviewer(uid)
-    mine = [a for a in store.get_all_assessments() if a.reviewer_id == uid and getattr(a, "assessor_role", "") == "reviewer"]
-    recs = {"approve": 0, "resubmit": 0, "reject": 0}
-    agree = decided = 0
-    for a in mine:
-        key = reviewer_recommendation_key(a)
-        if key in recs:
-            recs[key] += 1
-        g = next((x for x in store.get_all_assessments_for_submission(a.submission_id) if getattr(x, "assessor_role", "") != "reviewer"), None)
-        if g is not None and key:
-            decided += 1
-            want = {"approve": ("approve", "approved"), "resubmit": ("resubmission_requested",), "reject": ("rejected", "reject")}.get(key, ())
-            agree += 1 if (g.decision or "").lower() in want else 0
-    waiting = [s for s in store.get_reviewer_submissions(uid) if s.status in ("pending", "submitted")]
-    approvals = store.get_badge_review_requests_for_user(uid)
-    appr_counts = {"approved": 0, "pending": 0, "returned": 0}
-    for r in approvals:
-        st = (r.get("assignment_status") or "").lower()
-        if st in appr_counts:
-            appr_counts[st] += 1
-    data["reviewer"] = {
-        "mapped_cosmonauts": len({t.cosmonaut_id for t in mapped}), "mapped_badges": len({t.badge_id for t in mapped}),
-        "reviews": len(mine), "cosmonauts_reviewed": len({a.cosmonaut_id for a in mine}), "waiting": len(waiting),
-        "avg_marks": round(sum(float(a.percentage or 0) for a in mine) / len(mine), 1) if mine else None, "recs": recs,
-        "agreement": _pct(agree, decided) if decided else None, "approvals": appr_counts, "approvals_total": sum(appr_counts.values()),
-    }
-
-    # as a reporting manager
-    reports = store.get_direct_reports(uid)
-    data["reports"] = []
-    if reports:
-        counts = store.manager_goal_counts(uid)
-        pts = store.manager_goal_points(uid)
-        for u in reports:
-            cn = counts.get(u.id, {})
-            total = sum(cn.values())
-            data["reports"].append({"name": u.name, "band": str(getattr(u, "band", "")), "total": total, "done": cn.get("accepted", 0), "to_approve": cn.get("pending", 0),
-                                    "to_evaluate": cn.get("in_review", 0), "points": pts.get(u.id, 0)})
-        data["reports"].sort(key=lambda r: (-(r["to_approve"] + r["to_evaluate"]), -r["points"], r["name"].lower()))
     return data
 
 
@@ -141,9 +99,9 @@ def _kpi(icon: str, label: str, value: str, tone: str = "") -> str:
             f'<div class="db-kpi-val">{value}</div></div>')
 
 
-def _panel(title: str, icon: str, body: str, cls: str = "", hint: str = "") -> str:
+def _panel(title: str, icon: str, body: str, cls: str = "", hint: str = "", head_extra: str = "") -> str:
     return (f'<section class="db-panel {cls}"><div class="db-panel-head"><span class="db-panel-ico">{get_icon(icon, 17)}</span>'
-            f'<div class="db-panel-title" role="heading" aria-level="3">{escape(title)}</div>{f"<span class=\'db-panel-hint\'>{escape(hint)}</span>" if hint else ""}</div>'
+            f'<div class="db-panel-title" role="heading" aria-level="3">{escape(title)}</div>{f"<span class=\'db-panel-hint\'>{escape(hint)}</span>" if hint else ""}{head_extra}</div>'
             f'<div class="db-panel-body">{body}</div></section>')
 
 
@@ -168,41 +126,57 @@ def _donut(segments: List[Tuple[str, float, str]], center: str, sub: str, size: 
             f'<div class="db-donut-mid"><b>{center}</b><span>{escape(sub)}</span></div></div><ul class="db-legend">{legend}</ul></div>')
 
 
-def _bars(rows: List[Dict[str, Any]], maxv: float, unit: str = "", marker: Optional[float] = None, wide: bool = False) -> str:
-    out = []
-    for r in rows:
-        w = max(2, min(100, _pct(r["value"], maxv))) if r["value"] > 0 else 0
-        mk = f'<span class="db-bar-mark" style="left:{min(100, marker)}%" title="Pass mark {marker:.0f}%"></span>' if marker else ""
-        out.append(f'<div class="db-bar-row"><div class="db-bar-lbl" title="{escape(r.get("title", r["label"]))}">{escape(r["label"])}</div>'
-                   f'<div class="db-bar"><span class="db-bar-fill" style="width:{w}%;background:{r.get("color", NAVY)}"></span>{mk}</div>'
-                   f'<div class="db-bar-val">{escape(str(r["text"]))}{unit}</div></div>')
-    return f'<div class="db-bars{" is-wide" if wide else ""}">{"".join(out)}</div>' if out else ""
+PROGRESS_KINDS = (("learning", "Learning"), ("earning", "Earning"), ("contribution", "Contribution"))
 
 
-def _global_progress(p: Dict[str, Any]) -> str:
-    """Global progress = the band's mandatory badges earned so far, over ALL cycles (`band_progress`): the star gauge for the whole, then one aligned row per Power."""
+def _progress_block(num: str, sub: str, pct: int, rows: List[Tuple[str, int, int, str]]) -> str:
+    """The Global progress body: figure + caption, the star gauge, then one aligned row per part (name, bar, `done / total`)."""
+    gauge = (f'<div class="sm-gauge gp-gauge" role="img" aria-label="Global progress {pct}%" style="--sm-c:{star_color(pct)}"><div class="sm-bar"></div>'
+             f'<s class="sm-arrow" style="left:{pct}%"></s><em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></div>')
+    body = "".join(f'<div class="gp-row"><span class="gp-name" title="{escape(n)}">{escape(n)}</span><div class="gp-bar"><i style="width:{_pct(d, t)}%"></i></div>'
+                   f'<b class="gp-n">{d} / {t}{escape(u)}</b></div>' for n, d, t, u in rows)
+    return f'<div class="gp-head"><b>{num}</b><span>{sub}</span></div>{gauge}<div class="gp-rows">{body}</div>'
+
+
+def _learning_progress(p: Dict[str, Any]) -> str:
+    """The band's mandatory badges earned so far, over ALL cycles (`band_progress`), one row per Power."""
     if not p or p.get("status") == "none":
         return _empty("Your band has no mandatory badges.")
     if p["status"] == "top":
         return _empty(f"{p['band']} is the top band: there is no next band to work towards.")
-    pct = int(p["pct"])
-    head = (f'<div class="gp-head"><b>{p["earned_total"]} / {p["need_total"]}</b><span>mandatory badges &middot; {escape(p["band"])} {escape(p["title"])} '
-            f'&rarr; {escape(p["next_band"])} {escape(p["next_title"])}</span></div>')
-    gauge = (f'<div class="sm-gauge gp-gauge" role="img" aria-label="Global progress {pct}%" style="--sm-c:{star_color(pct)}"><div class="sm-bar"></div>'
-             f'<s class="sm-arrow" style="left:{pct}%"></s><em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></div>')
-    rows = "".join(
-        f'<div class="gp-row"><span class="gp-name">{escape(pw)}</span><div class="gp-bar"><i style="width:{_pct(p["earned"][pw], p["need"][pw])}%"></i></div>'
-        f'<b class="gp-n">{p["earned"][pw]} / {p["need"][pw]}</b></div>' for pw in POWERS if p["need"].get(pw))
-    return f'{head}{gauge}<div class="gp-rows">{rows}</div>'
+    sub = (f'mandatory badges &middot; {escape(p["band"])} {escape(p["title"])} &rarr; {escape(p["next_band"])} {escape(p["next_title"])}')
+    return _progress_block(f'{p["earned_total"]} / {p["need_total"]}', sub, int(p["pct"]), [(pw, p["earned"][pw], p["need"][pw], "") for pw in POWERS if p["need"].get(pw)])
 
 
-def _stack(parts: List[Tuple[str, int, str]]) -> str:
-    total = sum(n for _l, n, _c in parts)
-    if not total:
-        return '<div class="db-stack is-empty"><span>No goals yet</span></div>'
-    segs = "".join(f'<span class="db-seg" style="width:{n * 100 / total:.2f}%;background:{c}" title="{escape(l)}: {n}"></span>' for l, n, c in parts if n)
-    leg = "".join(f'<span class="db-chip"><i style="background:{c}"></i>{escape(l)} <b>{n}</b></span>' for l, n, c in parts if n)
-    return f'<div class="db-stack">{segs}</div><div class="db-chips">{leg}</div>'
+def _goal_progress(store: Any, user_id: str, kind: str) -> str:
+    """Earning: accepted goals over ALL cycles, one row per cycle. Contribution: points earned over ALL cycles, one row per criteria. Rejected goals do not count.
+    Read straight from `cosmonaut_goals` on every render, so it moves the moment a manager accepts a goal."""
+    conn = store.db.conn
+    if kind == "earning":
+        rows = conn.execute(
+            "SELECT COALESCE(c.name, g.cycle_id), COUNT(*), SUM(CASE WHEN g.status = 'accepted' THEN 1 ELSE 0 END) FROM cosmonaut_goals g LEFT JOIN performance_cycles c ON c.id = g.cycle_id "
+            "WHERE g.cosmonaut_id = ? AND g.category = 'earning' AND g.status != 'rejected' GROUP BY g.cycle_id ORDER BY MIN(COALESCE(c.start_date, '')) DESC", (user_id,)).fetchall()
+        if not rows:
+            return _empty("No earning goals yet.")
+        done, total = sum(r[2] for r in rows), sum(r[1] for r in rows)
+        return _progress_block(f"{done} / {total}", "earning goals completed &middot; all cycles", _pct(done, total), [(r[0], r[2], r[1], "") for r in rows])
+    rows = conn.execute(
+        "SELECT COALESCE(NULLIF(criteria, ''), 'Other'), COALESCE(SUM(point_value), 0), COALESCE(SUM(CASE WHEN status = 'accepted' THEN points ELSE 0 END), 0) FROM cosmonaut_goals "
+        "WHERE cosmonaut_id = ? AND category = 'contribution' AND status != 'rejected' GROUP BY 1 ORDER BY 2 DESC", (user_id,)).fetchall()
+    if not rows:
+        return _empty("No contribution goals yet.")
+    earned, possible = sum(r[2] for r in rows), sum(r[1] for r in rows)
+    return _progress_block(f"{earned} / {possible}", "contribution points earned &middot; all cycles", _pct(earned, possible), [(r[0], r[2], r[1], " pts") for r in rows])
+
+
+def _global_progress_panel(store: Any, user: Any, kind: str) -> str:
+    """The Global progress panel: a dropdown (Learning / Earning / Contribution) picks what is shown; the choice is a server action, so the figures are always read from the database."""
+    kind = kind if kind in dict(PROGRESS_KINDS) else "learning"
+    body = _learning_progress(band_progress_for(store, user)) if kind == "learning" else _goal_progress(store, user.id, kind)
+    opts = "".join(f'<option value="{k}"{" selected" if k == kind else ""}>{label}</option>' for k, label in PROGRESS_KINDS)
+    select = ('<span class="liquid-select-wrapper gp-wrap"><select class="liquid-glass-control liquid-glass-select gp-sel" aria-label="Show progress of" '
+              f'onchange="window.StarAppBridge.dispatchAction(\'select_dashboard_progress\', this.value)">{opts}</select></span>')
+    return _panel("Global progress", "target", f'<div data-live-sync="progress">{body}</div>', head_extra=select)
 
 
 def _ring(pct: int, color: str, center: str, sub: str, size: int = 112, stroke: int = 11, track: str = "#e3ecf7") -> str:
@@ -234,7 +208,7 @@ def _stars_panel(d: Dict[str, Any]) -> str:
     return _panel("Cycle stars", "star", stars_tiles_html(d["stars"]), "is-full")
 
 
-def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "") -> str:
+def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "", progress_kind: str = "learning") -> str:
     from starapp.storage import store
     user = d["user"]
     cyc = d["cycle"]
@@ -317,56 +291,10 @@ def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "") ->
     sections = [
         f'<div class="db-kpis is-6">{kpis}</div>',
         f'<div class="db-grid is-one">{_stars_panel(d)}</div>',
-        f'<div class="db-grid">{_panel("Badge journey", "award", journey)}{_panel("Global progress", "target", _global_progress(band_progress_for(store, user)), hint="all cycles")}</div>',
+        f'<div class="db-grid">{_panel("Badge journey", "award", journey)}{_global_progress_panel(store, user, progress_kind)}</div>',
         f'<div class="db-grid is-one">{goals_panel}</div>',
         f'<div class="db-grid is-one">{crit_panel}</div>',
     ]
-
-    # reviewer
-    rv = d["reviewer"]
-    recs = rv["recs"]
-    tot_rec = sum(recs.values())
-    verdicts = (("Give Badge", recs["approve"], GREEN, "award", "approve"), ("Re-attempt", recs["resubmit"], AMBER, "refresh", "resubmit"), ("Reject", recs["reject"], RED, "x", "reject"))
-    rec_stack = "".join(f'<span class="db-seg" style="width:{n * 100 / tot_rec:.2f}%;background:{col}" title="{lbl}: {n}"></span>' for lbl, n, col, _i, _k in verdicts if n) if tot_rec else ""
-    tiles = "".join(f'<div class="db-vt is-{k}" style="--db-c:{col}"><div class="db-vt-top"><span class="db-vt-ico">{get_icon(ico, 16)}</span><span class="db-vt-lbl">{lbl}</span></div>'
-                    f'<div class="db-vt-val"><b>{n}</b><em>{_pct(n, tot_rec)}%</em></div><div class="db-vt-bar"><span style="width:{_pct(n, tot_rec)}%"></span></div></div>' for lbl, n, col, ico, k in verdicts)
-    rec_panel_body = (f'<div class="db-rec"><div class="db-rec-sum"><div class="db-rec-total"><b>{tot_rec}</b><span>review{"s" if tot_rec != 1 else ""} with a recommendation</span></div>'
-                      f'<div class="db-stack">{rec_stack}</div></div><div class="db-vts">{tiles}</div></div>') if tot_rec else _empty("Your recommendations appear after your first review.")
-    ap = rv["approvals"]
-    rv_kpis = "".join([
-        _kpi("clipboard", "Reviews taken", str(rv["reviews"]), "blue"),
-        _kpi("users", "Mapped cosmonauts", str(rv["mapped_cosmonauts"]), "violet"),
-        _kpi("clock", "Awaiting your marks", str(rv["waiting"]), "orange" if rv["waiting"] else "slate"),
-        _kpi("analytics", "Average marks given", (f"{rv['avg_marks']:g}%" if rv["avg_marks"] is not None else "&ndash;"), "cyan"),
-        _kpi("shield", "Badge approvals", f"{ap['approved']}<small> / {rv['approvals_total']}</small>", "green"),
-        _kpi("check_circle", "Guardian agreement", (f"{rv['agreement']}%" if rv["agreement"] is not None else "&ndash;"), "green" if (rv["agreement"] or 0) >= 70 else "slate"),
-    ])
-    sections.append(f'<div class="db-band"><span>As a reviewer</span>{"" if d["is_reviewer"] else "<em>Reviewer tools start at Band 2</em>"}</div><div class="db-kpis is-6">{rv_kpis}</div>')
-    a_total = rv["approvals_total"]
-    rate = _pct(ap["approved"], a_total)
-    ap_rows = "".join(f'<div class="db-ap-row" style="--db-c:{col}"><span class="db-ap-ico">{get_icon(ico, 15)}</span><div class="db-ap-main"><div class="db-ap-line"><span class="db-ap-lbl">{lbl}</span><b>{n}</b></div>'
-                      f'<span class="db-ap-bar"><span style="width:{_pct(n, a_total)}%"></span></span></div></div>'
-                      for lbl, n, col, ico in (("Approved", ap["approved"], GREEN, "check"), ("Pending", ap["pending"], AMBER, "clock"), ("Returned", ap["returned"], RED, "refresh")))
-    callout = (f'<div class="db-ap-call"><span class="db-ap-call-ico">{get_icon("bell", 15)}</span><span><b>{ap["pending"]}</b> badge{"s" if ap["pending"] != 1 else ""} waiting for your decision</span></div>' if ap["pending"]
-               else f'<div class="db-ap-call is-clear"><span class="db-ap-call-ico">{get_icon("check_circle", 15)}</span><span>All caught up &ndash; nothing is waiting for your decision</span></div>')
-    ap_body = (f'<div class="db-ap"><div class="db-ap-top"><div class="db-ap-gauge">{_ring(rate, GREEN, f"{rate}%", "approved", size=124, stroke=12)}</div>'
-               f'<div class="db-ap-rows">{ap_rows}</div></div>{callout}</div>') if a_total else _empty("No badge approval requests yet.")
-    sections.append(f'<div class="db-grid">{_panel("Your recommendations", "shield", rec_panel_body)}{_panel("Badge approval requests", "clipboard", ap_body, hint=f"{a_total} request" + ("s" if a_total != 1 else ""))}</div>')
-
-    # manager
-    reports = d.get("reports") or []
-    tot_goals = sum(r["total"] for r in reports)
-    tot_done = sum(r["done"] for r in reports)
-    mg_kpis = "".join([
-        _kpi("users", "Direct reports", str(len(reports)), "blue"),
-        _kpi("check_circle", "To approve", str(sum(r["to_approve"] for r in reports)), "orange" if any(r["to_approve"] for r in reports) else "slate"),
-        _kpi("eye", "To evaluate", str(sum(r["to_evaluate"] for r in reports)), "violet" if any(r["to_evaluate"] for r in reports) else "slate"),
-        _kpi("star", "Points awarded", str(sum(r["points"] for r in reports)), "amber"),
-    ])
-    rep_rows = [{"label": r["name"], "value": r["done"], "text": f"{r['done']} / {r['total']}", "color": GREEN} for r in reports[:10]]
-    rep_max = max([r["total"] for r in reports] or [1])
-    sections.append(f'<div class="db-band"><span>As a reporting manager</span>{"" if reports else "<em>Fills in when people report to you</em>"}</div><div class="db-kpis">{mg_kpis}</div>')
-    sections.append(f'<div class="db-grid is-one">{_panel("Goal completion per direct report", "users", _bars(rep_rows, rep_max, "", wide=True) if reports else _empty("No one reports to you yet."), hint="completed / set")}</div>')
 
     picker = f'<div class="gl-cycleline db-cycleline">{cycle_picker_html}</div>' if cycle_picker_html else ""
     picker = f'<div class="cap-toprow">{picker}{render_cycle_progress(store, user)}</div>'      # the picker and the cycle progress share one line
