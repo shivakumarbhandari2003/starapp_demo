@@ -59,6 +59,9 @@ class TestPointsPerSection(unittest.TestCase):
             me.handle_event("select_goals_tab", tab)
             me.render()
             h = me.last_rendered_regions["mainContentHtml"]
+            if tab == "learning":                                       # Learning shows the colour bar only
+                self.assertIn(f'title="Learning points: {text.replace(" / ", " of ")}"', h)
+                continue
             self.assertIn(f'<span class="gl-tab-count">{text}</span>', h, tab)
             self.assertIn(f"{tab.title()} points", h)
         me.handle_event("select_goals_tab", "earning")

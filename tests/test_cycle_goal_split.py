@@ -77,10 +77,10 @@ class TestGoalsFollowTheSplit(unittest.TestCase):
         h = _page(me)
         plan = learning_plan(store, me.current_user, store.get_active_cycle_id())
         self.assertEqual(plan["total"], sum(split_badges("B1", cycle_slot(store.get_cycle(store.get_active_cycle_id()).start_date)).values()))
-        self.assertIn("gl-plan", h)
-        self.assertIn(f"set {plan['total']} badges this cycle", h)
-        self.assertIn('name="power"', h)
-        self.assertIn("Tech 0 of", h)
+        self.assertNotIn("gl-plan", h)                                                          # the banner is gone: the plan still exists as data
+        me.handle_event("open_goal_add_modal", "{}")                                            # the Power is asked in the Add popup
+        me.render()
+        self.assertIn('id="goal-power"', me.last_rendered_regions["modalHtml"])
 
     def test_a_learning_goal_keeps_its_power_and_a_bad_power_is_refused(self):
         me = _login(ME)
@@ -99,13 +99,13 @@ class TestGoalsFollowTheSplit(unittest.TestCase):
         me.handle_event("complete_cosmonaut_goal", json.dumps({"goal_id": g["id"], "note": "done", "file_name": "", "file_payload": ""}))
         cur = lambda: next(s for s in cycle_progress_for(store, store.get_user_by_id(ME))["slots"] if s["state"] == "current")
         self.assertEqual((cur()["learning"]["done_total"], cur()["pct"]), (0, 0))               # ticked, not verified yet
-        self.assertIn("is-on", _page(me))                                                       # shown ticked, waiting for the manager
+        self.assertIn("lgl-btn is-wait", _page(me))                                            # shown as Completed (amber), waiting for the manager
         mgr.handle_event("accept_cosmonaut_goal", g["id"])
         c = cur()
         self.assertEqual((c["learning"]["done"]["Tech"], c["learning"]["done_total"]), (1, 1))
         self.assertEqual(c["learning"]["pct"], round(100 / c["learning"]["target_total"]))
         self.assertEqual(c["pct"], round(c["weights"]["learning"] * c["learning"]["pct"] / sum(c["weights"].values())))   # weighted by the band
-        self.assertIn("is-verified", _page(me))
+        self.assertIn("lgl-btn is-done", _page(me))                                             # Completed in green once verified
 
     def test_the_dashboard_has_the_year_picker_and_no_cycle_cards(self):
         h = _page(_login(ME), "c_insights")

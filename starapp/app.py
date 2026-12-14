@@ -90,7 +90,7 @@ from starapp.views_cosmonaut import (
     render_cosmonaut_badge_preview_modal,
     render_cosmonaut_results, render_cosmonaut_materials,
     render_cosmonaut_extensions, render_cosmonaut_goals, render_cosmonaut_goal_complete_modal, render_goal_resubmit_modal,
-    render_goal_review_modal, render_goal_proof_modal, render_direct_reports, render_contribution_picker_modal, render_cosmonaut_announcements,
+    render_goal_review_modal, render_goal_proof_modal, render_goal_add_modal, render_direct_reports, render_contribution_picker_modal, render_cosmonaut_announcements,
     render_cosmonaut_activity_stream, render_cosmonaut_review_requests,
     render_reviewer_assessment_detail,
     render_reviewer_badge_schedule, render_reviewer_badge_review,
@@ -4835,7 +4835,7 @@ if __name__ == "__main__":
 
     _GOAL_ACTIONS = frozenset({
         # the cosmonaut's side
-        "add_cosmonaut_goal", "open_goal_complete_modal", "complete_cosmonaut_goal", "open_goal_resubmit_modal", "resubmit_cosmonaut_goal",
+        "add_cosmonaut_goal", "open_goal_add_modal", "open_goal_complete_modal", "complete_cosmonaut_goal", "open_goal_resubmit_modal", "resubmit_cosmonaut_goal",
         # the reporting manager's side (checked against the goal's manager, not against a role)
         "approve_cosmonaut_goal", "open_goal_review_modal", "open_goal_verify_modal", "reject_cosmonaut_goal", "accept_cosmonaut_goal", "return_cosmonaut_goal",
         "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
@@ -4922,11 +4922,20 @@ if __name__ == "__main__":
             return
 
         # ---- cosmonaut: add a goal / submit the set (not tied to one goal) ----
+        if action == "open_goal_add_modal":
+            if getattr(user, "role", "") != "cosmonaut":
+                raise ActionDenied("Goals can only be set from a Cosmonaut account.")
+            self.cosmonaut_goals_tab = "learning"
+            self.active_modal = "goal_add"
+            self.modal_payload = {}
+            return
         if action == "add_cosmonaut_goal":
             if getattr(user, "role", "") != "cosmonaut":
                 raise ActionDenied("Goals can only be set from a Cosmonaut account.")
+            self.active_modal = None                                        # the Add popup closes whatever the outcome (a message follows)
             category = str(p.get("category", "")).strip()
             title = " ".join(str(p.get("title", "")).split())
+            detail = " ".join(str(p.get("detail", "")).split())[:500]
             if category not in store.GOAL_CATEGORIES:
                 self.set_flash("Choose Learning, Earning or Contribution for the goal.", "error")
                 return
@@ -4946,7 +4955,7 @@ if __name__ == "__main__":
                 self.set_flash("You already have 30 goals in this section - complete some first.", "warning")
                 return
             cyc = store.get_cycle(active_cid)
-            goal = store.add_goal(f"goal_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}", user.id, category, title, getattr(cyc, "end_date", "") or "", criteria=power)
+            goal = store.add_goal(f"goal_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}", user.id, category, title, getattr(cyc, "end_date", "") or "", detail=detail, criteria=power)
             mgr = store.get_user_by_id(goal.get("manager_id", ""))
             self._goal_notify(goal.get("manager_id", ""), f"Goal awaiting approval: {user.name}", f"{user.name} added a {category} goal: \"{title}\".")
             self.cosmonaut_goals_tab = category
@@ -6543,6 +6552,11 @@ if __name__ == "__main__":
             title = "Edit Contribution" if _opt else "Add Contribution"
             body = render_contribution_option_modal(_opt, sorted({o["criteria"] for o in store.get_contribution_catalog(include_inactive=True)}))
 
+        elif self.active_modal == "goal_add":
+            title = "Add Learning Goal"
+            _gm = store.get_user_by_id(store.resolve_goal_manager(self.current_user.id)) if self.current_user else None
+            body = render_goal_add_modal(_gm.name if _gm else "your reporting manager")
+
         elif self.active_modal == "contribution_picker":
             title = "Add Contribution Goals"
             _mine = {}
@@ -6687,7 +6701,7 @@ if __name__ == "__main__":
             modal_dialog_class += " modal-xl modal-lg"
         elif self.active_modal in ["marksheet_modal", "decision_revoke_confirm", "add_material", "edit_material", "badge_approval_confirm", "badge_publish_confirm", "badge_revoke_confirm", "badge_activity_log", "badge_reviewer_manage", "badge_reviewer_return"]:
             modal_dialog_class += " modal-lg"
-        elif self.active_modal in ("submission_portal_modal", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "edit_cycle_modal", "cycle_start_confirm", "cycle_end_confirm", "cycle_rating", "promote_confirm"):
+        elif self.active_modal in ("submission_portal_modal", "goal_add", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "edit_cycle_modal", "cycle_start_confirm", "cycle_end_confirm", "cycle_rating", "promote_confirm"):
             modal_dialog_class += " modal-form"
         elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal"):
             modal_dialog_class += " modal-lg"

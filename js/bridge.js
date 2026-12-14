@@ -2975,6 +2975,17 @@ Return ONLY valid JSON matching this exact schema:
       if (!text && !file) { show("Add a note, an image or a document."); return; }
       window.StarAppBridge.dispatchAction("qi_submit", JSON.stringify({ period: period, note: text, file_name: file ? file.name : "", file_payload: file ? file.dataUrl : "" }));
     },
+    // Set Goals > Learning > Add goal popup
+    submitGoalAdd() {
+      const $ = (id) => document.getElementById(id);
+      const power = $("goal-power"), title = $("goal-title"), detail = $("goal-detail"), err = $("goal-add-error");
+      const show = (m) => { if (err) { err.textContent = m; err.hidden = !m; } };
+      const t = title ? title.value.trim() : "";
+      if (!power || !power.value) { show("Choose the Power of the badge."); return; }
+      if (t.length < 3 || t.length > 120) { show("A goal needs a short title (3-120 characters)."); return; }
+      show("");
+      window.StarAppBridge.dispatchAction("add_cosmonaut_goal", JSON.stringify({ category: "learning", power: power.value, title: t, detail: detail ? detail.value.trim() : "" }));
+    },
     // BU Head page: the fixed RI target is locked; Edit unlocks it, Save / Cancel lock it again
     buEditTarget(btn) {
       const f = btn.closest("form"); if (!f) return;

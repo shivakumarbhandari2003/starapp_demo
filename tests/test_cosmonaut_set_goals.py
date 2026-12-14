@@ -223,14 +223,14 @@ class TestSubmitEvaluatePoints(GoalCase):
         me.handle_event("select_goals_tab", "learning")
         me.render()
         h = me.last_rendered_regions["mainContentHtml"]
-        self.assertIn('<span class="gl-tab-count">10 / 10</span>', h)                              # the Points pill shows the OPEN section only (Learning here)
-        self.assertIn("Learning points", h)
+        self.assertIn('title="Learning points: 10 of 10"', h)                                       # the Learning header is the colour bar only (no text pill)
+        self.assertNotIn('<span class="gl-tab-count">10 / 10</span>', h)
         me.handle_event("select_goals_tab", "earning")
         me.render()
         self.assertIn("Earning progress", me.last_rendered_regions["mainContentHtml"])      # the Earning tab shows the RI / QI / PI KPIs, no goal points
         self.assertEqual(store.goal_summary(ME)["points"], 20)
         self.assertIn("Completed - approved by Rohan Deshmukh - +10 points", h)
-        self.assertIn("gl-points is-done", h)
+        self.assertIn('<em class="lgl-tag" style="left:100%">', h)                              # all Learning goals verified: the colour bar is at 100 %
         self.assertNotIn("Submit all", h)
 
     def test_returned_goal_is_redone_and_goes_straight_back_to_the_manager(self):
@@ -267,13 +267,35 @@ class TestSubmitEvaluatePoints(GoalCase):
         h = _page(me, "c_goals")
         for gone in ("goals accepted", "In progress", "Goals for ", "due by the end of the cycle", "What you want to learn", "Submit all", "gl-summary"):
             self.assertNotIn(gone, h, gone)
-        self.assertIn("gl-points", h)
-        self.assertIn('<span class="gl-tab-count">0 / 30</span>', h)            # 3 goals x 10 points, same pill style as the tabs
-        self.assertIn("worth 10 points", h)                     # in the tooltip
+        self.assertIn("lgl-meter", h)                                            # Learning: the colour bar only, with the Add button beside it
+        self.assertIn('title="Learning points: 0 of 30"', h)                    # 3 goals x 10 points
+        self.assertIn('data-live-sync="goals"', h)                              # real time: the page re-asks the server every few seconds
+        self.assertNotIn("gl-plan", h)                                          # the "set N badges this cycle" banner is gone
+        self.assertNotIn('class="gl-form', h)                                   # no inline add form: the Add button opens a popup
         _approve(m, a)
         _complete(me, a, "done")
         m.handle_event("accept_cosmonaut_goal", a)
-        self.assertIn('<span class="gl-tab-count">10 / 30</span>', _page(me, "c_goals"))
+        self.assertIn('title="Learning points: 10 of 30"', _page(me, "c_goals"))
+
+    def test_add_goal_popup_has_power_title_and_description(self):
+        me = _login(ME)
+        _page(me, "c_goals")
+        me.handle_event("open_goal_add_modal", "{}")
+        self.assertEqual(me.active_modal, "goal_add")
+        me.render()
+        modal = me.last_rendered_regions["modalHtml"]
+        for needle in ('id="goal-power"', 'id="goal-title"', 'id="goal-detail"', "Tech", "Domain", "Leadership", "submitGoalAdd"):
+            self.assertIn(needle, modal)
+        me.handle_event("add_cosmonaut_goal", json.dumps({"category": "learning", "power": "Domain", "title": "Earn a Domain badge", "detail": "Finish the delivery module"}))
+        self.assertIsNone(me.active_modal)                                      # the popup closes
+        g = store.get_goals(ME)[-1]
+        self.assertEqual((g["title"], g["criteria"], g["detail"], g["status"]), ("Earn a Domain badge", "Domain", "Finish the delivery module", "pending"))
+        me.render()
+        self.assertIn("Finish the delivery module", me.last_rendered_regions["mainContentHtml"])      # the description is in the goal's details (opens on click)
+        other = _login(OTHER)                                                    # the popup is for cosmonauts only
+        mg = _login(MGR)
+        mg.handle_event("open_goal_add_modal", "{}")
+        self.assertEqual(mg.active_modal, "goal_add")                            # (a manager is a cosmonaut too: B2)
 
 
 class TestPermissions(GoalCase):
