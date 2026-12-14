@@ -1027,12 +1027,22 @@ def compute_star_metrics(cycle_id: str, rows: List[Dict[str, Any]], store: Any) 
     goal_points = store.goal_points_by_user(cycle_id, ids if len(ids) < 50 else None)
     extras = store.extra_stars_by_user(cycle_id, ids if len(ids) < 50 else None)
     out: Dict[str, Dict[str, Any]] = {}
+    from starapp import earning_index as _ei
+    _cyc = store.get_cycle(cycle_id)
+    _use_ei = _cyc is not None and _ei.uses_indexes(store.db.conn, _cyc)
+    _today = None
+    if _use_ei:
+        from starapp.clock import today_ist_iso
+        _today = today_ist_iso()
     for r in rows:
         uid = r["user_id"]
         w = weights.get(r.get("band_code", ""), {"learning": 0, "earning": 0, "contribution": 0})
+        earn = 0
+        if _use_ei:                                                   # Earning stars = the points of the band's RI / QI / PI indexes (out of the band's Earning share)
+            earn = int(round(_ei.earning_breakdown(store.db.conn, r.get("band_code", ""), cycle_id, uid, _cyc.start_date, _cyc.end_date, _today)["pts"]))
         out[uid] = {"band": r.get("band_code", ""),
                     "learning": _star_metric(int(r.get("badges_earned", 0) or 0) * STARS_PER_BADGE, w["learning"]),
-                    "earning": _star_metric(0, w["earning"]),                      # nothing counts towards Earning yet: always 0 against the band's target
+                    "earning": _star_metric(earn, w["earning"]),
                     "contribution": _star_metric(int(goal_points.get(uid, {}).get("contribution", 0)), w["contribution"]),
                     "extra": extras.get(uid, {"stars": 0, "badge_reviews": 0, "project_reviews": 0})}
     return out

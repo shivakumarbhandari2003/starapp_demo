@@ -84,7 +84,8 @@ def render_guardian_sidebar(
     pending_badge_approvals_count: int = 0,
     active_band: Optional[str] = None,
     hidden: bool = False,
-    selected_cycle: Optional[Any] = None
+    selected_cycle: Optional[Any] = None,
+    bu_mode: bool = False
 ) -> str:
     from starapp.storage import store
     from starapp.views_common import render_sidebar_cycle_pill, render_sidebar_actions_footer
@@ -95,7 +96,7 @@ def render_guardian_sidebar(
         except Exception:
             selected_cycle = None
 
-    is_pillar_home = active_view in ("g_cycles", "g_earning", "g_contribution", "g_contribution_saved", "g_profile")
+    is_pillar_home = bu_mode or active_view in ("g_cycles", "g_earning", "g_contribution", "g_contribution_saved", "g_profile", "b_ri")
 
     if is_pillar_home:
         nav_items = [
@@ -166,6 +167,9 @@ def render_guardian_sidebar(
             },
         ]
 
+    if bu_mode:      # a BU Head sees the Guardian's Choose Cycle page (read-only) and their own Revenue Index page
+        ri_icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>'
+        nav_items = [{"id": "b_ri", "label": "Revenue Index", "icon": ri_icon, "badge": 0}] + [i for i in nav_items if i["id"] == "g_cycles"]
     links_html = []
     for item in nav_items:
         is_active = (
@@ -196,7 +200,7 @@ def render_guardian_sidebar(
         or ("guardian" in user_roles and "badge_reviewer" not in user_roles)
     )
     user_sub_desc = (
-        "Academy Guardian"
+        "Business Unit Head" if bu_mode else "Academy Guardian"
         if is_primary_guardian
         else (f"Band {current_user.band} • {current_user.learning_track or 'Reviewer'}" if getattr(current_user, "band", None) else "Academy Guardian")
     )

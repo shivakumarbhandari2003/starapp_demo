@@ -23,6 +23,8 @@ from starapp.cycles import (
     close_overdue_cycles, update_cycle_dates
 )
 from starapp.clock import today_ist_iso
+from starapp import earning_actions, earning_index
+from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, uses_indexes
 from starapp.cycle_progress import learning_plan
 from starapp.band_criteria import cycle_slot, power_group
 from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_moves_by_user,
@@ -153,6 +155,12 @@ class StarAppController:
         self.reportee_q: str = ""                           # Direct Reports list: search text
         self.reportee_filter: str = "all"                   # ... "all" | "attention" (goals waiting for me)
         self.reportee_limit: int = 15                       # ... how many cards are shown ("Show more" adds 15)
+        self.earning_index_tab: str = ""                    # Set Goals > Earning: which index window is open (RI | QI | PI; "" = the band's first one)
+        self.reportee_index_tab: str = ""                   # Direct Reports > Earning: the same for the reportee on screen
+        self.qi_period: int = 0                             # the Quality Index period whose submit form is open (0 = none)
+        self.pi_date: str = ""                              # the day on the timesheet form ("" = today)
+        self.bu_selected_id: str = ""                       # BU Head page: reserved, the person in focus
+        self.reportee_menu: bool = False                    # ... the person-switcher menu (list + search + filter) is open
         self.dashboard_progress_kind: str = "learning"      # what the Dashboard's Global progress panel shows (learning | earning | contribution)
         self.cosmonaut_badges_tab: str = "badges"    # the open tab of the Badges page (badges | capabilities); the Badges tab (with the previous cycle badges inside it) is where every sign-in lands
         self.goals_criteria_open: bool = False              # Set Goals: the band-criteria panel beside the form (toggle_goals_criteria)
@@ -268,6 +276,7 @@ class StarAppController:
         "g_roadmap", "g_cosmonauts", "g_allotment", "g_badge_allotment", "g_mapping", "g_mapping_badge_detail", "g_reviews", "g_review_detail",
         "g_materials", "g_extensions", "g_announcements", "g_activity", "g_cycles", "g_profile", "g_contribution_saved"
     }
+    _BU_VIEWS = {"b_ri", "g_cycles", "g_profile"}          # what a BU Head can open (the Guardian pages are read-only for them: the server refuses every Guardian action)
     _COSMONAUT_VIEWS = {
         "c_choose_cycle", "c_dashboard", "c_roadmap", "c_submission", "c_badge_detail", "c_project", "c_results",
         "c_materials", "c_profile", "c_announcements", "c_extensions", "c_activity",
@@ -350,7 +359,9 @@ class StarAppController:
                         self.current_user = user
                         is_guardian_user = (user.role in ("guardian", "badge_reviewer") or user.has_role("guardian") or user.has_role("badge_reviewer"))
                         # A Guardian gets the exact page back; a cosmonaut always lands on Badges (the website's landing page), whatever page was open
-                        if is_guardian_user and saved_view in self._GUARDIAN_VIEWS:
+                        if user.role == "bu_head" or user.has_role("bu_head"):
+                            self.current_view = saved_view if saved_view in self._BU_VIEWS else "b_ri"
+                        elif is_guardian_user and saved_view in self._GUARDIAN_VIEWS:
                             self.current_view = saved_view
                         else:
                             self.current_view = "g_cycles" if is_guardian_user else self.COSMONAUT_HOME_VIEW
@@ -809,6 +820,22 @@ class StarAppController:
         """Cadets a reviewer is mapped to for one badge (timelines, band mappings, badge assignment)."""
         return store.get_reviewer_mapped_cosmonaut_ids(reviewer_id, badge_id)
 
+    def _earning_panel_html(self, uid: str, name: str, band: str, cid: str, cyc: Any, viewer: str) -> str:
+        """The Earning tab (Set Goals for the cosmonaut, Direct Reports for the manager): the band's fixed RI / QI / PI KPIs. '' = show the old goal list."""
+        conn = store.db.conn
+        if not uses_indexes(conn, cyc):
+            return ""
+        from types import SimpleNamespace
+        bu = store.get_user_by_id(earning_index.bu_head_of(conn, uid))
+        editable = cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")
+        return render_earning_panel(conn, SimpleNamespace(id=uid, name=name, band=band), cyc, self._today_ist_iso(), viewer,
+                                    self.earning_index_tab if viewer == "self" else self.reportee_index_tab, editable,
+                                    qi_period=self.qi_period, pi_date=self.pi_date, names={"bu": bu.name if bu else ""})
+
+    def _is_bu_head_user(self) -> bool:
+        u = self.current_user
+        return bool(u) and (getattr(u, "role", "") == "bu_head" or "bu_head" in (getattr(u, "roles", None) or []))
+
     def _is_guardian_user(self) -> bool:
         u = self.current_user
         if not u:
@@ -841,7 +868,7 @@ class StarAppController:
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
-        "nav_guardian", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
+        "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
@@ -1057,7 +1084,9 @@ class StarAppController:
                     or "guardian" in user_roles
                     or "admin" in user_roles
                 )
-                if is_guardian_user:
+                if self._is_bu_head_user():
+                    self.current_view = "b_ri"
+                elif is_guardian_user:
                     self.current_view = "g_cycles"
                     self.create_badge_band = None
                 else:
@@ -1085,7 +1114,9 @@ class StarAppController:
                 self.selected_cycle_id = store.get_active_cycle_id()
                 user_roles = getattr(user, "roles", [user.role])
                 is_guardian_user = (user.id in ("guardian_1", "admin") or user.role in ("guardian", "admin") or "guardian" in user_roles or "admin" in user_roles)
-                if is_guardian_user:
+                if self._is_bu_head_user():
+                    self.current_view = "b_ri"
+                elif is_guardian_user:
                     self.current_view = "g_cycles"
                     self.create_badge_band = None
                 else:
@@ -2227,7 +2258,10 @@ class StarAppController:
         elif action == "nav_guardian":
             view_id = payload if isinstance(payload, str) else payload.get("view_id")
             view_id = str(view_id or "").strip().strip('"')
-            if not self._is_guardian_user() or view_id not in self._GUARDIAN_VIEWS:
+            if self._is_bu_head_user():
+                if view_id not in self._BU_VIEWS:
+                    raise ActionDenied("That page is not available for your account.")
+            elif not self._is_guardian_user() or view_id not in self._GUARDIAN_VIEWS:
                 raise ActionDenied("That page is not available for your account.")
             self._push_history()
             self.current_view = view_id
@@ -2332,6 +2366,9 @@ class StarAppController:
             tab = str(payload if isinstance(payload, str) else (payload.get("tab", "") if isinstance(payload, dict) else "")).strip().strip('"')
             if tab in store.GOAL_CATEGORIES:
                 self.cosmonaut_goals_tab = tab
+
+        elif action in earning_actions.EARNING_ACTIONS:
+            earning_actions.handle(self, action, payload)
 
         elif action in self._GOAL_ACTIONS:
             self.execute_goal_action(action, payload)
@@ -4801,7 +4838,7 @@ if __name__ == "__main__":
         "add_cosmonaut_goal", "open_goal_complete_modal", "complete_cosmonaut_goal", "open_goal_resubmit_modal", "resubmit_cosmonaut_goal",
         # the reporting manager's side (checked against the goal's manager, not against a role)
         "approve_cosmonaut_goal", "open_goal_review_modal", "open_goal_verify_modal", "reject_cosmonaut_goal", "accept_cosmonaut_goal", "return_cosmonaut_goal",
-        "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees",
+        "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         # contribution goals are picked from the Guardian's list
         "open_contribution_picker", "add_contribution_goals",
     })
@@ -4824,7 +4861,8 @@ if __name__ == "__main__":
             reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id) if sel else [], store.goal_summary(sel.id) if sel else {},
             self.reportee_tab, cycle_name=getattr(cyc, "name", "") or "", cycle_end=getattr(cyc, "end_date", "") or "",
             editable=(cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")), manager_id=me.id,
-            query=self.reportee_q, mode=self.reportee_filter, limit=self.reportee_limit,
+            query=self.reportee_q, mode=self.reportee_filter, limit=self.reportee_limit, menu_open=self.reportee_menu,
+            earning_html=(self._earning_panel_html(sel.id, sel.name, getattr(sel, "band", ""), cid, cyc, "manager") if (sel and self.reportee_tab == "earning") else ""),
             rating_html=(render_rating_controls(rating_context(store, cyc, me.id, sel.id, self._today_ist_iso()), sel.id, sel.name, own=False) if sel else ""))
 
     def _goal_notify(self, recipient_id: str, title: str, message: str):
@@ -4864,6 +4902,10 @@ if __name__ == "__main__":
         if action == "select_reportee":
             if raw_id in {u.id for u in store.get_direct_reports(user.id)}:
                 self.reportee_id = raw_id
+            self.reportee_menu = False                                                 # picking a person closes the switcher menu
+            return
+        if action == "toggle_reportee_menu":
+            self.reportee_menu = raw_id == "open"
             return
         if action == "set_reportee_filter":
             self.reportee_q = " ".join(str(p.get("q", "")).split())[:60]
@@ -6510,6 +6552,24 @@ if __name__ == "__main__":
             _mgr = store.get_user_by_id(store.resolve_goal_manager(self.current_user.id))
             body = render_contribution_picker_modal(store.get_contribution_catalog(), _mine, _mgr.name if _mgr else "your reporting manager")
 
+        elif self.active_modal == "bu_calc":
+            title = "Calculate Revenue Index"
+            _bcyc = store.get_cycle(store.get_active_cycle_id())
+            if self._is_bu_head_user() and _bcyc is not None:
+                body = render_bu_calc_modal(earning_index.bu_people(store.db.conn, self.current_user.id), (self.modal_payload or {}).get("cosmonaut_id", ""), _bcyc,
+                                            store.db.conn, self._today_ist_iso(), int((self.modal_payload or {}).get("month", 0) or 0))
+            else:
+                body = "<p style='padding:20px; text-align:center;'>Not available.</p>"
+
+        elif self.active_modal == "qi_proof":
+            title = "Submitted File"
+            _q = earning_index.qi_file(store.db.conn, (self.modal_payload or {}).get("sid", ""))
+            _me_id = self.current_user.id if self.current_user else ""
+            if not _q or not (_q["owner"] == _me_id or earning_actions.manages(self.current_user, _q["owner"]) or self._is_guardian_user()):
+                body = "<p style='padding:20px; text-align:center;'>File not found.</p>"
+            else:
+                body = render_goal_proof_modal({"id": _q["id"], "title": "Quality Index submission", "cosmonaut_id": _q["owner"], "completion_note": _q["note"]}, _q["name"], _q["payload"])
+
         elif self.active_modal in ("goal_complete", "goal_resubmit", "goal_review", "goal_proof", "goal_verify"):
             goal = store.get_goal(self.modal_payload.get("goal_id", ""))
             me_id = self.current_user.id if self.current_user else ""
@@ -6809,7 +6869,11 @@ if __name__ == "__main__":
 
         # Defence in depth: whatever put the controller on a Guardian page (a stale session snapshot, a
         # crafted action, a role change), a non-guardian can never be RENDERED a g_* page.
-        if self.current_view.startswith("g_") and not self._is_guardian_user():
+        if self._is_bu_head_user():              # a BU Head lives in b_ri + the read-only Guardian pages g_cycles / g_earning / g_profile
+            if self.current_view not in self._BU_VIEWS:
+                self.current_view = "b_ri"
+                self.active_modal = None
+        elif (self.current_view.startswith("g_") or self.current_view == "b_ri") and not self._is_guardian_user():
             self.current_view = self.COSMONAUT_HOME_VIEW
             self.active_modal = None
         effective_cid = self._get_effective_cycle_id()
@@ -6862,7 +6926,7 @@ if __name__ == "__main__":
         route_key = self.current_view
 
         user_roles = getattr(self.current_user, "roles", [self.current_user.role])
-        is_guardian_view = self.current_view.startswith("g_")
+        is_guardian_view = self.current_view.startswith(("g_", "b_"))        # b_ = the BU Head pages, drawn in the Guardian shell
         selected_cycle_obj = store.get_cycle(effective_cid)
 
         if is_guardian_view:
@@ -6893,10 +6957,17 @@ if __name__ == "__main__":
                 pending_badge_approvals,
                 active_band=self.create_badge_band,
                 hidden=hide_sidebar,
-                selected_cycle=selected_cycle_obj
+                selected_cycle=selected_cycle_obj,
+                bu_mode=self._is_bu_head_user()
             )
 
-            if self.current_view in ("g_create_badge", "g_learning"):
+            if self.current_view == "b_ri":
+                page_title = "Revenue Index — StarApp"
+                cyc_ = store.get_cycle(store.get_active_cycle_id())
+                main_content_html = render_bu_ri_page(
+                    self.current_user, earning_index.bu_people(store.db.conn, self.current_user.id), store.db.conn, cyc_, self._today_ist_iso(),
+                    editable=bool(cyc_) and getattr(cyc_, "status", "") in ("active", "evaluating"))
+            elif self.current_view in ("g_create_badge", "g_learning"):
                 page_title = "Learning Bands & Badge Studio — StarApp" if self.current_view == "g_learning" else "Create Badge — StarApp"
                 band_for_view = None if self.current_view == "g_learning" else self.create_badge_band
                 custom_caps = store.get_custom_capabilities()
@@ -7319,7 +7390,8 @@ if __name__ == "__main__":
                     manager_name=_gmgr.name if _gmgr else "your reporting manager", summary=store.goal_summary(self.current_user.id, _gcid),
                     rating_start=getattr(_gcyc, "rating_start", "") or "", rating_end=getattr(_gcyc, "rating_end", "") or "", today_iso=self._today_ist_iso(),
                     extras_html=_extras, criteria_panel_html=_panel, cycle_picker_html=_picker, cycle_status=getattr(_gcyc, "status", ""),
-                    learning_plan=learning_plan(store, _me, _gcid))
+                    learning_plan=learning_plan(store, _me, _gcid),
+                    earning_html=self._earning_panel_html(_me.id, _me.name, _band, _gcid, _gcyc, "self") if self.cosmonaut_goals_tab == "earning" else "")
 
             elif self.current_view == "c_insights":
                 page_title = "Dashboard"

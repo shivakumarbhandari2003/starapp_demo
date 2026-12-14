@@ -3726,7 +3726,7 @@ def _goal_points_card(summary: Dict[str, Any], key: str = "learning", meter: boo
 def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True,
                            manager_name: str = "your reporting manager", summary: Optional[Dict[str, Any]] = None,
                            rating_start: str = "", rating_end: str = "", today_iso: str = "", extras_html: str = "", criteria_panel_html: str = "", cycle_picker_html: str = "", cycle_status: str = "",
-                           learning_plan: Optional[Dict[str, Any]] = None) -> str:
+                           learning_plan: Optional[Dict[str, Any]] = None, earning_html: str = "") -> str:
     """
     Set Goals page: Learning / Earning / Contribution as pill tabs and a Points card (top right). Add a goal (no date: it belongs to the active cycle and
     is due when the cycle ends) -> it goes to the reporting manager -> approved (or rejected with a reason: edit and resubmit) -> Complete it with a
@@ -3850,11 +3850,9 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
             <div class="gl-panel-head">
                 <span class="gl-panel-ico">{get_icon(icon, 22)}</span>
                 <div class="gl-panel-txt"><div class="gl-panel-title" role="heading" aria-level="3">{escape(label)}</div></div>
-                {_goal_points_card(summary, active_tab, meter=True)}
+                {"" if (key == "earning" and earning_html) else _goal_points_card(summary, active_tab, meter=True)}
             </div>
-            {plan_html}
-            {form}
-            <div class="gl-list">{"".join(rows) if rows else empty}</div>
+            {earning_html if (key == "earning" and earning_html) else f'{plan_html}{form}<div class="gl-list">{"".join(rows) if rows else empty}</div>'}
         </section>
         </div>
         {f'<aside class="gl-split-side" aria-label="Band criteria">{criteria_panel_html}</aside>' if criteria_panel_html else ""}
@@ -3865,7 +3863,7 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
 
 def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]], selected: Optional[Any], goals: List[Dict[str, Any]], summary: Dict[str, Any],
                           active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True, manager_id: str = "",
-                          query: str = "", mode: str = "all", limit: int = 15, rating_html: str = "") -> str:
+                          query: str = "", mode: str = "all", limit: int = 15, rating_html: str = "", menu_open: bool = False, earning_html: str = "") -> str:
     """
     Direct Reports (B2-B6, and the Guardian for B6 / unmapped people): pick a reportee on the left; their goals open in the window on the right,
     where the manager monitors, approves / rejects new goals, and evaluates (accept = 10 points / return) what was submitted.
@@ -3908,8 +3906,8 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         cards.append(
             f'<button type="button" class="dr-card{" is-active" if on else ""}{" has-attn" if attn(u) else ""}" onclick="window.StarAppBridge.dispatchAction(\'select_reportee\', \'{escape(u.id)}\')">'
             f'<span class="dr-avatar">{escape(initials)}</span><span class="dr-card-txt"><b>{escape(u.name)}</b>'
-            f'<small>{escape(str(getattr(u, "band", "")))} &middot; {escape(str(getattr(u, "learning_track", "") or getattr(u, "role", "")))}</small>'
-            f'<span class="dr-pills">{"".join(chips)}</span></span></button>')
+            f'<small>{escape(str(getattr(u, "band", "")))} &middot; {escape(str(getattr(u, "learning_track", "") or getattr(u, "role", "")))}</small></span>'
+            f'<span class="dr-pills">{"".join(chips)}</span></button>')
     more = ""
     if len(matches) > len(shown):
         more = (f'<button type="button" class="btn-secondary dr-more" onclick="window.StarAppBridge.dispatchAction(\'show_more_reportees\', \'{{}}\')">'
@@ -3923,20 +3921,48 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
 
     clear = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'set_reportee_filter\', JSON.stringify({{q:\'\', mode:\'{"attention" if mode == "attention" else "all"}\'}}))">'
              f'{get_icon("x", 14)}</button>') if query else ""
-    side = f"""
-            <aside class="dr-side" aria-label="Direct reports">
-                <div class="dr-side-head">
-                    <div class="dr-totals"><b>{len(reports)}</b> reportee{"s" if len(reports) != 1 else ""}
-                        &middot; <span class="{"is-attn" if (pending_all or review_all) else ""}">{pending_all} to approve &middot; {review_all} to evaluate</span></div>
-                    <form class="dr-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('set_reportee_filter', JSON.stringify({{q:this.elements['q'].value, mode:'{"attention" if mode == "attention" else "all"}'}}));">
+    # the person switcher: one button (the person on screen) + previous / next arrows; the list, search and filter open in a menu under it
+    dispatch = "window.StarAppBridge.dispatchAction"
+    pos = next((i for i, u in enumerate(matches) if selected is not None and u.id == selected.id), -1)
+    prev_u = matches[pos - 1] if pos > 0 else None
+    next_u = matches[pos + 1] if 0 <= pos < len(matches) - 1 else None
+
+    def arrow(u, label: str, icon: str) -> str:
+        if u is None:
+            return f'<button type="button" class="dr-arrow" aria-label="{label}" disabled>{get_icon(icon, 16)}</button>'
+        return (f'<button type="button" class="dr-arrow" aria-label="{label}: {escape(u.name)}" title="{escape(u.name)}" '
+                f'onclick="{dispatch}(\'select_reportee\', \'{escape(u.id)}\')">{get_icon(icon, 16)}</button>')
+
+    def stat(n: int, text: str, wait: bool = False) -> str:
+        return f'<span class="dr-stat{" is-wait" if wait and n else ""}"><b>{n}</b> {text}</span>'
+
+    if selected is not None:
+        sel_ini = "".join(w[0] for w in str(selected.name).split()[:2]).upper() or "?"
+        sel_sub = f'{escape(str(getattr(selected, "band", "")))} &middot; {escape(str(getattr(selected, "learning_track", "") or getattr(selected, "role", "")))}'
+        sel_btn = (f'<span class="dr-avatar">{escape(sel_ini)}</span><span class="dr-card-txt"><b>{escape(selected.name)}</b><small>{sel_sub}</small></span>')
+    else:
+        sel_btn = '<span class="dr-card-txt"><b>Choose a reportee</b></span>'
+    menu = ""
+    if menu_open:
+        menu = f"""
+                <div class="dr-scrim" onclick="{dispatch}('toggle_reportee_menu', 'close')"></div>
+                <div class="dr-menu" role="dialog" aria-label="Choose a reportee">
+                    <form class="dr-search" role="search" onsubmit="event.preventDefault(); {dispatch}('set_reportee_filter', JSON.stringify({{q:this.elements['q'].value, mode:'{"attention" if mode == "attention" else "all"}'}}));">
                         <span class="dr-search-ico">{get_icon("search", 15)}</span>
-                        <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search name, band or role" aria-label="Search reportees" autocomplete="off">
+                        <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search name, band or role" aria-label="Search reportees" autocomplete="off" autofocus>
                         {clear}
                     </form>
                     <div class="dr-chips">{chip("All", "all", len(reports))}{chip("Needs attention", "attention", total_attn)}</div>
-                </div>
-                <div class="dr-list">{"".join(cards)}{no_match}{more}</div>
-            </aside>"""
+                    <div class="dr-list">{"".join(cards)}{no_match}{more}</div>
+                </div>"""
+    side = f"""
+            <div class="dr-switch-wrap">
+                <div class="dr-switch">
+                    <button type="button" class="dr-switch-btn{" is-open" if menu_open else ""}" aria-haspopup="dialog" aria-expanded="{"true" if menu_open else "false"}"
+                        onclick="{dispatch}('toggle_reportee_menu', '{"close" if menu_open else "open"}')">{sel_btn}<span class="dr-chev">{get_icon("chevron_down", 16)}</span></button>
+                    {arrow(prev_u, "Previous reportee", "chevron_left")}{arrow(next_u, "Next reportee", "chevron_right")}
+                </div>{menu}
+            </div>"""
 
     by_cat = {k: [g for g in goals if g.get("category") == k] for k in keys}
     key, label, icon, desc, _ph = next(sec for sec in _GOAL_SECTIONS if sec[0] == active_tab)
@@ -3956,17 +3982,19 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
             <div class="dr-window-head">
                 <span class="dr-avatar is-lg">{escape(initials)}</span>
                 <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div>{rating_html}</div>
-                {_goal_points_card(summary, active_tab)}
+                {"" if (active_tab == "earning" and earning_html) else _goal_points_card(summary, active_tab)}
             </div>
             {_goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"))}
-            {"" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>'}
-            <div class="gl-list">{"".join(rows) if rows else empty}</div>
+            {earning_html if (active_tab == "earning" and earning_html) else (("" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>') + f'<div class="gl-list">{"".join(rows) if rows else empty}</div>')}
         </section>"""
     return f"""
     <div class="dr-page">
         <h2 class="gl-page-title">Direct Reports</h2>
         <div class="dr-layout">
-            {side}
+            <div class="dr-bar">
+                {side}
+                <div class="dr-stats">{stat(len(reports), "reportee" + ("s" if len(reports) != 1 else ""))}{stat(pending_all, "to approve", True)}{stat(review_all, "to evaluate", True)}</div>
+            </div>
             {window}
         </div>
     </div>

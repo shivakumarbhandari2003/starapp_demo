@@ -93,13 +93,13 @@ class TestSetGoalsPage(GoalCase):
 
     def test_new_goal_goes_to_the_reporting_manager_for_approval(self):
         c = _login(ME)
-        g = _add(c, "earning", "Earn B1-SIG-01 with 80%")
+        g = _add(c, "learning", "Earn B1-SIG-01 with 80%")                                  # (Earning is measured by the RI / QI / PI indexes now, not by goals)
         self.assertEqual(c.flash_type, "success")
         self.assertEqual((g["status"], g["manager_id"], g["cosmonaut_id"]), ("pending", MGR, ME))
         active = store.get_active_cycle_id()
         self.assertEqual((g["cycle_id"], g["target_date"]), (active, store.get_cycle(active).end_date))          # active cycle, due when it ends
         h = _page(c, "c_goals")
-        c.handle_event("select_goals_tab", "earning")
+        c.handle_event("select_goals_tab", "learning")
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertIn("Pending approval by", h)
@@ -227,7 +227,7 @@ class TestSubmitEvaluatePoints(GoalCase):
         self.assertIn("Learning points", h)
         me.handle_event("select_goals_tab", "earning")
         me.render()
-        self.assertIn('<span class="gl-tab-count">10 / 10</span>', me.last_rendered_regions["mainContentHtml"])      # Earning has its own 10 / 10 (not 20 / 20)
+        self.assertIn("Earning progress", me.last_rendered_regions["mainContentHtml"])      # the Earning tab shows the RI / QI / PI KPIs, no goal points
         self.assertEqual(store.goal_summary(ME)["points"], 20)
         self.assertIn("Completed - approved by Rohan Deshmukh - +10 points", h)
         self.assertIn("gl-points is-done", h)
@@ -412,10 +412,26 @@ class TestDirectReportsAtScale(GoalCase):
             store.set_reporting_manager(u.id, MGR)                                # everywhere it is stored (the next reset_to_seed reloads the seed)
 
     def cards(self, c):
+        c.handle_event("toggle_reportee_menu", "open")                                # the list lives in the person-switcher menu
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
         import re
-        return h, re.findall(r'<b>([^<]+)</b><small>', h)
+        return h, re.findall(r'<b>([^<]+)</b><small>', h.split('class="dr-menu"', 1)[1])
+
+    def test_person_switcher_menu_opens_closes_and_has_arrows(self):
+        m = _login(MGR)
+        m.handle_event("nav_cosmonaut", "c_reportees")
+        m.render()
+        h = m.last_rendered_regions["mainContentHtml"]
+        self.assertIn("dr-switch-btn", h)
+        self.assertNotIn('class="dr-menu"', h)                                         # closed by default: the list takes no space
+        self.assertIn("dr-arrow", h)
+        m.handle_event("toggle_reportee_menu", "open")
+        m.render()
+        self.assertIn('class="dr-menu"', m.last_rendered_regions["mainContentHtml"])
+        m.handle_event("select_reportee", self.people[1].id)                           # picking a person closes the menu
+        m.render()
+        self.assertNotIn('class="dr-menu"', m.last_rendered_regions["mainContentHtml"])
 
     def test_needs_attention_come_first_and_the_list_is_paged(self):
         late = sorted(self.people, key=lambda u: u.name.lower())[-1]                  # alphabetically last
@@ -576,7 +592,7 @@ class TestReportingManagerMapping(GoalCase):
         users = {r[0]: r for r in conn.execute("SELECT id, band, reporting_manager_id, reporting_manager_name, reporting_manager_band FROM users")}
         order = {"B1": 1, "B2": 2, "B3": 3, "B4": 4, "B5": 5, "B6": 6}
         for uid, (_i, band, mid, mname, mband) in users.items():
-            if uid in ("guardian_1", "admin", "cosmo_1"):
+            if uid in ("guardian_1", "admin", "cosmo_1") or uid.startswith("bu_head_"):          # the BU Heads are not cosmonauts: they have no reporting manager
                 continue
             self.assertTrue(mid and mid in users and mid != uid, uid)                                          # has a real manager
             self.assertEqual((mname, mband), tuple(conn.execute("SELECT name, band FROM users WHERE id = ?", (mid,)).fetchone()), uid)   # denormalised copy

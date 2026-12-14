@@ -2960,6 +2960,105 @@ Return ONLY valid JSON matching this exact schema:
     if (e.key === "Escape" && document.querySelector(".eb-combo.is-open")) { window.StarAppBridge.toggleAssignMenu(null); e.stopPropagation(); }
   });
 
+  // Earning indexes: Quality Index submission (note + file) and the daily timesheet (rows of work / hours / minutes / note)
+  Object.assign(window.StarAppBridge, {
+    async submitQi(period) {
+      const note = document.getElementById("qi-note"), fileInp = document.getElementById("qi-file"), err = document.getElementById("qi-error");
+      const show = (m) => { if (err) { err.textContent = m; err.hidden = !m; } };
+      show("");
+      let file = null;
+      if (fileInp && fileInp.files && fileInp.files.length) {
+        if (fileInp.files[0].size > 5 * 1024 * 1024) { show("That file is too large (5 MB maximum)."); return; }
+        file = await window.StarAppBridge.readFileAsDataUrl("qi-file");
+      }
+      const text = note ? note.value.trim() : "";
+      if (!text && !file) { show("Add a note, an image or a document."); return; }
+      window.StarAppBridge.dispatchAction("qi_submit", JSON.stringify({ period: period, note: text, file_name: file ? file.name : "", file_payload: file ? file.dataUrl : "" }));
+    },
+    // BU Head page: the fixed RI target is locked; Edit unlocks it, Save / Cancel lock it again
+    buEditTarget(btn) {
+      const f = btn.closest("form"); if (!f) return;
+      f.classList.add("is-editing");
+      const i = f.elements["t"]; if (i) { i.focus(); i.select(); }
+    },
+    buCancelTarget(btn) {
+      const f = btn.closest("form"); if (!f) return;
+      const i = f.elements["t"]; if (i) i.value = f.getAttribute("data-orig") || "";
+      if (f.getAttribute("data-orig")) f.classList.remove("is-editing");
+    },
+    // BU Head > Calculate window: show the person's fixed RI target and a live preview (Earning / Salary and how much of the target that is)
+    buCalcRefresh() {
+      const $ = (id) => document.getElementById(id);
+      const person = $("ea-person"), tgt = $("ea-target"), live = $("ea-live"), pct = $("ea-live-pct"), err = $("ea-error");
+      if (!person || !tgt) return;
+      if (err) { err.hidden = true; err.textContent = ""; }
+      const opt = person.options[person.selectedIndex], target = opt ? parseFloat(opt.getAttribute("data-target")) : NaN;
+      tgt.textContent = isNaN(target) ? "not set" : String(target);
+      const num = (v) => { const n = Number(String(v || "").replace(/[,\s]/g, "")); return String(v || "").trim() === "" || !isFinite(n) ? NaN : n; };
+      const e = num($("ea-earning").value), s = num($("ea-salary").value);
+      if (isNaN(e) || isNaN(s) || s <= 0) { live.textContent = "\u2013"; pct.textContent = "\u2013"; return; }
+      const ri = Math.round((e / s) * 100) / 100;
+      live.textContent = ri.toFixed(2);
+      pct.textContent = isNaN(target) || target <= 0 ? "\u2013" : Math.min(100, Math.round((ri / target) * 100)) + "%";
+    },
+    // BU Head > Calculate: the same calculator as Guardian > Earning, but the server stores Earning / Salary as the person's Revenue Index of the month
+    buCalculate() {
+      const $ = (id) => document.getElementById(id);
+      const root = $("earning-calc"), person = $("ea-person"), month = $("ea-month"), err = $("ea-error");
+      if (!root || !person || !month) return;
+      const num = (v) => { const n = Number(String(v || "").replace(/[,\s]/g, "")); return String(v || "").trim() === "" || !isFinite(n) ? NaN : n; };
+      const earning = num($("ea-earning").value), salary = num($("ea-salary").value);
+      const lo = Number(root.dataset.riMin), hi = Number(root.dataset.riMax);
+      let msg = "";
+      if (!person.value) msg = "Select a person.";
+      else if (!month.value) msg = "Select a month.";
+      else if (isNaN(earning)) msg = "Enter the earning value.";
+      else if (isNaN(salary)) msg = "Enter the salary per month.";
+      else if (salary <= 0) msg = "Salary / month must be more than zero.";
+      else {
+        const ri = Math.round((earning / salary) * 100) / 100;
+        if (ri < lo || ri > hi) msg = "Earning / Salary is " + ri.toFixed(2) + ", outside " + lo + " to " + hi + ". Check the numbers: nothing was saved.";
+      }
+      if (err) { err.textContent = msg; err.hidden = !msg; }
+      if (msg) return;
+      window.StarAppBridge.dispatchAction("bu_calc_ri", JSON.stringify({ cosmonaut_id: person.value, month: Number(month.value), earning: earning, salary: salary }));
+    },
+    piAddRow(btn) {
+      const rows = btn.closest("form").querySelector(".ei-ts-rows");
+      if (!rows || !rows.lastElementChild || rows.children.length >= 20) return;
+      const c = rows.lastElementChild.cloneNode(true);
+      c.querySelectorAll("input").forEach((i) => { i.value = ""; });
+      const s = c.querySelector("select"); if (s) s.selectedIndex = 0;
+      rows.appendChild(c);
+    },
+    piRemoveRow(btn) {
+      const row = btn.closest(".ei-tr"), rows = row.parentElement;
+      if (rows.children.length > 1) row.remove();
+      else { row.querySelectorAll("input").forEach((i) => { i.value = ""; }); const s = row.querySelector("select"); if (s) s.selectedIndex = 0; }
+      window.StarAppBridge.piTotal(rows.closest("form"));
+    },
+    piTotal(form) {
+      let mins = 0;
+      form.querySelectorAll(".ei-tr").forEach((r) => { mins += (Number(r.querySelector("[name=h]").value) || 0) * 60 + (Number(r.querySelector("[name=m]").value) || 0); });
+      const el = document.getElementById("pi-total");
+      if (el) el.textContent = mins ? "Total " + Math.floor(mins / 60) + "h " + String(mins % 60).padStart(2, "0") + "m" : "";
+    },
+    submitTimesheet(date) {
+      const form = document.getElementById("pi-form"), rows = [];
+      form.querySelectorAll(".ei-tr").forEach((r) => {
+        const cat = r.querySelector("[name=cat]").value, h = r.querySelector("[name=h]").value, m = r.querySelector("[name=m]").value, note = r.querySelector("[name=note]").value;
+        if (!cat && !h && !m && !note) return;
+        rows.push({ category: cat, hours: h === "" ? 0 : Number(h), minutes: m === "" ? 0 : Number(m), note: note });
+      });
+      window.StarAppBridge.dispatchAction("pi_save_day", JSON.stringify({ date: date, rows: rows }));
+    }
+  });
+
+  // Direct Reports: Escape closes the person-switcher menu (the menu's open state lives on the server)
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.querySelector(".dr-menu")) window.StarAppBridge.dispatchAction("toggle_reportee_menu", "close");
+  });
+
   // ------------------------------------------------------------------
   // Glass date picker. A visible `.gd-btn` (data-gd-input = id of a hidden ISO input) opens a frosted-glass
   // calendar popover instead of the browser's native one. The hidden input keeps the ISO value the forms read.

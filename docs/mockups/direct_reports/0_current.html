@@ -1,0 +1,62 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#071629;background:#eaf4ff;font-size:14px}
+.app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+.sb{background:#071629;color:#dbe7f5;padding:20px 14px;display:flex;flex-direction:column;gap:4px}
+.sb .brand{font-weight:800;font-size:18px;color:#fff;padding:4px 10px 18px}
+.sb .it{padding:10px 12px;border-radius:12px;font-weight:600;font-size:14px;opacity:.85}
+.sb .it.on{background:#17345c;color:#fff;opacity:1}
+.main{padding:22px 30px 30px;min-width:0}
+.back{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:13px;padding:6px 12px;border-radius:999px;background:#fff;border:1.5px solid rgba(157,183,213,.7);margin-bottom:12px}
+.title{font-size:32px;font-weight:800;margin:0}
+.av{width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;background:#dbeafe;color:#17345c;flex-shrink:0}
+.av.lg{width:52px;height:52px;font-size:17px;background:#17345c;color:#fff}
+.av.sm{width:30px;height:30px;font-size:11.5px}
+.pill{padding:2px 9px;border-radius:999px;font-size:11px;font-weight:800;background:#eaf2fc;border:1px solid rgba(157,183,213,.7)}
+.pill.w{background:#fffbeb;color:#92400e;border-color:#fcd34d}
+.card{background:rgba(255,255,255,.92);border:1.5px solid rgba(157,183,213,.65);border-radius:14px}
+.win{background:rgba(246,250,255,.95);border:1.5px solid rgba(157,183,213,.65);border-radius:20px;padding:18px 20px 20px;display:grid;gap:14px;min-width:0;align-content:start}
+.wh{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.wn{font-size:22px;font-weight:800}
+.wsub{font-size:13px;font-weight:600;opacity:.8;margin-top:2px}
+.pts{margin-left:auto;display:inline-flex;gap:10px;align-items:center;padding:9px 16px;border-radius:999px;background:#fff;border:1.5px solid rgba(157,183,213,.65);font-weight:800}
+.pts b{background:#eaf2fc;border-radius:999px;padding:2px 10px}
+.tabs{display:flex;gap:0;border:1.5px solid rgba(157,183,213,.65);border-radius:999px;background:#fff;width:max-content;overflow:hidden}
+.tab{padding:8px 20px;font-weight:700;font-size:13.5px;color:#17345c}
+.tab b{margin-left:6px;background:#eaf2fc;border-radius:999px;padding:1px 8px;font-size:12px}
+.tab.on{background:#17345c;color:#fff}.tab.on b{background:rgba(255,255,255,.2)}
+.goal{display:flex;align-items:center;gap:14px;padding:14px 16px;background:#fff;border:1.5px solid rgba(157,183,213,.55);border-radius:14px}
+.goal .t{font-weight:800;font-size:14.5px}.goal .d{font-size:12.5px;opacity:.75;margin-top:2px}
+.goal .btn{margin-left:auto;padding:8px 16px;border-radius:999px;background:#17345c;color:#fff;font-weight:700;font-size:13px}
+.goal .btn.o{background:#fff;color:#17345c;border:1.5px solid #17345c}
+.stat{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:12px;background:#fff;border:1.5px solid rgba(157,183,213,.65);font-weight:700;font-size:13px}
+.stat b{font-size:17px;font-weight:800}
+.stat.w{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+.seg{display:inline-flex;border:1.5px solid rgba(157,183,213,.7);border-radius:999px;background:#fff;overflow:hidden}
+.seg span{padding:6px 14px;font-size:12.5px;font-weight:700}
+.seg span.on{background:#17345c;color:#fff}
+.seg b{font-family:Consolas,monospace;margin-left:4px}
+.search{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:12px;background:#fff;border:1.5px solid rgba(157,183,213,.7);color:#5b6f89;font-size:13px;font-weight:600}
+.label{position:fixed;right:14px;bottom:10px;font-size:12px;font-weight:800;color:#fff;background:#17345c;padding:6px 12px;border-radius:999px;opacity:.92}
+.dot{min-width:20px;height:20px;border-radius:999px;background:#f59e0b;color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
+
+.lay{display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start}
+.side{display:flex;flex-direction:column;gap:10px}
+.head{display:grid;gap:8px;padding:12px;border-radius:14px;background:rgba(246,250,255,.95);border:1.5px solid rgba(157,183,213,.65)}
+.chips{display:flex;gap:6px}.chip{padding:5px 12px;border-radius:999px;font-size:13px;font-weight:700;background:#fff;border:1.5px solid rgba(157,183,213,.7)}.chip.on{background:#17345c;color:#fff}
+.pc{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:#fff;border:1.5px solid rgba(157,183,213,.65)}
+.pc.on{background:#17345c;color:#fff}.pc.at{border-color:#fcd34d}
+.pc b{font-size:15px;display:block}.pc small{font-size:13px;opacity:.8;font-weight:600;display:block}
+</style></head><body>
+<div class="app"><aside class="sb"><div class="brand">StarApp</div><div class="it">Badges</div><div class="it">Set Goals</div><div class="it on">Direct Reports</div><div class="it">Dashboard</div></aside><main class="main"><h2 class="title">Direct Reports</h2><div style="height:14px"></div><div class="lay"><div class="side">
+<div class="head"><div><b style="font-size:17px">3</b> reportees · <span style="color:#92400e;font-weight:800">1 to approve · 1 to evaluate</span></div>
+<div class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg> Search name, band or role</div><div class="chips"><span class="chip on">All <b>3</b></span><span class="chip">Needs attention <b>2</b></span></div></div><div class="pc on at"><span class="av">DC</span><div><b>Diya Chatterjee</b><small>B1 · Systems Engineer</small><span class="pill w">1 to approve</span></div></div><div class="pc  at"><span class="av">IG</span><div><b>Ishaan Gupta</b><small>B1 · Systems Engineer</small><span class="pill w">1 to evaluate</span></div></div><div class="pc  "><span class="av">KR</span><div><b>Kavya Reddy</b><small>B1 · AI Engineer</small><span class="pill ">2 goals</span></div></div></div>
+<section class="win">
+  <div class="wh"><span class="av lg">DC</span>
+    <div><div class="wn">Diya Chatterjee</div><div class="wsub">B1 · Systems Engineer · 2027 - 2028 H1</div></div>
+    <span class="pts">Points <b>10 / 40</b></span></div>
+  <div class="tabs"><span class="tab on">Learning<b>3</b></span><span class="tab">Earning<b>0</b></span><span class="tab">Contribution<b>2</b></span></div>
+  <div class="goal"><div><div class="t">Complete the Python for Data certification</div><div class="d">Target 30 Jun 2027 · Learning · Data &amp; Machine</div></div><span class="pill w">Waiting for approval</span><span class="btn">Approve</span></div>
+  <div class="goal"><div><div class="t">Build and present an internal RAG demo</div><div class="d">Target 15 Aug 2027 · Learning · Reasoning</div></div><span class="pill">Approved</span><span class="btn o">View</span></div>
+  <div class="goal"><div><div class="t">Mentor two new joiners on code review</div><div class="d">Target 15 Sep 2027 · Learning · Trust</div></div><span class="pill">Approved</span><span class="btn o">View</span></div>
+</section></div></main></div><div class="label">Current (for comparison)</div></body></html>

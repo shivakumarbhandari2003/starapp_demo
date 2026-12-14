@@ -473,6 +473,8 @@ class DataStore:
         self.db.clear_all_tables()
         seed_data = get_initial_seed_data()
         self.db.migrate_from_dict(seed_data)
+        from starapp import earning_index
+        earning_index.ensure_bu_structure(self.db.conn)                          # the BU Heads and their mapped people are part of the baseline
         exported = self.db.export_to_dict(include_blobs=False)
         self.load_from_dict(exported)
         self.db.sync_star_events()
@@ -694,6 +696,8 @@ class DataStore:
                 "role_tag": "CEO · Guardian",
                 "is_guardian": True,
             })
+        for bu in self.db.conn.execute("SELECT id, name, email FROM users WHERE primary_role = 'bu_head' AND lower(coalesce(status, 'active')) = 'active' ORDER BY id LIMIT 1").fetchall():
+            results.append({"id": bu["id"], "name": bu["name"], "email": bu["email"], "band": "BU", "role_tag": "BU1", "is_guardian": False})      # one pill: the BU1 head
         return results
 
     def get_all_cosmonauts(self) -> List[User]:

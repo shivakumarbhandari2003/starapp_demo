@@ -153,6 +153,17 @@ def _goal_progress(store: Any, user_id: str, kind: str) -> str:
     Read straight from `cosmonaut_goals` on every render, so it moves the moment a manager accepts a goal."""
     conn = store.db.conn
     if kind == "earning":
+        from starapp import earning_index as _ei
+        cyc = store.get_cycle(store.get_effective_read_cycle_id())
+        user = store.get_user_by_id(user_id)
+        if cyc is not None and user is not None and _ei.uses_indexes(conn, cyc) and _ei.active_indexes(getattr(user, "band", "")):
+            from starapp.clock import today_ist_iso
+            bd = _ei.earning_breakdown(conn, user.band, cyc.id, user_id, cyc.start_date, cyc.end_date, today_ist_iso())
+            fmt = lambda v: int(v) if float(v) == int(v) else round(float(v), 1)          # noqa: E731
+            ri = next((i for i in bd["items"] if i["key"] == "RI"), None)
+            bits = f' &middot; RI target {ri["target"]:g}, average {ri["avg"]:.2f}' if (ri and ri["target"] is not None and ri["avg"] is not None) else (f' &middot; RI target {ri["target"]:g}' if (ri and ri["target"] is not None) else "")
+            return _progress_block(f'{fmt(bd["pts"])} / {bd["weight"]}', f'earning stars &middot; {escape(getattr(cyc, "name", "") or "")}{bits}', bd["pct"],
+                                   [(_ei.INDEX_LABELS[i["key"]], fmt(i["pts"]), i["weight"], "") for i in bd["items"]])
         rows = conn.execute(
             "SELECT COALESCE(c.name, g.cycle_id), COUNT(*), SUM(CASE WHEN g.status = 'accepted' THEN 1 ELSE 0 END) FROM cosmonaut_goals g LEFT JOIN performance_cycles c ON c.id = g.cycle_id "
             "WHERE g.cosmonaut_id = ? AND g.category = 'earning' AND g.status != 'rejected' GROUP BY g.cycle_id ORDER BY MIN(COALESCE(c.start_date, '')) DESC", (user_id,)).fetchall()

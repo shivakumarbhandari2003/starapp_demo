@@ -617,7 +617,7 @@ CREATE TABLE IF NOT EXISTS kra_weightages (
 """
 
 # How a cycle's 100 stars are split between the three KRAs, per band (Guardian-approved table).
-KRA_SEED = (("B1", 65, 30, 5), ("B2", 40, 50, 10), ("B3", 40, 50, 10), ("B4", 10, 70, 20), ("B5", 10, 70, 20), ("B6", 0, 70, 30))
+KRA_SEED = (("B1", 65, 30, 5), ("B2", 40, 40, 20), ("B3", 40, 40, 20), ("B4", 10, 70, 20), ("B5", 10, 70, 20), ("B6", 0, 70, 30))
 
 GOALS_DDL = """
 -- Set Goals: a cosmonaut's goals for a cycle. Life cycle: pending (sent to the reporting manager) -> approved | rejected (reason; the cosmonaut edits
@@ -783,6 +783,8 @@ class DatabaseManager:
         self.conn.commit()
         self._seed_contribution_catalog()
         self._ensure_kra_weightages()
+        from starapp import earning_index                         # Earning indexes (RI / QI / PI) + the BU Heads and who is mapped to whom
+        earning_index.ensure_bu_structure(self.conn)
         if legacy:
             old_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(cosmonaut_goals_legacy)").fetchall()}
             keep = [c for c in ("id", "cosmonaut_id", "category", "title", "detail", "target_date", "created_at", "updated_at", "completed_at",
@@ -876,6 +878,8 @@ class DatabaseManager:
         for band, learning, earning, contribution in KRA_SEED:
             self.conn.execute("INSERT OR IGNORE INTO kra_weightages (band, learning_pct, earning_pct, contribution_pct, updated_at) VALUES (?, ?, ?, ?, ?)",
                               (band, learning, earning, contribution, now))
+        # 2026-12-14: B2 / B3 Earning is 40 % (RI 20 + QI 10 + PI 10) and the other 10 % moved to Contribution (was 40 / 50 / 10)
+        self.conn.execute("UPDATE kra_weightages SET earning_pct = 40, contribution_pct = 20, updated_at = ? WHERE band IN ('B2', 'B3') AND earning_pct = 50 AND contribution_pct = 10", (now,))
         self.conn.commit()
 
     def _seed_contribution_catalog(self):
@@ -1176,7 +1180,8 @@ class DatabaseManager:
             return
         with self.conn:
             self.conn.execute("PRAGMA foreign_keys = OFF;")
-            tables = [
+            from starapp.earning_index import EARNING_TABLES
+            tables = [*EARNING_TABLES,
                 "band_moves", "cycle_results", "cycle_ratings", "star_events", "cosmonaut_goal_events", "cosmonaut_goals", "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
                 "badge_review_events", "badge_reviewer_assignments", "badge_powers",
                 "badge_capabilities", "badge_skills", "badge_prerequisites", "badge_timelines",

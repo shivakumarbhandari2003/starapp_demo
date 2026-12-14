@@ -53,7 +53,7 @@ class TestPointsPerSection(unittest.TestCase):
             m.handle_event("approve_cosmonaut_goal", g["id"])
             me.handle_event("complete_cosmonaut_goal", json.dumps({"goal_id": g["id"], "note": "x", "file_name": "", "file_payload": ""}))
             m.handle_event("accept_cosmonaut_goal", g["id"])
-        expect = {"learning": "10 / 10", "earning": "20 / 20", "contribution": "8 / 10"}      # contribution: 8 earned of 2 + 8 possible
+        expect = {"learning": "10 / 10", "contribution": "8 / 10"}      # contribution: 8 earned of 2 + 8 possible (Earning is the RI / QI / PI KPI panel now, no goal points)
         for tab, text in expect.items():
             me.handle_event("nav_cosmonaut", "c_goals")
             me.handle_event("select_goals_tab", tab)
@@ -61,15 +61,21 @@ class TestPointsPerSection(unittest.TestCase):
             h = me.last_rendered_regions["mainContentHtml"]
             self.assertIn(f'<span class="gl-tab-count">{text}</span>', h, tab)
             self.assertIn(f"{tab.title()} points", h)
+        me.handle_event("select_goals_tab", "earning")
+        me.render()
+        self.assertIn("Earning progress", me.last_rendered_regions["mainContentHtml"])
         s = store.goal_summary(ME)
         self.assertEqual((s["points"], s["possible"]), (38, 40))                              # the grand total is still kept, just not shown on one tab
         self.assertEqual(s["categories"]["earning"]["points"], 20)
         # the manager's window shows the open section's points too
         m.handle_event("nav_cosmonaut", "c_reportees")
         m.handle_event("select_reportee", ME)
-        m.handle_event("select_reportee_tab", "earning")
+        m.handle_event("select_reportee_tab", "contribution")
         m.render()
-        self.assertIn('<span class="gl-tab-count">20 / 20</span>', m.last_rendered_regions["mainContentHtml"])
+        self.assertIn('<span class="gl-tab-count">8 / 10</span>', m.last_rendered_regions["mainContentHtml"])
+        m.handle_event("select_reportee_tab", "earning")                                       # Earning: the RI / QI / PI panel, no goal points
+        m.render()
+        self.assertIn("Earning progress", m.last_rendered_regions["mainContentHtml"])
 
 
 class TestGuardianContributionRanking(unittest.TestCase):

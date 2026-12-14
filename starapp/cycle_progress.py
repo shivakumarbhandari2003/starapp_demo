@@ -81,13 +81,21 @@ def _slot_progress(store: Any, user: Any, slot: int, cycle: Optional[Any], state
     learning_set = sum(set_by.values()) + g["learning_other"][0]
     e_set, e_done = g["earning"]
     c_set, c_done, c_possible, c_points = g["contribution"]
-    parts = {"learning": _pct(learning_done, target_total), "earning": _pct(e_done, e_set), "contribution": _pct(c_points, c_possible)}
+    earn_pct, earn_extra = _pct(e_done, e_set), {}
+    if cycle is not None and cid:                                    # a running / new cycle measures Earning with the three fixed indexes (RI / QI / PI)
+        from starapp import earning_index as _ei
+        from starapp.clock import today_ist_iso
+        if _ei.uses_indexes(store.db.conn, cycle):
+            bd = _ei.earning_breakdown(store.db.conn, band, cid, user.id, cycle.start_date, cycle.end_date, today_ist_iso())
+            if bd["items"]:
+                earn_pct, earn_extra = bd["pct"], {"pts": bd["pts"], "weight": bd["weight"], "indexes": {i["key"]: i["pts"] for i in bd["items"]}}
+    parts = {"learning": _pct(learning_done, target_total), "earning": earn_pct, "contribution": _pct(c_points, c_possible)}
     overall = int(round(sum(w[k] * parts[k] for k in parts) / sum(w.values()))) if sum(w.values()) else 0
     return {
         "slot": slot, "label": cycle_slot_label(slot), "state": state, "cycle_id": cid, "cycle_name": getattr(cycle, "name", "") if cycle is not None else "",
         "band": band, "title": BAND_LABELS.get(band, {}).get("title", ""), "weights": dict(w), "pct": overall,
         "learning": {"target": target, "target_total": target_total, "set": set_by, "done": done_by, "set_total": learning_set, "done_total": learning_done, "pct": parts["learning"]},
-        "earning": {"set": e_set, "done": e_done, "pct": parts["earning"]},
+        "earning": {"set": e_set, "done": e_done, "pct": parts["earning"], **earn_extra},
         "contribution": {"set": c_set, "done": c_done, "points": c_points, "possible": c_possible, "pct": parts["contribution"]},
     }
 
