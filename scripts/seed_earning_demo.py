@@ -23,8 +23,8 @@ from starapp.storage import store                  # noqa: E402
 NOTES = ["Delivered the sprint scope and demoed it to the client", "Closed the open defects and wrote the regression tests", "Documented the data pipeline and handed it over",
          "Automated the weekly report; saved about 3 hours a week", "Reviewed two pull requests and fixed the review comments", "Shipped the dashboard changes after QA sign-off",
          "Ran the knowledge-transfer session for the new joiners", "Reduced the batch job time from 40 to 25 minutes"]
-WORK = [("Development", ["Feature work", "Bug fixing", "Code review", "Unit tests"]), ("Meeting", ["Stand-up and planning", "Client call", "Design review"]),
-        ("Learning", ["Course module", "Reading the docs"]), ("Support", ["Production support", "Answering team queries"]), ("Idle", ["Waiting for access / builds"])]
+WORK = [("Development", ["Feature work", "Bug fixing", "Code review", "Unit tests"]), ("POC", ["LLM prototype", "Evaluating a new library"]), ("Meeting", ["Stand-up and planning", "Client call", "Design review"]),
+        ("Upskilling", ["Course module", "Reading the docs"]), ("Idle", ["Waiting for access / builds"])]
 
 
 WITH_RI_VALUES = "--ri-values" in sys.argv
@@ -41,7 +41,7 @@ def main(sim_today: str = "") -> None:
     people = [u for u in store.get_all_cosmonauts() if getattr(u, "band", "") in ei.INDEX_WEIGHTS]
     print(f"cycle {cyc.name} ({start} .. {end}), simulated today {t}, {len(people)} people")
     # start clean for this cycle
-    for tbl in ("ri_targets", "ri_values", "qi_submissions", "pi_ratings"):
+    for tbl in ("ri_targets", "ri_values", "qi_submissions", "pi_ratings", "pi_month_ratings"):
         conn.execute(f"DELETE FROM {tbl} WHERE cycle_id = ?", (cid,))
     conn.execute("DELETE FROM timesheet_entries WHERE work_date BETWEEN ? AND ?", (start.isoformat(), end.isoformat()))
     conn.commit()
@@ -62,7 +62,7 @@ def main(sim_today: str = "") -> None:
             n_ri += 1
         if w["QI"]:
             for p in periods:
-                if p["start"] > t or rnd.random() < 0.1:            # not started yet / left out: null
+                if p["opens"] > t or rnd.random() < 0.1:            # not started yet / left out: null
                     continue
                 sid = ei.qi_submit(conn, cid, u.id, p["no"], rnd.choice(NOTES), "", "", start, end, t)
                 if rnd.random() < 0.2:
@@ -88,8 +88,10 @@ def main(sim_today: str = "") -> None:
                         ei.pi_save_day(conn, cid, u.id, d, rows, start, end, t, force=True)
                         n_days += 1
                 d += dt.timedelta(days=1)
-            if ei.pi_rating_window(end, t)[1]:
-                ei.pi_rate(conn, cid, u.id, max(1, min(10, round(quality * 10 + rnd.uniform(-1.2, 1.2)))), mgr, "", end, t)
+            for m in months:                                           # the manager's rating of every month that has started
+                if m["start"] <= t:
+                    ei.pi_rate_month(conn, cid, u.id, m["no"], max(1, min(10, round(quality * 10 + rnd.uniform(-1.4, 1.2)))), mgr)
+            if any(m["start"] <= t for m in months):
                 n_pi += 1
     store.mark_dirty()
     print(f"RI for {n_ri} people, QI for {n_qi}, PI ratings {n_pi}, timesheet days {n_days}")

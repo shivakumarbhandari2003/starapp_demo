@@ -109,3 +109,5 @@ python tests/test_backend_fullstack.py         # fast backend smoke (only on a t
 ## 9. Security checklist before exposing the app to real users
 
 `STARAPP_DEMO_MODE=false` · unique `SECRET_KEY` · `DEBUG=False` · HTTPS + `STARAPP_COOKIE_SECURE=true` · tight `STARAPP_CORS_ORIGINS` · replace seeded plaintext passwords · back up `data/starapp.db` (WAL: copy the db *and* `-wal`/`-shm`, or use `sqlite3 .backup`).
+
+**Demo date for the Productivity Index data:** the demo cycle (2027 - 2028 H1) starts after the machine's date, so the app's "today" would be the cycle's first day and every later day is locked (and not drawn in the pie chart). `python serve.py --today 2027-07-14 [--port 8001]` pins "today" (it sets `STARAPP_FAKE_TODAY`, see `starapp/clock.py`) so the seeded timesheets (`scripts/seed_timesheets_demo.py`) are visible. `--port` lets a second instance run beside the normal one (both use `data/starapp.db`; the store re-reads it when the other process changes it). Never pin the date in production.

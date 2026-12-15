@@ -397,9 +397,13 @@ class TestDirectReportsPage(GoalCase):
         h = m.last_rendered_regions["mainContentHtml"]
         head = h.split('class="dr-window-head"')[1].split("</section>")[0][:1800]
         self.assertIn("Aarav Sharma", head)
-        self.assertIn('<span class="gl-tab-count">10 / 20</span>', head)           # points, same pill as the Set Goals page
-        for gone in ("In progress", "goals completed", "Solutions Designer &middot;", "Cycle 1", "due 31 Dec", "gl-summary"):
-            self.assertNotIn(gone, h.split('class="gl-tabs"')[0].split('dr-window-head')[-1], gone)
+        self.assertNotIn("cyp-sel", h)                                              # no year / cycle dropdowns for the manager: only the current cycle
+        self.assertIn('class="dr-cyc"', head)                                       # the current cycle as plain text under the name
+        self.assertIn('class="dr-rate"', head)                                      # the rating button and its note sit at the top right
+        self.assertIn('<b>10</b> / 20 stars', h)                                    # the section heading with the bold stars total, as on the Set Goals page
+        self.assertNotIn("Learning points", h)                                      # no separate points pill any more
+        for gone in ("In progress", "goals completed", "Solutions Designer &middot;", "due 31 Dec", "gl-summary"):
+            self.assertNotIn(gone, h.split('class="gl-tabs is-seg"')[0].split('dr-window-head')[-1], gone)
 
     def test_sidebar_badges_count_what_waits(self):
         me, m = _login(ME), _login(MGR)

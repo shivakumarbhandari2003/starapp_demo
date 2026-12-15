@@ -222,6 +222,21 @@ class TestPhase3QualityIndex(Base):
         for a, b in zip(ps, ps[1:]):
             self.assertEqual((b["start"] - a["end"]).days, 1)                          # no gap, no overlap
 
+    def test_both_entries_of_a_month_open_on_the_months_first_day(self):
+        import datetime as dt
+        cid, cyc = _cycle()
+        day = (ei._d(cyc.start_date) + dt.timedelta(days=2)).isoformat()                       # early in the cycle's first month: its second half has not begun
+        rows = ei.qi_rows(_conn(), cid, "m_b1_1", cyc.start_date, cyc.end_date, day)
+        self.assertEqual([r["state"] for r in rows[:3]], ["open", "open", "upcoming"])          # Entry 1 and Entry 2 of month 1 are open, month 2 is not yet
+        self.assertEqual(rows[1]["opens"], rows[0]["opens"])
+        self.assertTrue(rows[1]["start"] > ei._d(day))                                          # Entry 2's own half has not started, yet it is open
+        self.assertFalse(rows[1]["overdue"])
+        ei.qi_submit(_conn(), cid, "m_b1_1", 2, "Second entry already", "", "", cyc.start_date, cyc.end_date, day)   # accepted: month 1 has started
+        with self.assertRaises(ValueError):
+            ei.qi_submit(_conn(), cid, "m_b1_1", 3, "Too early", "", "", cyc.start_date, cyc.end_date, day)
+        _conn().execute("DELETE FROM qi_submissions WHERE cosmonaut_id = ? AND cycle_id = ?", ("m_b1_1", cid))   # leave the class's shared data as it was
+        _conn().commit()
+
     def test_submit_late_edit_lock_and_future_period(self):
         cid, cyc = _cycle()
         c = _login(NISHA)
@@ -230,8 +245,6 @@ class TestPhase3QualityIndex(Base):
         self.assertTrue(sub["is_late"])                                                  # period 1 ended long ago: accepted, marked late
         c.handle_event("qi_submit", json.dumps({"period": 1, "note": "Edited note"}))      # unrated: can be edited
         self.assertEqual(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["note"], "Edited note")
-        c.handle_event("qi_submit", json.dumps({"period": 12, "note": "too early"}))     # period 12 has not started on 5 Dec
-        self.assertIsNone(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[11]["sub"])
         c.handle_event("qi_submit", json.dumps({"period": 2, "note": "  "}))               # nothing to send
         self.assertIsNone(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[1]["sub"])
         mgr = _login(_manager_of(NISHA))
@@ -297,14 +310,25 @@ class TestPhase3QualityIndex(Base):
             if "RI" not in keys:
                 self.assertNotIn("Revenue Index", html)
         c.handle_event("select_earning_index", json.dumps({"value": "QI"}))
-        self.assertIn("Period 1", _main(c))
-        c.handle_event("qi_select_period", json.dumps({"value": 1}))
-        self.assertIn('id="qi-note"', _main(c))                                          # the submit form opens inside the KPI window
+        h = _main(c)
+        self.assertEqual(h.count('class="qi-month"'), 6)                                 # one connected-dot node per month of the cycle
+        self.assertEqual(h.count('class="ctb-card qi-entry"'), 12)                       # two entries inside each month
+        self.assertIn("Entry 1", h)
+        self.assertIn("Entry 2", h)
+        self.assertEqual(h.count('class="qi-form"'), 12)                                 # inside each entry: ONE row with the Note, the Document and Send
+        self.assertIn("Upload document", h)                                              # a single document button (the entry that is open)
+        self.assertNotIn("qi-leaf", h)                                                   # no separate cards / rail any more
+        self.assertIn('id="qi-note-1"', h)                                               # the form is in the page (its own ids per entry)
+        self.assertIn('id="qi-file-1"', h)
+        self.assertIn("window.StarAppBridge.submitQi(1)", h)
+        self.assertNotIn('class="sm-gauge"', h)                                          # no colour bar on the Quality Index page (only the bold stars)
+        self.assertIn("<b>", h)
+        self.assertNotIn('class="cyp-chip is-live">Active</span>', h)
         # an opened index is a page of its own (no year / cycle row, no tabs, no arrow of its own) and the universal Back closes it
         html = _main(c)
         self.assertNotIn("Band criteria", html)                                          # no Self Rate / Band criteria buttons
         self.assertNotIn('role="tablist"', html)                                         # no Learning / Earning / Contribution tabs
-        self.assertIn("cyp-sel", html)                                                   # only the year / cycle dropdowns (under the Back button)
+        self.assertNotIn("cyp-sel", html)                                                # no year / cycle dropdowns on the index page: they are on the main page
         self.assertNotIn("ei-back", html)
         c.handle_event("go_back", "{}")
         html = _main(c)
@@ -323,7 +347,7 @@ class TestPhase3QualityIndex(Base):
         c.handle_event("select_earning_index", json.dumps({"value": "RI"}))
         html = _main(c)
         self.assertNotIn("ei-chip", html)                                                # no year / cycle chips beside the title
-        self.assertIn("cyp-sel", html)                                                   # the year and cycle dropdowns sit below the title
+        self.assertNotIn("cyp-sel", html)                                                # no dropdowns on the index page (the main Set Goals page has them)
         self.assertIn('class="cyp-chip is-live">Active</span>', html)                    # the Active chip under the stars at the top right
         self.assertIn("<th>Vs target</th>", html)
         self.assertEqual(html.count("Not entered yet"), 4)                               # Jun - Sep are still empty
@@ -341,8 +365,8 @@ class TestPhase3QualityIndex(Base):
         c.handle_event("nav_cosmonaut", "c_goals")
         c.handle_event("select_goals_tab", "earning")
         c.handle_event("select_earning_index", json.dumps({"value": "RI"}))
-        self.assertIn("cyp-sel", _main(c))                                               # the year / cycle dropdowns are on the index page
-        c.handle_event("select_cycle", old.id)                                           # pick the earlier cycle: the open index stays open
+        self.assertNotIn("cyp-sel", _main(c))                                            # no dropdowns on the index page itself
+        c.handle_event("select_cycle", old.id)                                           # the cycle picked on the main page: the open index stays open
         html = _main(c)
         self.assertIn("Revenue Index", html)
         self.assertIn("<b>1.5</b>", html)                                                # that cycle's own target
@@ -364,88 +388,177 @@ class TestPhase3QualityIndex(Base):
 
 
 class TestPhase4ProductivityIndex(Base):
-    ROWS = [{"category": "Development", "hours": 4, "minutes": 30, "note": "API work"}, {"category": "Meeting", "hours": 1, "minutes": 0, "note": "stand-up"}]
+    ROWS = [{"category": "Development", "hours": 4.5, "note": "API work"}, {"category": "Meeting", "hours": 1, "note": "stand-up"}]
 
     def test_timesheet_day_save_replace_and_totals(self):
         cid, cyc = _cycle()
         c = _login(ANANYA)
         c.handle_event("pi_save_day", json.dumps({"date": "2026-12-05", "rows": self.ROWS}))
         self.assertEqual([(r["category"], r["minutes"]) for r in ei.pi_day_rows(_conn(), ANANYA, "2026-12-05")], [("Development", 270), ("Meeting", 60)])
-        c.handle_event("pi_save_day", json.dumps({"date": "2026-12-05", "rows": [{"category": "Learning", "hours": 2, "minutes": 0, "note": "course"}]}))
-        self.assertEqual([(r["category"], r["minutes"]) for r in ei.pi_day_rows(_conn(), ANANYA, "2026-12-05")], [("Learning", 120)])    # one timesheet per day: replaced
+        c.handle_event("pi_save_day", json.dumps({"date": "2026-12-05", "rows": [{"category": "Upskilling", "hours": 2, "note": "course"}]}))
+        self.assertEqual([(r["category"], r["minutes"]) for r in ei.pi_day_rows(_conn(), ANANYA, "2026-12-05")], [("Upskilling", 120)])    # one timesheet per day: replaced
         c.handle_event("pi_save_day", json.dumps({"date": "2026-12-04", "rows": self.ROWS}))
         summ = ei.pi_summary(_conn(), ANANYA, cyc.start_date, cyc.end_date)
-        self.assertEqual((summ["days"], summ["minutes"], summ["by_category"]["Learning"]), (2, 120 + 330, 120))
+        self.assertEqual((summ["days"], summ["minutes"], summ["by_category"]["Upskilling"]), (2, 120 + 330, 120))
+
+    def test_the_kinds_of_work_are_the_five_of_the_pie_chart(self):
+        self.assertEqual(ei.TS_CATEGORIES, ("Development", "POC", "Meeting", "Upskilling", "Idle"))
+        self.assertEqual((ei.fmt_hours(90), ei.fmt_hours(480), ei.fmt_hours(75), ei.fmt_hours(30)), ("1.5", "8", "1.25", "0.5"))
 
     def test_timesheet_validation(self):
         cid, cyc = _cycle()
         conn = _conn()
         ok = lambda d, rows: ei.pi_save_day(conn, cid, TANVI, d, rows, cyc.start_date, cyc.end_date, "2026-12-05")
-        bad = [("2026-12-06", self.ROWS),                                                   # future day
-               ("2026-11-20", self.ROWS),                                                   # more than 7 days back
-               ("2027-02-01", self.ROWS),                                                   # outside the cycle
+        bad = [("2027-02-01", self.ROWS),                                                   # outside the cycle
                ("2026-12-05", []),                                                          # nothing filled
-               ("2026-12-05", [{"category": "Cooking", "hours": 1, "minutes": 0}]),         # unknown kind of work
-               ("2026-12-05", [{"category": "Idle", "hours": 1, "minutes": 75}]),           # minutes 0-59
-               ("2026-12-05", [{"category": "Idle", "hours": 0, "minutes": 0}]),            # no time
-               ("2026-12-05", [{"category": "Idle", "hours": 20, "minutes": 0}, {"category": "Meeting", "hours": 5, "minutes": 0}])]    # 25 h
+               ("2026-12-05", [{"category": "Cooking", "hours": 1}]),                       # unknown kind of work
+               ("2026-12-05", [{"category": "Leave", "hours": 1}]),                         # no Leave kind any more
+               ("2026-12-05", [{"category": "Idle", "hours": "abc"}]),                      # hours must be a number
+               ("2026-12-05", [{"category": "Idle", "hours": 0}]),                          # no time
+               ("2026-12-05", [{"category": "Idle", "hours": 25}]),                         # one row over 24 h
+               ("2026-12-05", [{"category": "Idle", "hours": 20}, {"category": "Meeting", "hours": 5}])]    # 25 h in the day
         for d, rows in bad:
             with self.assertRaises(ValueError, msg=str((d, rows))):
                 ok(d, rows)
         self.assertEqual(ok("2026-12-05", self.ROWS), 330)
+        self.assertEqual(ok("2026-12-05", [{"category": "POC", "hours": "2,5", "note": "decimal comma"}]), 150)   # decimals are fine
+        self.assertEqual(ok("2026-12-20", self.ROWS), 330)                                   # a day after "today" is open too: the Productivity Index has no future lock
+        ei.PI_LOCK_FUTURE_DAYS = True                                                        # ... unless the switch is turned on again
+        try:
+            with self.assertRaises(ValueError):
+                ok("2026-12-21", self.ROWS)
+            self.assertEqual(ok("2026-12-05", self.ROWS), 330)
+        finally:
+            ei.PI_LOCK_FUTURE_DAYS = False
+        self.assertEqual(ok("2026-07-02", self.ROWS), 330)                                   # ANY day of the cycle can be filled (no 7-day limit)
+        self.assertEqual(ok("2026-12-04", self.ROWS), 330)                                   # in any order
+        conn.execute("DELETE FROM timesheet_entries WHERE cosmonaut_id = ?", (TANVI,))
+        conn.commit()
 
-    def test_rating_window_scale_manager_only_and_lock(self):
+    def test_missing_days_and_chart_data(self):
         cid, cyc = _cycle()
         conn = _conn()
-        opens, is_open = ei.pi_rating_window(cyc.end_date, "2026-12-05")
-        self.assertEqual(opens.isoformat(), "2026-12-01")                                  # the last 30 days of the cycle
-        self.assertTrue(is_open)
-        self.assertFalse(ei.pi_rating_window(cyc.end_date, "2026-10-01")[1])
+        who = "m_b1_1"
+        ei.pi_save_day(conn, cid, who, "2026-12-03", self.ROWS, cyc.start_date, cyc.end_date, "2026-12-05")
+        miss = ei.pi_missing_days(conn, who, "2026-12-01", "2026-12-31", "2026-12-04")           # Mon 1 .. Fri 4 Dec: only the 3rd is filled
+        self.assertEqual([d.isoformat() for d in miss], ["2026-12-01", "2026-12-02", "2026-12-04"])
+        self.assertEqual(ei.pi_entries(conn, who, "2026-12-01", "2026-12-31"), [("2026-12-03", "Development", 270), ("2026-12-03", "Meeting", 60)])
+        ei.pi_save_day(conn, cid, who, "2026-12-09", self.ROWS, cyc.start_date, cyc.end_date, "2026-12-04")      # filled AHEAD of "today" (no future lock) ...
+        miss2 = [d.isoformat() for d in ei.pi_missing_days(conn, who, "2026-12-01", "2026-12-31", "2026-12-04")]
+        self.assertEqual(miss2, ["2026-12-01", "2026-12-02", "2026-12-04", "2026-12-07", "2026-12-08"])      # ... the gap before it counts as "not filled"
+        conn.execute("DELETE FROM timesheet_entries WHERE cosmonaut_id = ?", (who,))
+        conn.commit()
+
+    def test_monthly_ratings_average_manager_only_and_never_lock(self):
+        cid, cyc = _cycle()
+        conn = _conn()
+        self.assertEqual(ei.pi_month_ratings(conn, cid, RAJIV), {})
         with self.assertRaises(ValueError):
-            ei.pi_rate(conn, cid, RAJIV, 7, "x", "", cyc.end_date, "2026-10-01")            # not yet the last month
-        _login(RAJIV).handle_event("pi_save_day", json.dumps({"date": "2026-12-05", "rows": self.ROWS}))
+            ei.pi_rate_month(conn, cid, RAJIV, 7, 5, "x")                                   # the cycle has six months
+        with self.assertRaises(ValueError):
+            ei.pi_rate_month(conn, cid, RAJIV, 1, 11, "x")
         stranger = _login(NISHA)
-        stranger.handle_event("pi_rate", json.dumps({"cosmonaut_id": RAJIV, "rating": 9}))
-        self.assertIsNone(ei.get_pi_rating(conn, cid, RAJIV))
+        stranger.handle_event("pi_rate_month", json.dumps({"cosmonaut_id": RAJIV, "month": 1, "rating": 9}))
+        self.assertEqual(ei.pi_month_ratings(conn, cid, RAJIV), {})                         # only the reporting manager can rate
         mgr = _login(_manager_of(RAJIV))
         for bad in (0, 11, "x"):
-            mgr.handle_event("pi_rate", json.dumps({"cosmonaut_id": RAJIV, "rating": bad}))
-        self.assertIsNone(ei.get_pi_rating(conn, cid, RAJIV))
-        mgr.handle_event("pi_rate", json.dumps({"cosmonaut_id": RAJIV, "rating": 8}))
-        self.assertEqual(ei.get_pi_rating(conn, cid, RAJIV)["rating"], 8)
-        mgr.handle_event("pi_rate", json.dumps({"cosmonaut_id": RAJIV, "rating": 6}))      # the manager may still correct it
-        self.assertEqual(ei.get_pi_rating(conn, cid, RAJIV)["rating"], 6)
+            mgr.handle_event("pi_rate_month", json.dumps({"cosmonaut_id": RAJIV, "month": 1, "rating": bad}))
+        self.assertEqual(ei.pi_month_ratings(conn, cid, RAJIV), {})
+        mgr.handle_event("pi_rate_month", json.dumps({"cosmonaut_id": RAJIV, "month": 1, "rating": 8}))
+        mgr.handle_event("pi_rate_month", json.dumps({"cosmonaut_id": RAJIV, "month": 2, "rating": 6}))   # any month, any time
+        self.assertEqual({m: r["rating"] for m, r in ei.pi_month_ratings(conn, cid, RAJIV).items()}, {1: 8, 2: 6})
+        self.assertEqual(ei.pi_progress(ei.pi_month_ratings(conn, cid, RAJIV), 10)["pts"], 7.0)      # the AVERAGE of the months is the index: (8 + 6) / 2 = 7 stars
+        mgr.handle_event("pi_rate_month", json.dumps({"cosmonaut_id": RAJIV, "month": 1, "rating": 9}))     # the manager may correct a month
+        self.assertEqual(ei.pi_progress(ei.pi_month_ratings(conn, cid, RAJIV), 10)["pts"], 7.5)
         _login(RAJIV).handle_event("pi_save_day", json.dumps({"date": "2026-12-04", "rows": self.ROWS}))
-        self.assertEqual(ei.pi_day_rows(conn, RAJIV, "2026-12-04"), [])                    # rated: the timesheets are locked
+        self.assertEqual(len(ei.pi_day_rows(conn, RAJIV, "2026-12-04")), 2)                 # a rating does not lock the timesheets
+        bd = ei.earning_breakdown(conn, "B4", cid, RAJIV, cyc.start_date, cyc.end_date, "2026-12-05")
+        self.assertEqual(next(i for i in bd["items"] if i["key"] == "PI")["pts"], 7.5)      # ... and it reaches the Earning total (progress bars, dashboard)
+        conn.execute("DELETE FROM pi_month_ratings WHERE cosmonaut_id = ?", (RAJIV,))
+        conn.execute("DELETE FROM timesheet_entries WHERE cosmonaut_id = ?", (RAJIV,))
+        conn.commit()
 
-    def test_progress_is_rating_out_of_10_on_the_pi_share(self):
-        self.assertEqual(ei.pi_progress({"rating": 8}, 10)["pts"], 8.0)                    # PI is 10 for every band
-        self.assertEqual(ei.pi_progress({"rating": 10}, 10)["ratio"], 1.0)
+    def test_progress_is_the_average_of_the_monthly_ratings_on_the_pi_share(self):
+        self.assertEqual(ei.pi_progress({1: {"rating": 8}}, 10)["pts"], 8.0)                # PI is 10 for every band
+        self.assertEqual(ei.pi_progress({1: {"rating": 10}, 2: {"rating": 10}}, 10)["ratio"], 1.0)
+        self.assertEqual(ei.pi_progress({1: {"rating": 9}, 2: {"rating": 6}, 3: {"rating": 6}}, 10)["pts"], 7.0)
+        self.assertEqual(ei.pi_progress({1: {"rating": 6}}, 5)["pts"], 3.0)                 # on a share of 5: 6 / 10 x 5
         self.assertEqual(ei.pi_progress(None, 10)["pts"], 0.0)
+        self.assertEqual(ei.pi_progress({}, 10)["rated"], 0)
         for band in ("B1", "B2", "B3", "B4", "B5", "B6"):
             self.assertEqual(ei.weights(band)["PI"], 10)
 
-    def test_pi_window_in_both_views(self):
-        c = _login(NISHA)
+    def _open_pi(self, c):
         c.handle_event("nav_cosmonaut", "c_goals")
         c.handle_event("select_goals_tab", "earning")
         c.handle_event("select_earning_index", json.dumps({"value": "PI"}))
-        html = _main(c)
-        for needle in ('id="pi-form"', "Save timesheet", "Today", "Development", "Idle", "Leave"):
+        return _main(c)
+
+    def test_pi_page_is_a_glass_calendar_plus_the_days_timesheet(self):
+        c = _login(NISHA)
+        html = self._open_pi(c)
+        for needle in ('class="pi-cal"', 'id="pi-sheet"', "Save timesheet", "Add more", "Pie chart", "Development", "POC", "Meeting", "Upskilling", "Idle", "open_pi_chart"):
             self.assertIn(needle, html)
+        self.assertNotIn("Leave", html)
+        self.assertIn("is-missing", html)                                                  # days without a timesheet are orange
         c.handle_event("pi_select_date", json.dumps({"value": "2026-12-03"}))
-        self.assertIn("submitTimesheet(&#x27;2026-12-03&#x27;)" if "&#x27;" in _main(c) else "submitTimesheet('2026-12-03')", _main(c))
+        h = _main(c)
+        self.assertIn("submitTimesheet('2026-12-03')", h)
+        c.handle_event("pi_save_day", json.dumps({"date": "2026-12-03", "rows": self.ROWS}))
+        h = _main(c)
+        self.assertIn("is-saved", h)                                                       # the saved day turns green
+        self.assertIn("Update timesheet", h)
+        self.assertIn("5.5 h", h)
+        c.handle_event("pi_select_date", json.dumps({"value": "2026-12-20"}))              # a day after today can be opened and filled too (no future lock)
+        h = _main(c)
+        self.assertIn("submitTimesheet('2026-12-20')", h)
+        self.assertIn("is-open", h)
+        c.handle_event("pi_select_date", json.dumps({"value": "2099-01-01"}))              # a day outside the cycle cannot
+        self.assertNotIn("submitTimesheet('2099-01-01')", _main(c))
+        c.handle_event("pi_select_month", json.dumps({"value": "2026-11"}))
+        self.assertIn("November 2026", _main(c))
+
+    def test_the_pie_chart_window_and_who_may_open_it(self):
+        me = _login(NISHA)
+        me.handle_event("pi_save_day", json.dumps({"date": "2026-12-03", "rows": self.ROWS}))
+        self._open_pi(me)
+        cid, _ = _cycle()
+        me.handle_event("open_pi_chart", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
+        self.assertEqual(me.active_modal, "pi_chart")
+        me.render()
+        modal = me.last_rendered_regions["modalHtml"]
+        for needle in ('id="pi-pie"', "data-pie=", "pie-svg", "hours logged", "Day", "Week", "Month", "Cycle", "Custom", "Development", "POC", "Upskilling", "piPieMode", "piPieCat", "gd-btn"):
+            self.assertIn(needle, modal)
+        self.assertIn("5.5", modal)                                                        # the month's hours: 4.5 + 1
+        self.assertIn("2026-12-03", modal)                                                 # the rows travel with the window for the live filters
+        stranger = _login(ANANYA)                                                          # not Nisha and not her manager
+        stranger.handle_event("open_pi_chart", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
+        self.assertNotEqual(stranger.active_modal, "pi_chart")                             # somebody else's chart: refused
+        mgr = _login(_manager_of(NISHA))
+        mgr.handle_event("open_pi_chart", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
+        self.assertEqual(mgr.active_modal, "pi_chart")                                     # the reporting manager sees the chart
+
+    def test_pi_window_in_both_views(self):
+        c = _login(NISHA)
+        self._open_pi(c)
         c.handle_event("pi_save_day", json.dumps({"date": "2026-12-03", "rows": self.ROWS}))
         mgr = _login(_manager_of(NISHA))
         mgr.handle_event("nav_cosmonaut", "c_reportees")
         mgr.handle_event("select_reportee", NISHA)
         mgr.handle_event("select_reportee_tab", "earning")
         mgr.handle_event("select_reportee_earning_index", json.dumps({"value": "PI"}))
+        mgr.handle_event("pi_select_date", json.dumps({"value": "2026-12-03"}))
         mh = _main(mgr)
-        self.assertIn("Productivity rating", mh)
-        self.assertIn("ei-dayrow", mh)
+        self.assertIn("Rating for", mh)                                                    # the monthly rating of the month on the calendar
+        self.assertIn("pi_rate_month", mh)
+        self.assertIn("pi-mps", mh)                                                        # the six months with their ratings
+        self.assertIn('class="pi-cal"', mh)
+        self.assertIn("pi-ro", mh)                                                         # the day's rows as plain read-only text
+        self.assertIn("View only", mh)
+        self.assertIn("Pie chart", mh)
         self.assertGreaterEqual(len(re.findall(r'class="ei-rate( is-on)?"', mh)), 10)
-        self.assertNotIn('id="pi-form"', mh)                                               # the manager reads, the cosmonaut writes
+        self.assertNotIn('id="pi-sheet"', mh)                                              # the manager reads, the cosmonaut writes
+        self.assertNotIn("submitTimesheet", mh)
 
 
 class TestPhase5EarningRollup(Base):
@@ -463,13 +576,13 @@ class TestPhase5EarningRollup(Base):
             sid = ei.qi_submit(conn, cid, RAJIV, k, f"work {k}", "", "", cyc.start_date, cyc.end_date, cls.TODAY)
             ei.qi_rate(conn, sid, rating, "x")
         ei.pi_save_day(conn, cid, RAJIV, cls.TODAY, TestPhase4ProductivityIndex.ROWS, cyc.start_date, cyc.end_date, cls.TODAY)
-        ei.pi_rate(conn, cid, RAJIV, 8, "x", "", cyc.end_date, cls.TODAY)
+        ei.pi_rate_month(conn, cid, RAJIV, 1, 8, "x")
         # Ananya (B1: QI 20 / PI 10): full marks on both
         for k in (1, 2):
             sid = ei.qi_submit(conn, cid, ANANYA, k, "ok", "", "", cyc.start_date, cyc.end_date, cls.TODAY)
             ei.qi_rate(conn, sid, 10, "x")
         ei.pi_save_day(conn, cid, ANANYA, cls.TODAY, TestPhase4ProductivityIndex.ROWS, cyc.start_date, cyc.end_date, cls.TODAY)
-        ei.pi_rate(conn, cid, ANANYA, 10, "x", "", cyc.end_date, cls.TODAY)
+        ei.pi_rate_month(conn, cid, ANANYA, 1, 10, "x")
         store.mark_dirty()
 
     def breakdown(self, uid, band):

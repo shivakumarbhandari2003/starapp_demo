@@ -11,8 +11,8 @@ Every band has ONE KPI per index (B1 has no RI), each worth a fixed share of the
   (capped at 100 %) x the band's RI share.
 * QI - the cosmonaut sends one note / image / document in each of 12 fixed periods of the cycle (late is allowed); the reporting manager rates each 1-10;
   progress = average rating / 10 x the band's QI share. A period nobody submitted or rated is empty (null) and is not in the average.
-* PI - the cosmonaut fills one timesheet per day (several rows: work type, hours + minutes, note); in the last month of the cycle the reporting manager gives
-  one rating 1-10; progress = rating / 10 x the band's PI share.
+* PI - the cosmonaut fills one timesheet per day (several rows: work type, hours as a number, note) - any past day of the cycle, never a future one; the manager only reads it; each month of the cycle the reporting manager gives
+  one rating 1-10 and the AVERAGE of the monthly ratings is the index's stars; progress = rating / 10 x the band's PI share.
 
 Everything here works on a sqlite connection, so the controller, the views, the tests and the demo-data script share one set of rules.
 """
@@ -39,9 +39,9 @@ INDEX_WEIGHTS: Dict[str, Dict[str, int]] = {
 RI_MIN, RI_MAX = 1.0, 2.0              # the RI value range for now (target and monthly values)
 QI_PERIODS = 12                        # fixed number of submissions per cycle
 RATING_MAX = 10
-PI_WINDOW_DAYS = 30                    # the PI rating opens for the last month of the cycle
-PI_BACKFILL_DAYS = 7                   # a timesheet can be filled for today or up to 7 days back
-TS_CATEGORIES = ("Development", "Meeting", "Learning", "Support", "Idle", "Leave")
+PI_LOCK_FUTURE_DAYS = False            # Productivity Index only: False = every day of the cycle can be viewed and filled (the machine's date does not lock days); True = no future day
+TS_CATEGORIES = ("Development", "POC", "Meeting", "Upskilling", "Idle")        # the kinds of work of the timesheet / pie chart
+TS_MAX_HOURS = 24                      # one day can hold at most 24 hours (all rows together)
 BU_HEAD_ROLE = "bu_head"
 BU_MAX_FILE_CHARS = 7_000_000          # ~5 MB file as base64
 
@@ -106,6 +106,16 @@ CREATE TABLE IF NOT EXISTS timesheet_entries (
     created_at TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_timesheet_person_day ON timesheet_entries(cosmonaut_id, work_date);
+CREATE TABLE IF NOT EXISTS pi_month_ratings (
+    cycle_id TEXT NOT NULL,
+    cosmonaut_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    month_no INTEGER NOT NULL,
+    rating INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    rated_by TEXT NOT NULL DEFAULT '',
+    rated_at TEXT NOT NULL DEFAULT '',
+    UNIQUE (cycle_id, cosmonaut_id, month_no)
+);
 CREATE TABLE IF NOT EXISTS pi_ratings (
     cycle_id TEXT NOT NULL,
     cosmonaut_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -116,7 +126,7 @@ CREATE TABLE IF NOT EXISTS pi_ratings (
     PRIMARY KEY (cycle_id, cosmonaut_id)
 );
 """
-EARNING_TABLES = ("pi_ratings", "timesheet_entries", "qi_submissions", "ri_values", "ri_targets", "bu_head_map")   # child tables first (used by clear_all_tables)
+EARNING_TABLES = ("pi_month_ratings", "pi_ratings", "timesheet_entries", "qi_submissions", "ri_values", "ri_targets", "bu_head_map")   # child tables first (used by clear_all_tables)
 
 
 # ---------------------------------------------------------------- weights
@@ -157,14 +167,16 @@ def cycle_months(start: Any, end: Any) -> List[Dict[str, Any]]:
 
 
 def qi_periods(start: Any, end: Any) -> List[Dict[str, Any]]:
-    """The 12 fixed submission windows of a cycle (equal slices of its length, about two weeks each)."""
-    s, e = _d(start), _d(end)
-    length = max(1, (e - s).days + 1)
+    """The 12 fixed entries of a cycle: two in each of its six months (the first half and the second half of the month), so every entry lies inside its month.
+    Both entries of a month are open from the month's first day (`opens`); `start` / `end` are the half of the month the entry covers (late = after `end`)."""
     out = []
-    for k in range(1, QI_PERIODS + 1):
-        ps = s + _dt.timedelta(days=((k - 1) * length) // QI_PERIODS)
-        pe = s + _dt.timedelta(days=(k * length) // QI_PERIODS - 1)
-        out.append({"no": k, "start": ps, "end": max(ps, pe)})
+    for m in cycle_months(start, end):
+        ms, me = m["start"], max(m["end"], m["start"])
+        n = (me - ms).days + 1
+        first_end = ms + _dt.timedelta(days=max(n // 2, 1) - 1)
+        second_start = min(first_end + _dt.timedelta(days=1), me)
+        out.append({"no": len(out) + 1, "start": ms, "end": first_end, "opens": ms})            # both entries of a month open on the month's first day
+        out.append({"no": len(out) + 1, "start": second_start, "end": me, "opens": ms})
     return out
 
 
@@ -316,7 +328,7 @@ def qi_rows(conn: Any, cycle_id: str, cosmonaut_id: str, cycle_start: Any, cycle
     t = effective_today(cycle_start, cycle_end, today)
     out = []
     for p in qi_periods(cycle_start, cycle_end):
-        out.append({**p, "state": "open" if p["start"] <= t else "upcoming", "overdue": t > p["end"], "sub": subs.get(p["no"])})
+        out.append({**p, "state": "open" if p["opens"] <= t else "upcoming", "overdue": t > p["end"], "sub": subs.get(p["no"])})
     return out
 
 
@@ -336,8 +348,8 @@ def qi_submit(conn: Any, cycle_id: str, cosmonaut_id: str, period_no: Any, note:
         raise ValueError("Add a note, an image or a document.")
     period = qi_periods(cycle_start, cycle_end)[k - 1]
     t = effective_today(cycle_start, cycle_end, today)
-    if period["start"] > t:
-        raise ValueError("That period has not started yet.")
+    if period["opens"] > t:
+        raise ValueError("That entry has not opened yet.")
     row = conn.execute("SELECT id, rating FROM qi_submissions WHERE cycle_id = ? AND cosmonaut_id = ? AND period_no = ?", (cycle_id, cosmonaut_id, k)).fetchone()
     late = 1 if t > period["end"] else 0
     if row:
@@ -395,13 +407,28 @@ def pi_day_rows(conn: Any, cosmonaut_id: str, work_date: Any) -> List[Dict[str, 
         "SELECT category, minutes, note FROM timesheet_entries WHERE cosmonaut_id = ? AND work_date = ? ORDER BY created_at, id", (cosmonaut_id, _d(work_date).isoformat())).fetchall()]
 
 
-def get_pi_rating(conn: Any, cycle_id: str, cosmonaut_id: str) -> Optional[Dict[str, Any]]:
-    r = conn.execute("SELECT rating, note, rated_by, rated_at FROM pi_ratings WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchone()
-    return {"rating": int(r[0]), "note": r[1], "rated_by": r[2], "rated_at": r[3]} if r else None
+def _row_minutes(r: Dict[str, Any]) -> int:
+    """The minutes of one timesheet row: `hours` is a number (decimals allowed, "2.5"); an old-style `minutes` (0-59) is added when given."""
+    try:
+        hv = r.get("hours")
+        hours = float(str(hv).replace(",", ".")) if hv not in (None, "") else 0.0
+        extra = int(r.get("minutes") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("Hours must be a number.")
+    if hours < 0 or extra < 0 or extra > 59:
+        raise ValueError("Every row needs hours (more than 0 and at most 24).")
+    return int(round(hours * 60)) + extra
+
+
+def fmt_hours(minutes: Any) -> str:
+    """90 -> '1.5', 480 -> '8', 75 -> '1.25' (hours as a short number)."""
+    h = round(int(minutes) / 60.0, 2)
+    return f"{h:.2f}".rstrip("0").rstrip(".") if h % 1 else str(int(h))
 
 
 def pi_save_day(conn: Any, cycle_id: str, cosmonaut_id: str, work_date: Any, rows: List[Dict[str, Any]], cycle_start: Any, cycle_end: Any, today: Any, force: bool = False) -> int:
-    """Saves the whole timesheet of one day (replaces the day's rows). Returns the day's total minutes. `force` skips the back-fill limit (demo data only)."""
+    """Saves the whole timesheet of one day (replaces the day's rows). Returns the day's total minutes. Any day of the cycle can be filled, in any order (with
+    PI_LOCK_FUTURE_DAYS on: up to today only). The monthly ratings never lock a timesheet. `force` skips the future-day check (demo data only)."""
     try:
         day = _d(work_date)
     except (TypeError, ValueError):
@@ -410,31 +437,24 @@ def pi_save_day(conn: Any, cycle_id: str, cosmonaut_id: str, work_date: Any, row
     t = effective_today(s, e, today)
     if not (s <= day <= e):
         raise ValueError("That date is outside the cycle.")
-    if not force:
-        if day > t:
-            raise ValueError("A timesheet cannot be filled for a future day.")
-        if (t - day).days > PI_BACKFILL_DAYS:
-            raise ValueError(f"A timesheet can be filled for today or up to {PI_BACKFILL_DAYS} days back.")
-        if get_pi_rating(conn, cycle_id, cosmonaut_id):
-            raise ValueError("Your Productivity rating is saved, so the timesheets are locked.")
+    if not force and PI_LOCK_FUTURE_DAYS and day > t:
+        raise ValueError("A timesheet cannot be filled for a future day.")
     clean, total = [], 0
     for r in (rows or [])[:20]:
-        cat = str((r or {}).get("category", "")).strip()
-        try:
-            mins = int(r.get("hours") or 0) * 60 + int(r.get("minutes") or 0) if "hours" in r or "minutes" in r else int(r.get("total_minutes") or 0)
-        except (TypeError, ValueError):
-            raise ValueError("Hours and minutes must be numbers.")
+        r = r or {}
+        cat = str(r.get("category", "")).strip()
+        mins = _row_minutes(r) if ("hours" in r or "minutes" in r) else int(r.get("total_minutes") or 0)
         if not cat and mins == 0:
             continue
         if cat not in TS_CATEGORIES:
             raise ValueError("Pick the kind of work for every row.")
-        if mins <= 0 or int(r.get("minutes") or 0) < 0 or int(r.get("hours") or 0) < 0 or int(r.get("minutes") or 0) > 59:
-            raise ValueError("Every row needs a time (hours 0-23, minutes 0-59).")
+        if mins <= 0 or mins > TS_MAX_HOURS * 60:
+            raise ValueError("Every row needs hours (more than 0 and at most 24).")
         total += mins
         clean.append((cat, mins, " ".join(str(r.get("note", "")).split())[:300]))
     if not clean:
-        raise ValueError("Add at least one row with the work and its time.")
-    if total > 24 * 60:
+        raise ValueError("Add at least one row with the work and its hours.")
+    if total > TS_MAX_HOURS * 60:
         raise ValueError("A day cannot have more than 24 hours.")
     conn.execute("DELETE FROM timesheet_entries WHERE cosmonaut_id = ? AND work_date = ?", (cosmonaut_id, day.isoformat()))
     now = _now()
@@ -443,6 +463,38 @@ def pi_save_day(conn: Any, cycle_id: str, cosmonaut_id: str, work_date: Any, row
                      ("ts_" + uuid.uuid4().hex[:12], cosmonaut_id, day.isoformat(), cat, mins, note, f"{now}#{i:02d}"))
     conn.commit()
     return total
+
+
+def pi_entries(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any) -> List[Tuple[str, str, int]]:
+    """Every timesheet row of a cycle as (date, kind of work, minutes) - the data of the pie chart and its filters."""
+    s, e = _d(cycle_start).isoformat(), _d(cycle_end).isoformat()
+    return [(r[0], r[1], int(r[2])) for r in conn.execute(
+        "SELECT work_date, category, minutes FROM timesheet_entries WHERE cosmonaut_id = ? AND work_date BETWEEN ? AND ? ORDER BY work_date, created_at, id", (cosmonaut_id, s, e)).fetchall()]
+
+
+def pi_horizon(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any, today: Any) -> _dt.date:
+    """The last day a missing timesheet is counted: today, or - when the cycle's days are open ahead of today (no future lock) - the last day that has a timesheet, so a
+    working day left empty between filled days shows as "not filled"."""
+    s, e = _d(cycle_start), _d(cycle_end)
+    t = effective_today(s, e, today)
+    if PI_LOCK_FUTURE_DAYS:
+        return t
+    r = conn.execute("SELECT MAX(work_date) FROM timesheet_entries WHERE cosmonaut_id = ? AND work_date BETWEEN ? AND ?", (cosmonaut_id, s.isoformat(), e.isoformat())).fetchone()
+    return max(t, _d(r[0])) if r and r[0] else t
+
+
+def pi_missing_days(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any, today: Any) -> List[_dt.date]:
+    """The working days (Mon-Fri) from the cycle's first day up to the horizon (`pi_horizon`) that have no timesheet yet, oldest first."""
+    s = _d(cycle_start)
+    h = pi_horizon(conn, cosmonaut_id, cycle_start, cycle_end, today)
+    filled = {r[0] for r in conn.execute("SELECT DISTINCT work_date FROM timesheet_entries WHERE cosmonaut_id = ? AND work_date BETWEEN ? AND ?",
+                                         (cosmonaut_id, s.isoformat(), h.isoformat())).fetchall()}
+    out, d = [], s
+    while d <= h:
+        if d.weekday() < 5 and d.isoformat() not in filled:
+            out.append(d)
+        d += _dt.timedelta(days=1)
+    return out
 
 
 def pi_summary(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any) -> Dict[str, Any]:
@@ -456,34 +508,50 @@ def pi_summary(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any) -
     return {"days": len(days), "minutes": sum(days.values()), "by_category": by_cat, "day_totals": sorted(days.items(), reverse=True)}
 
 
-def pi_rating_window(cycle_end: Any, today: Any) -> Tuple[_dt.date, bool]:
-    """(the day the PI rating opens, is it open today): the last PI_WINDOW_DAYS days of the cycle."""
-    opens = _d(cycle_end) - _dt.timedelta(days=PI_WINDOW_DAYS)
-    return opens, _d(today) >= opens
+def pi_month_ratings(conn: Any, cycle_id: str, cosmonaut_id: str) -> Dict[int, Dict[str, Any]]:
+    """The reporting manager's rating (1-10) of each month of the cycle that has one: {month_no: {rating, note, rated_by, rated_at}}."""
+    return {int(r[0]): {"rating": int(r[1]), "note": r[2], "rated_by": r[3], "rated_at": r[4]} for r in conn.execute(
+        "SELECT month_no, rating, note, rated_by, rated_at FROM pi_month_ratings WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall()}
 
 
-def pi_rate(conn: Any, cycle_id: str, cosmonaut_id: str, rating: Any, by: str, note: str, cycle_end: Any, today: Any) -> int:
+def pi_rate_month(conn: Any, cycle_id: str, cosmonaut_id: str, month_no: Any, rating: Any, by: str, note: str = "") -> int:
+    """Saves (or corrects) the manager's rating of one month of the cycle, 1-10. Any month can be rated at any time."""
     try:
-        r = int(str(rating).strip())
+        m, r = int(str(month_no).strip()), int(str(rating).strip())
     except (TypeError, ValueError):
         raise ValueError(f"The rating must be a whole number from 1 to {RATING_MAX}.")
+    if not 1 <= m <= 6:
+        raise ValueError("Pick a month of the cycle.")
     if not 1 <= r <= RATING_MAX:
         raise ValueError(f"The rating must be a whole number from 1 to {RATING_MAX}.")
-    opens, is_open = pi_rating_window(cycle_end, today)
-    if not is_open:
-        raise ValueError(f"The Productivity rating opens on {opens.strftime('%d %b %Y')}, the last month of the cycle.")
     conn.execute(
-        "INSERT INTO pi_ratings (cycle_id, cosmonaut_id, rating, note, rated_by, rated_at) VALUES (?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT(cycle_id, cosmonaut_id) DO UPDATE SET rating = excluded.rating, note = excluded.note, rated_by = excluded.rated_by, rated_at = excluded.rated_at",
-        (cycle_id, cosmonaut_id, r, " ".join(str(note or "").split())[:300], by, _now()))
+        "INSERT INTO pi_month_ratings (cycle_id, cosmonaut_id, month_no, rating, note, rated_by, rated_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(cycle_id, cosmonaut_id, month_no) DO UPDATE SET rating = excluded.rating, note = excluded.note, rated_by = excluded.rated_by, rated_at = excluded.rated_at",
+        (cycle_id, cosmonaut_id, m, r, " ".join(str(note or "").split())[:300], by, _now()))
     conn.commit()
     return r
 
 
-def pi_progress(rating: Optional[Dict[str, Any]], weight: int) -> Dict[str, Any]:
-    r = rating["rating"] if rating else None
-    ratio = (r / RATING_MAX) if r is not None else 0.0
-    return {"key": "PI", "weight": weight, "rating": r, "ratio": ratio, "pts": round(ratio * weight, 2)}
+def pi_month_stats(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any) -> Dict[int, Dict[str, int]]:
+    """Per month of the cycle: the days with a timesheet and the minutes logged - what the manager looks at before rating: {month_no: {days, minutes}}."""
+    out = {m["no"]: {"days": 0, "minutes": 0} for m in cycle_months(cycle_start, cycle_end)}
+    months = cycle_months(cycle_start, cycle_end)
+    for d, mins in pi_summary(conn, cosmonaut_id, cycle_start, cycle_end)["day_totals"]:
+        day = _d(d)
+        for m in months:
+            if m["start"] <= day <= m["end"]:
+                out[m["no"]]["days"] += 1
+                out[m["no"]]["minutes"] += int(mins)
+                break
+    return out
+
+
+def pi_progress(ratings: Optional[Dict[int, Dict[str, Any]]], weight: int) -> Dict[str, Any]:
+    """The Productivity Index = the AVERAGE of the manager's monthly ratings (1-10, only the rated months count) out of 10, on the band's PI share. No rating yet: 0."""
+    vals = [int(r["rating"]) for r in (ratings or {}).values()]
+    avg = (sum(vals) / len(vals)) if vals else None
+    ratio = (avg / RATING_MAX) if avg is not None else 0.0
+    return {"key": "PI", "weight": weight, "rating": avg, "rated": len(vals), "ratio": ratio, "pts": round(ratio * weight, 2)}
 
 
 def uses_indexes(conn: Any, cycle: Any) -> bool:
@@ -493,7 +561,7 @@ def uses_indexes(conn: Any, cycle: Any) -> bool:
     if getattr(cycle, "status", "") in ("active", "evaluating", "upcoming"):
         return True
     cid = cycle.id
-    for t in ("ri_targets", "qi_submissions", "pi_ratings"):
+    for t in ("ri_targets", "qi_submissions", "pi_month_ratings"):
         if conn.execute(f"SELECT 1 FROM {t} WHERE cycle_id = ? LIMIT 1", (cid,)).fetchone():
             return True
     return False
@@ -509,7 +577,7 @@ def earning_breakdown(conn: Any, band: str, cycle_id: str, cosmonaut_id: str, cy
     if w["QI"]:
         items.append(qi_progress(qi_rows(conn, cycle_id, cosmonaut_id, cycle_start, cycle_end, today), w["QI"]))
     if w["PI"]:
-        items.append(pi_progress(get_pi_rating(conn, cycle_id, cosmonaut_id), w["PI"]))
+        items.append(pi_progress(pi_month_ratings(conn, cycle_id, cosmonaut_id), w["PI"]))
     total_w = sum(i["weight"] for i in items)
     pts = round(sum(i["pts"] for i in items), 2)
     return {"band": band, "weight": total_w, "pts": pts, "pct": int(round(pts / total_w * 100)) if total_w else 0, "items": items}

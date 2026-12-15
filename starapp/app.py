@@ -24,7 +24,7 @@ from starapp.cycles import (
 )
 from starapp.clock import today_ist_iso
 from starapp import earning_actions, earning_index
-from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, uses_indexes
+from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, render_pi_chart_modal, uses_indexes
 from starapp.cycle_progress import learning_plan
 from starapp.band_criteria import cycle_slot, power_group
 from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_moves_by_user,
@@ -159,6 +159,7 @@ class StarAppController:
         self.reportee_index_tab: str = ""                   # Direct Reports > Earning: the same for the reportee on screen
         self.qi_period: int = 0                             # the Quality Index period whose submit form is open (0 = none)
         self.pi_date: str = ""                              # the day on the timesheet form ("" = today)
+        self.pi_month: str = ""                             # the month on the timesheet calendar ("YYYY-MM", "" = the month of the day)
         self.bu_selected_id: str = ""                       # BU Head page: reserved, the person in focus
         self.reportee_menu: bool = False                    # ... the person-switcher menu (list + search + filter) is open
         self.dashboard_progress_kind: str = "learning"      # what the Dashboard's Global progress panel shows (learning | earning | contribution)
@@ -830,8 +831,15 @@ class StarAppController:
         bu = store.get_user_by_id(earning_index.bu_head_of(conn, uid))
         editable = cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")
         return render_earning_panel(conn, SimpleNamespace(id=uid, name=name, band=band), cyc, self._today_ist_iso(), viewer,
-                                    tab, editable, qi_period=self.qi_period, pi_date=self.pi_date, names={"bu": bu.name if bu else ""},
-                                    picker_html=render_year_cycle_picker(store.get_all_cycles(), cid, with_chip=False, compact=True, year_caption="Year"))
+                                    tab, editable, qi_period=self.qi_period, pi_date=self.pi_date, pi_month=self.pi_month, names={"bu": bu.name if bu else ""})
+
+    @staticmethod
+    def _cycle_label(cyc: Any) -> str:
+        """'2027 - 2028 · H1 · Apr–Sep': the year and cycle as plain text (Direct Reports shows only the current cycle, no dropdown)."""
+        from starapp.band_criteria import cycle_slot, cycle_slot_label, cycle_year_label
+        start = getattr(cyc, "start_date", "")
+        year = cycle_year_label(start)
+        return f"{year} \u00b7 {cycle_slot_label(cycle_slot(start))}" if year else ""
 
     def _is_bu_head_user(self) -> bool:
         u = self.current_user
@@ -869,7 +877,7 @@ class StarAppController:
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
-        "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
+        "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
@@ -4853,7 +4861,12 @@ if __name__ == "__main__":
                         "application/vnd.openxmlformats-officedocument", "application/vnd.ms-")
 
     def _render_direct_reports(self) -> str:
-        """The manager's Direct Reports page (B2-B6 in the Cosmonaut portal, and the Guardian for B6 / unmapped people)."""
+        """The manager's Direct Reports page (B2-B6 in the Cosmonaut portal, and the Guardian for B6 / unmapped people). It always shows the CURRENT cycle:
+        the year / cycle choice of the Set Goals page does not reach it (a manager works on today's goals, so there is no dropdown here)."""
+        with store.cycle_scope(store.get_active_cycle_id() or None):
+            return self._render_direct_reports_in_cycle()
+
+    def _render_direct_reports_in_cycle(self) -> str:
         me = self.current_user
         reports = store.get_direct_reports(me.id)
         ids = [u.id for u in reports]
@@ -4864,12 +4877,13 @@ if __name__ == "__main__":
         cyc = store.get_cycle(cid)
         sel = store.get_user_by_id(self.reportee_id) if self.reportee_id else None
         return render_direct_reports(
-            reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id) if sel else [], store.goal_summary(sel.id) if sel else {},
+            reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id, cid) if sel else [], store.goal_summary(sel.id, cid) if sel else {},
             self.reportee_tab, cycle_name=getattr(cyc, "name", "") or "", cycle_end=getattr(cyc, "end_date", "") or "",
             editable=(cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")), manager_id=me.id,
             query=self.reportee_q, mode=self.reportee_filter, limit=self.reportee_limit, menu_open=self.reportee_menu,
             earning_html=(self._earning_panel_html(sel.id, sel.name, getattr(sel, "band", ""), cid, cyc, "manager") if (sel and self.reportee_tab == "earning") else ""),
-            rating_html=(render_rating_controls(rating_context(store, cyc, me.id, sel.id, self._today_ist_iso()), sel.id, sel.name, own=False) if sel else ""))
+            rating_html=(render_rating_controls(rating_context(store, cyc, me.id, sel.id, self._today_ist_iso()), sel.id, sel.name, own=False) if sel else ""),
+            cycle_label=self._cycle_label(cyc))
 
     def _goal_notify(self, recipient_id: str, title: str, message: str):
         if recipient_id == "guardian_1":                                   # the Guardian has no approvals to do
@@ -6583,6 +6597,18 @@ if __name__ == "__main__":
             else:
                 body = "<p style='padding:20px; text-align:center;'>Not available.</p>"
 
+        elif self.active_modal == "pi_chart":
+            _owner = (self.modal_payload or {}).get("cosmonaut_id", "")
+            _me = self.current_user
+            _pu = store.get_user_by_id(_owner) if _owner else None
+            _pc = store.get_cycle((self.modal_payload or {}).get("cycle_id", "")) or store.get_cycle(store.get_active_cycle_id())
+            if _me and _pu and _pc and (_owner == _me.id or earning_actions.manages(_me, _owner)):
+                title = "Productivity Index: time by work type" + ("" if _owner == _me.id else f" · {_pu.name}")
+                body = render_pi_chart_modal(store.db.conn, _pu, _pc, self._today_ist_iso())
+            else:
+                title = "Pie chart"
+                body = "<p style='padding:20px; text-align:center;'>Not available.</p>"
+
         elif self.active_modal == "qi_proof":
             title = "Submitted File"
             _q = earning_index.qi_file(store.db.conn, (self.modal_payload or {}).get("sid", ""))
@@ -6711,7 +6737,7 @@ if __name__ == "__main__":
             modal_dialog_class += " modal-lg"
         elif self.active_modal in ("submission_portal_modal", "goal_add", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "edit_cycle_modal", "cycle_start_confirm", "cycle_end_confirm", "cycle_rating", "promote_confirm"):
             modal_dialog_class += " modal-form"
-        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal"):
+        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal", "pi_chart"):
             modal_dialog_class += " modal-lg"
         elif self.active_modal == "mapping_calendar_modal":
             modal_dialog_class += " modal-cal"

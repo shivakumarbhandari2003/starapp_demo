@@ -2202,7 +2202,7 @@ def render_guardian_profile(current_user: User, stats: Dict[str, Any]) -> str:
         <div class="liquid-glass-card" style="padding:28px 32px; margin-bottom:24px; border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.79);">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:18px; margin-bottom:20px;">
                 <div style="display:flex; align-items:center; gap:20px;">
-                    <div class="user-avatar" style="display:flex; align-items:center; justify-content:center; width:72px; height:72px; border-radius:50%; font-size:1.625rem; font-weight:800; background:linear-gradient(135deg, var(--deep-frozen-midnight) 0%, var(--frost-navy) 100%); color:var(--snow-white);">{escape(current_user.avatar)}</div>
+                    <div class="user-avatar" style="display:flex; align-items:center; justify-content:center; width:72px; height:72px; border-radius:50%; font-size:1.625rem; font-weight:800; background:linear-gradient(135deg, var(--deep-frozen-midnight) 0%, var(--frost-navy) 100%); color:var(--snow-white);">{get_icon("user", 36)}</div>
                     <div>
                         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                             <h2 style="font-size:1.75rem; font-weight:800; color:var(--frost-navy); margin:0; letter-spacing:-0.4px;">{escape(current_user.name)}</h2>
@@ -6348,7 +6348,7 @@ def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any 
             </div>
         </section>
         <section class="ea-result" id="ea-result" aria-live="polite" hidden>
-            <div class="ea-res-head"><span class="ea-res-avatar" id="ea-res-avatar"></span><div class="ea-res-id"><b id="ea-res-name"></b><span id="ea-res-band"></span></div></div>
+            <div class="ea-res-head"><span class="ea-res-avatar" id="ea-res-avatar">{get_icon("user", 26)}</span><div class="ea-res-id"><b id="ea-res-name"></b><span id="ea-res-band"></span></div></div>
             <dl class="ea-res-rows">
                 <div><dt>{get_icon("calendar", 15)}<span>Month</span></dt><dd id="ea-res-month"></dd></div>
             </dl>

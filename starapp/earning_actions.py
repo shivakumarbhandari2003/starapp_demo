@@ -17,7 +17,7 @@ EARNING_ACTIONS = frozenset({
     "bu_save_ri", "bu_open_calc", "bu_calc_ri", "bu_select_person",
     "select_earning_index", "select_reportee_earning_index",
     "qi_submit", "qi_rate", "qi_select_period", "open_qi_file",
-    "pi_select_date", "pi_save_day", "pi_rate",
+    "pi_select_date", "pi_select_month", "pi_save_day", "pi_rate_month", "open_pi_chart",
 })
 
 
@@ -90,6 +90,21 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
             ctrl.pi_date = v
         except ValueError:
             pass
+        return
+    if action == "pi_select_month":
+        v = str(p.get("value") or "")[:7]
+        try:
+            ei._d(v + "-01")
+            ctrl.pi_month = v
+        except ValueError:
+            pass
+        return
+    if action == "open_pi_chart":                                    # the pie chart window: your own timesheets, or a direct report's (read only)
+        owner = str(p.get("cosmonaut_id") or user.id)
+        if not (owner == user.id or manages(user, owner)):
+            raise ActionDenied("You can only see the pie chart of your own timesheets or your direct reports'.")
+        ctrl.active_modal = "pi_chart"
+        ctrl.modal_payload = {"cosmonaut_id": owner, "cycle_id": str(p.get("cycle_id") or "")}
         return
     if action == "open_qi_file":
         sid = str(p.get("value") or "")
@@ -210,19 +225,19 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
             return fail(str(e))
         store.mark_dirty()
         ctrl.pi_date = str(p.get("date") or "")[:10]
-        ctrl.set_flash(f"Timesheet saved ({total // 60} h {total % 60:02d} min).", "success")
+        ctrl.set_flash(f"Timesheet saved: {ei.fmt_hours(total)} h on {ei._d(ctrl.pi_date).strftime('%d %b %Y')}.", "success")
         return
 
-    if action == "pi_rate":
+    if action == "pi_rate_month":                                    # the reporting manager rates ONE month of a direct report, 1-10; the average of the months is the index
         cid = str(p.get("cosmonaut_id") or "")
         if not cid or not manages(user, cid):
             raise ActionDenied("You can only rate your direct reports.")
         if not writable():
             return
         try:
-            ei.pi_rate(conn, active_cid, cid, p.get("rating"), user.id, p.get("note", ""), cyc.end_date, today)
+            ei.pi_rate_month(conn, active_cid, cid, p.get("month"), p.get("rating"), user.id, p.get("note", ""))
         except ValueError as e:
             return fail(str(e))
         store.mark_dirty()
-        ctrl.set_flash("Productivity rating saved.", "success")
+        ctrl.set_flash("Monthly rating saved.", "success")
         return

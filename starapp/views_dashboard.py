@@ -226,12 +226,11 @@ def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "", pr
     st = d["states"]
     g = d["goals"]
     rk = d["rank"]
-    initials = "".join(w[0] for w in str(user.name).split()[:2]).upper() or "?"
     cyc_txt = escape(getattr(cyc, "name", "") or "")
 
     header = f"""
     <div class="db-hero">
-        <span class="db-avatar">{escape(initials)}</span>
+        <span class="db-avatar">{get_icon("user", 28)}</span>
         <div class="db-hero-txt"><div class="db-hero-name">{escape(user.name)}</div>
             <div class="db-hero-sub">{escape(str(getattr(user, "band", "")))} &middot; {escape(str(getattr(user, "learning_track", "") or getattr(user, "role", "")))}{(" &middot; " + cyc_txt) if cyc_txt else ""}</div></div>
         <div class="db-hero-badge" title="Your goal points compared with everybody in {escape(rk['band'])} this cycle">

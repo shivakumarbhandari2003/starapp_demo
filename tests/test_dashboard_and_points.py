@@ -75,7 +75,7 @@ class TestPointsPerSection(unittest.TestCase):
         m.handle_event("select_reportee", ME)
         m.handle_event("select_reportee_tab", "contribution")
         m.render()
-        self.assertIn('<span class="gl-tab-count">8 / 10</span>', m.last_rendered_regions["mainContentHtml"])
+        self.assertIn('<b>8</b> / 10 stars', m.last_rendered_regions["mainContentHtml"])
         m.handle_event("select_reportee_tab", "earning")                                       # Earning: the RI / QI / PI panel, no goal points
         m.render()
         self.assertIn("Earning progress", m.last_rendered_regions["mainContentHtml"])

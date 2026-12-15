@@ -410,7 +410,7 @@ class TestContributionCatalog(unittest.TestCase):
         self.assertIn('<b>1</b> to review', outcome)
         self.assertIn('<b>2</b> to review', cost)
         for gone in ("gl-item is-", "gl-state"):
-            self.assertNotIn(gone, h.split('class="gl-tabs"')[1])                             # no flat rows any more
+            self.assertNotIn(gone, h.split('class="gl-tabs is-seg"')[1])                      # no flat rows any more
         m.handle_event("select_reportee_tab", "learning")                                    # Learning / Earning: one parent card for the section
         me.handle_event("add_cosmonaut_goal", json.dumps({"category": "learning", "title": "Read the DSP handbook"}))
         m.render()

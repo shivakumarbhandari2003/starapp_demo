@@ -347,7 +347,7 @@ def render_cosmonaut_dashboard(
             </td>
             <td style="padding:10px 14px; vertical-align:middle;">
                 <div style="display:flex; align-items:center; gap:10px;">
-                    <div class="user-avatar" style="width:32px; height:32px; font-size:0.6875rem; font-weight:800; border:1px solid var(--icy-steel);">{escape(c.get("avatar", "CO"))}</div>
+                    <div class="user-avatar" style="width:32px; height:32px; font-size:0.6875rem; font-weight:800; border:1px solid var(--icy-steel);">{get_icon("user", 16)}</div>
                     <div>
                         <div style="display:flex; align-items:center;">
                             <strong style="font-size:0.8125rem; color:var(--frost-navy);">{escape(c.get("name", "Cadet"))}</strong>
@@ -742,7 +742,7 @@ def render_cosmonaut_dashboard(
         <div class="liquid-glass-card" style="padding:22px 28px; margin-bottom:24px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.91); box-shadow:var(--shd, 0 6px 20px rgba(7,22,41,0.05));">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
                 <div style="display:flex; align-items:center; gap:16px;">
-                    <div class="user-avatar" style="width:52px; height:52px; font-size:1.125rem; font-weight:800; border:2px solid var(--icy-steel);">{escape(current_user.avatar)}</div>
+                    <div class="user-avatar" style="width:52px; height:52px; font-size:1.125rem; font-weight:800; border:2px solid var(--icy-steel);">{get_icon("user", 26)}</div>
                     <div>
                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                             <h2 style="font-size:1.45rem; font-weight:800; color:var(--frost-navy); margin:0;">Welcome back, {escape(current_user.name)}</h2>
@@ -1053,7 +1053,7 @@ def render_cosmonaut_profile(
             <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:18px; margin-bottom:20px;">
                 <div style="display:flex; align-items:center; gap:20px;">
                     <div class="user-avatar" style="display:flex; align-items:center; justify-content:center; border-radius:50%; width:72px; height:72px; font-size:1.625rem; font-weight:800; background:linear-gradient(135deg, var(--deep-frozen-midnight) 0%, var(--frost-navy) 100%); color:var(--snow-white); border:2.5px solid var(--icy-steel); box-shadow:0 4px 16px rgba(7,22,41,0.18);">
-                        {escape(current_user.avatar)}
+                        {get_icon("user", 36)}
                     </div>
                     <div>
                         <div style="display:flex; align-items:center; gap:10px;">
@@ -4000,7 +4000,7 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
         chips = "".join(f'<span class="gl-chip{" is-done" if plan["set"][p] >= plan["target"][p] else ""}">{p} {plan["set"][p]} of {plan["target"][p]} set</span>' for p in ("Tech", "Domain", "Leadership") if plan["target"][p])
         plan_html = (f'<div class="gl-plan" role="status"><div class="gl-plan-txt"><b>{escape(plan["label"])}: set {plan["total"]} badge{"s" if plan["total"] != 1 else ""} this cycle</b></div><div class="gl-chips">{chips}</div></div>')
 
-    index_page = key == "earning" and 'class="ei-panel is-detail"' in earning_html          # an opened Earning index is a page of its own: no year / cycle row, no tabs
+    index_page = key == "earning" and 'ei-panel is-detail' in earning_html          # an opened Earning index is a page of its own: no year / cycle row, no tabs
     return f"""
     <div class="gl-page">
         <h2 class="gl-page-title">Set Goals</h2>
@@ -4026,7 +4026,8 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
 
 def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]], selected: Optional[Any], goals: List[Dict[str, Any]], summary: Dict[str, Any],
                           active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True, manager_id: str = "",
-                          query: str = "", mode: str = "all", limit: int = 15, rating_html: str = "", menu_open: bool = False, earning_html: str = "") -> str:
+                          query: str = "", mode: str = "all", limit: int = 15, rating_html: str = "", menu_open: bool = False, earning_html: str = "",
+                          cycle_label: str = "") -> str:
     """
     Direct Reports (B2-B6, and the Guardian for B6 / unmapped people): pick a reportee on the left; their goals open in the window on the right,
     where the manager monitors, approves / rejects new goals, and evaluates (accept = 10 points / return) what was submitted.
@@ -4064,11 +4065,10 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         if not chips:
             tot = sum(cn.values())
             chips.append(f'<span class="dr-pill">{tot} goal{"s" if tot != 1 else ""}</span>' if tot else '<span class="dr-pill">No goals yet</span>')
-        initials = "".join(w[0] for w in str(u.name).split()[:2]).upper() or "?"
         on = selected is not None and u.id == selected.id
         cards.append(
             f'<button type="button" class="dr-card{" is-active" if on else ""}{" has-attn" if attn(u) else ""}" onclick="window.StarAppBridge.dispatchAction(\'select_reportee\', \'{escape(u.id)}\')">'
-            f'<span class="dr-avatar">{escape(initials)}</span><span class="dr-card-txt"><b>{escape(u.name)}</b>'
+            f'<span class="dr-avatar">{get_icon("user", 20)}</span><span class="dr-card-txt"><b>{escape(u.name)}</b>'
             f'<small>{escape(str(getattr(u, "band", "")))} &middot; {escape(str(getattr(u, "learning_track", "") or getattr(u, "role", "")))}</small></span>'
             f'<span class="dr-pills">{"".join(chips)}</span></button>')
     more = ""
@@ -4100,9 +4100,8 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         return f'<span class="dr-stat{" is-wait" if wait and n else ""}"><b>{n}</b> {text}</span>'
 
     if selected is not None:
-        sel_ini = "".join(w[0] for w in str(selected.name).split()[:2]).upper() or "?"
         sel_sub = f'{escape(str(getattr(selected, "band", "")))} &middot; {escape(str(getattr(selected, "learning_track", "") or getattr(selected, "role", "")))}'
-        sel_btn = (f'<span class="dr-avatar">{escape(sel_ini)}</span><span class="dr-card-txt"><b>{escape(selected.name)}</b><small>{sel_sub}</small></span>')
+        sel_btn = (f'<span class="dr-avatar">{get_icon("user", 20)}</span><span class="dr-card-txt"><b>{escape(selected.name)}</b><small>{sel_sub}</small></span>')
     else:
         sel_btn = '<span class="dr-card-txt"><b>Choose a reportee</b></span>'
     menu = ""
@@ -4139,16 +4138,24 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         due_txt = cycle_end or ""
     window = ""
     if selected is not None:
-        initials = "".join(w[0] for w in str(selected.name).split()[:2]).upper() or "?"
+        idx_page = active_tab == "earning" and 'ei-panel is-detail' in earning_html          # an opened Earning index is a page of its own (like Set Goals)
+        if active_tab == "earning" and earning_html:
+            content = earning_html
+        else:                                                                                          # the same heading as Set Goals: icon, the section and its bold stars total
+            head = (f'<div class="gl-panel-head ei-head"><span class="gl-panel-ico">{get_icon(icon, 22)}</span>'
+                    f'<div class="gl-panel-txt"><div class="gl-panel-title" role="heading" aria-level="3">{escape(label)}</div></div>{_stars_total(summary, active_tab)}</div>')
+            ro = "" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>'
+            content = f'<div class="dr-panel">{head}{ro}<div class="gl-list">{"".join(rows) if rows else empty}</div></div>'
+        cyc_txt = f'<span class="dr-cyc">{escape(cycle_label)}</span>' if cycle_label else ""
         window = f"""
         <section class="dr-window" aria-label="Goals of {escape(selected.name)}">
             <div class="dr-window-head">
-                <span class="dr-avatar is-lg">{escape(initials)}</span>
-                <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div>{rating_html}</div>
-                {"" if (active_tab == "earning" and earning_html) else _goal_points_card(summary, active_tab)}
+                <span class="dr-avatar is-lg">{get_icon("user", 26)}</span>
+                <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div>{cyc_txt}</div>
+                <div class="dr-rate">{rating_html}</div>
             </div>
-            {"" if (active_tab == "earning" and 'class="ei-panel is-detail"' in earning_html) else _goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"))}
-            {earning_html if (active_tab == "earning" and earning_html) else (("" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>') + f'<div class="gl-list">{"".join(rows) if rows else empty}</div>')}
+            {"" if idx_page else _goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"), seg=True)}
+            {content}
         </section>"""
     return f"""
     <div class="dr-page">
@@ -4933,7 +4940,7 @@ def render_cosmonaut_review_requests(
                     u = store.get_user_by_id(cid)
                     names.append(u.name if u else cid)
                 people = "".join(
-                    f'<span class="inv-person"><span class="inv-av">{escape(n[:1].upper())}</span>{escape(n)}</span>' for n in names[:3]
+                    f'<span class="inv-person"><span class="inv-av">{get_icon("user", 12)}</span>{escape(n)}</span>' for n in names[:3]
                 ) + (f'<span class="inv-person is-more">+{len(names) - 3} more</span>' if len(names) > 3 else "")
                 people_block = f"""
                 <div class="inv-block">
@@ -5562,7 +5569,6 @@ def render_reviewer_badge_schedule(
             c_name = c.name if c else c_actual_id
             c_band = getattr(c, "band", "B1") if c else "B1"
             c_track = getattr(c, "learning_track", getattr(c, "role", "Cosmonaut")) if c else "Cosmonaut"
-            c_avatar = getattr(c, "avatar", (c_name[:2].upper() if c_name else "CO"))
             r_date = item.get("review_date", "TBD")
             deadline = item.get("deadline", "TBD")
 
@@ -5623,7 +5629,7 @@ def render_reviewer_badge_schedule(
                     <span class="asm-elbow" aria-hidden="true"></span>
                     <div class="asm-cosmonaut-card is-static is-wide">
                         <div class="asm-cosmo-identity">
-                            <span class="asm-cosmo-avatar rv-avatar">{escape(c_avatar)}</span>
+                            <span class="asm-cosmo-avatar rv-avatar">{get_icon("user", 16)}</span>
                             <div style="min-width:0;">
                                 <div class="asm-cosmo-name">{escape(c_name)}</div>
                                 <div class="asm-cosmo-chip-row">
@@ -6280,7 +6286,6 @@ def render_cosmonaut_reviewer_modal(badge: Optional[Badge], current_user: User, 
     first = format_short_date(review_days[0]) if review_days else format_short_date(dt.get("review_date"))
     last = format_short_date(review_days[-1]) if review_days else ""
     window = f'{escape(first)} &rarr; {escape(last)}' if (first and last and first != last) else escape(first or "Schedule pending")
-    initials = "".join(w[0] for w in rev.name.split()[:2]).upper() or "R"
     return f"""
     <div class="rvm-wrap" data-live-sync="reviewer">
         <div class="tlv-head">
@@ -6288,7 +6293,7 @@ def render_cosmonaut_reviewer_modal(badge: Optional[Badge], current_user: User, 
             <div class="tlv-sub">Your mapped reviewer &middot; updates live</div>
         </div>
         <div class="rvm-card">
-            <span class="rvm-avatar">{escape(initials)}</span>
+            <span class="rvm-avatar">{get_icon("user", 26)}</span>
             <div class="rvm-who">
                 <div class="rvm-name">{escape(rev.name)}</div>
                 <div class="rvm-meta"><span class="asm-cosmo-chip is-band">Band {escape(getattr(rev, "band", "") or "")}</span><span class="asm-cosmo-chip">{escape(getattr(rev, "learning_track", "") or "Reviewer")}</span></div>

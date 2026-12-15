@@ -8,14 +8,10 @@ from typing import Any, Dict, List, Optional
 
 from starapp import earning_index as ei
 from starapp.star_ui import star_color
-from starapp.views_common import get_icon
+from starapp.views_common import format_ist, get_icon
 
 D = "window.StarAppBridge.dispatchAction"
 _KPI_ICON = {"RI": "bar_chart", "QI": "badge_check", "PI": "gauge"}
-
-
-def _initials(name: str) -> str:
-    return "".join(w[0] for w in str(name).split()[:2]).upper() or "?"
 
 
 def _n(v: Optional[float], digits: int = 2) -> str:
@@ -205,12 +201,12 @@ def _kpi_cards(items: List[Dict[str, Any]], action: str) -> str:
     return f'<div class="ei-kpis rv-tree is-flat"><div class="asm-tree-cosmo-list ei-tree">{"".join(rows)}</div></div>'
 
 
-def _detail_top(icon: str, title: str, right: str, picker_html: str) -> str:
-    """The top of an opened index: the title at the top left with the year / cycle dropdowns right under it; the stars and the Active chip at the top right
-    (that block spans both rows, so it never pushes the dropdowns away from the title)."""
+def _detail_top(icon: str, title: str, right: str, actions: str = "") -> str:
+    """The top of an opened index: the title at the top left; the stars and the Active chip at the top right, with optional `actions` (the Productivity Index's
+    Pie chart button) at their left. The year / cycle are chosen on the main Set Goals / Direct Reports page, not again on every index."""
+    bar = (f'<div class="ei-headbar is-row">{actions}<div class="ei-hb-col">{right}</div></div>' if actions else f'<div class="ei-headbar">{right}</div>')
     return (f'<div class="ei-top"><div class="ei-tl"><span class="gl-panel-ico">{get_icon(icon, 18)}</span>'
-            f'<div class="gl-panel-title" role="heading" aria-level="3">{escape(title)}</div></div>'
-            f'<div class="ei-headbar">{right}</div>{f"<div class=ei-pickrow>{picker_html}</div>" if picker_html else ""}</div>')
+            f'<div class="gl-panel-title" role="heading" aria-level="3">{escape(title)}</div></div>{bar}</div>')
 
 
 def _head(icon: str, title: str, right: str = "", tip: str = "") -> str:
@@ -266,123 +262,341 @@ def _qi_rate_chips(sub: Dict[str, Any], editable: bool) -> str:
     return f'<div class="ei-rates" role="group" aria-label="Rating 1 to {ei.RATING_MAX}">{"".join(chips)}</div>'
 
 
-def _qi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, editable: bool, qi_period: int, prog: Dict[str, Any]) -> str:
-    rows = ei.qi_rows(conn, cycle.id, person.id, cycle.start_date, cycle.end_date, today)
-    out = []
-    for r in rows:
-        sub, k = r["sub"], r["no"]
-        span = f'{_d_short(r["start"])} &ndash; {_d_short(r["end"])}'
-        pills, action, body = [], "", ""
-        if sub:
-            if sub["rating"] is not None:
-                pills.append(_pill(f'Rated {sub["rating"]}/{ei.RATING_MAX}', "is-done"))
-            else:
-                pills.append(_pill("Waiting for rating", "is-wait"))
-            if sub["is_late"]:
-                pills.append(_pill("Late"))
-            file_btn = (f'<button type="button" class="gl-file" onclick="{D}(\'open_qi_file\', JSON.stringify({{value:\'{escape(sub["id"])}\'}}))">'
-                        f'{get_icon("file_text", 13)}<span>{escape(sub["file_name"])}</span></button>') if sub["file_name"] else ""
-            body = f'<div class="ei-sub">{f"<p>{escape(sub["note"])}</p>" if sub["note"] else ""}{file_btn}</div>'
-            if viewer == "manager":
-                body += _qi_rate_chips(sub, editable)
-        elif r["state"] == "upcoming":
-            pills.append(_pill("Upcoming"))
-        elif r["overdue"]:
-            pills.append(_pill("Not submitted", "is-wait"))
+def _qi_entry(r: Dict[str, Any], k_in_month: int, person: Any, viewer: str, editable: bool, is_current: bool) -> str:
+    """One of the 12 entries (two per month) as a node of its month's tree: the line says where it stands; opened, its three leaves - Note, Document and Send
+    (for the manager: Note, Document and Rating) - hang on a tree of their own."""
+    sub, k = r["sub"], r["no"]
+    rated = bool(sub and sub["rating"] is not None)
+    span = f'{_d_short(r["start"])} &ndash; {_d_short(r["end"])}'
+    cls = "is-accepted" if rated else ("is-in_review" if sub else ("is-pending" if r["state"] == "upcoming" else "is-approved"))
+    pills = []
+    if rated:
+        pills.append(_pill(f'Rated {sub["rating"]}/{ei.RATING_MAX}', "is-done"))
+    elif sub:
+        pills.append(_pill("Waiting for rating", "is-wait"))
+    elif r["state"] == "upcoming":
+        pills.append(_pill("Upcoming"))
+    elif r["overdue"]:
+        pills.append(_pill("Not submitted", "is-wait"))
+    else:
+        pills.append(_pill("Open"))
+    if sub and sub["is_late"]:
+        pills.append(_pill("Late"))
+    can_edit = viewer == "self" and editable and r["state"] == "open" and not rated
+    note_txt = (sub or {}).get("note") or ""
+    file_btn = ""
+    if sub and sub["file_name"]:
+        file_btn = (f'<button type="button" class="gl-file" onclick="{D}(\'open_qi_file\', JSON.stringify({{value:\'{escape(sub["id"])}\'}}))">'
+                    f'{get_icon("file_text", 13)}<span>{escape(sub["file_name"])}</span></button>')
+    sent = f'Sent {escape(format_ist(sub["submitted_at"]))}' if sub else ""
+    if can_edit:
+        pick = ('onchange="var n=this.parentNode.querySelector(\'.qi-fn\'); n.textContent = this.files && this.files.length ? this.files[0].name : \'No file chosen\';"')
+        body = (f'<div class="qi-f qi-fnote"><label class="qi-fl" for="qi-note-{k}">Note</label>'
+                f'<textarea id="qi-note-{k}" class="liquid-glass-control" rows="3" maxlength="1000" placeholder="What did you deliver? Add a note.">{escape(note_txt)}</textarea></div>'
+                f'<div class="qi-f qi-fdoc"><span class="qi-fl">Document</span>'
+                f'<label class="qi-up"><input id="qi-file-{k}" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.zip" {pick}>'
+                f'<span class="qi-upbtn">{get_icon("paperclip", 15)}<span>Upload document</span></span><span class="qi-fn">No file chosen</span></label>{file_btn}</div>'
+                f'<div class="qi-f qi-fsend"><span class="qi-fl">{sent or "&nbsp;"}</span>'
+                f'<button type="button" class="btn-metal qi-send" title="Send to {escape(names_mgr(person))}" onclick="window.StarAppBridge.submitQi({k})">{get_icon("send", 15)}<span>{"Update" if sub else "Send"}</span></button></div>'
+                f'<p id="qi-error-{k}" class="ei-err" hidden></p>')
+    else:
+        if r["state"] == "upcoming" and not sub:
+            note_html = f'<p class="qi-text">This entry opens on {_d_short(r["opens"])}.</p>'
         else:
-            pills.append(_pill("Open"))
-        if viewer == "self" and editable and r["state"] == "open" and (not sub or sub["rating"] is None):
-            label = "Edit" if sub else ("Submit late" if r["overdue"] else "Submit")
-            action = f'<button type="button" class="btn-secondary ei-qbtn" onclick="{D}(\'qi_select_period\', JSON.stringify({{value:{0 if qi_period == k else k}}}))">{label}</button>'
-            if qi_period == k:
-                body += (f'<div class="ei-qform"><textarea id="qi-note" class="liquid-glass-control" rows="3" maxlength="1000" placeholder="What did you deliver? Add a note, an image or a document.">{escape(sub["note"]) if sub else ""}</textarea>'
-                         f'<div class="ei-qform-row"><input id="qi-file" class="liquid-glass-control" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.zip">'
-                         f'<button type="button" class="btn-metal" onclick="window.StarAppBridge.submitQi({k})">{get_icon("send", 15)}<span>Send to {escape(names_mgr(person))}</span></button></div>'
-                         f'<p id="qi-error" class="ei-err" hidden></p></div>')
-        out.append(f'<div class="ei-qp is-{r["state"]}"><div class="ei-qp-head"><span class="ei-qp-no">{k}</span>'
-                   f'<div class="ei-qp-txt"><b>Period {k}</b><small>{span}</small></div><div class="ei-qp-pills">{"".join(pills)}</div>{action}</div>{body}</div>')
-    avg = "none rated yet" if prog["avg"] is None else f'average rating {prog["avg"]:.1f} / {ei.RATING_MAX}'
+            note_html = f'<p class="qi-text">{escape(note_txt) if note_txt else "No note was sent."}</p>'
+        if viewer == "manager":
+            right_lbl = "Rating"
+            right = _qi_rate_chips(sub, editable) if sub else '<p class="qi-text">Nothing to rate yet.</p>'
+        else:
+            right_lbl, right = ("Sent", f'<p class="qi-text">{sent[5:]}</p>') if sub else ("&nbsp;", "")
+        body = (f'<div class="qi-f qi-fnote"><span class="qi-fl">Note</span>{note_html}</div>'
+                f'<div class="qi-f qi-fdoc"><span class="qi-fl">Document</span>{file_btn or "<p class=qi-text>No document was sent.</p>"}</div>'
+                f'<div class="qi-f qi-fsend{" is-rating" if viewer == "manager" else ""}"><span class="qi-fl">{right_lbl}</span>{right}</div>')
+    return (f'<div class="ctb-node {cls}"><span class="ctb-elb" aria-hidden="true"></span><details class="ctb-card qi-entry"{" open" if (is_current and can_edit) else ""}>'
+            f'<summary class="ctb-line"><span class="ctb-t">Entry {k_in_month}<span class="qi-span">{get_icon("calendar", 13)}{span}</span></span>'
+            f'<span class="ctb-r">{"".join(pills)}<span class="lgl-chev">{get_icon("chevron_down", 16)}</span></span></summary>'
+            f'<div class="ctb-det qi-det"><div class="qi-form">{body}</div></div></details></div>')
+
+
+def _qi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, editable: bool, qi_period: int, prog: Dict[str, Any]) -> str:
+    """The Quality Index page: one connected-dot tree of the cycle's six months; each month holds its two entries (12 in all); each entry opens to its Note,
+    Document and Send (the manager sees Note, Document and Rating)."""
+    rows = ei.qi_rows(conn, cycle.id, person.id, cycle.start_date, cycle.end_date, today)
+    months = ei.cycle_months(cycle.start_date, cycle.end_date)
+    t = ei.effective_today(cycle.start_date, cycle.end_date, today)
+    cur = next((r["no"] for r in rows if r["start"] <= t <= r["end"]), 0)
+    nodes = []
+    for m in months:
+        pair = rows[(m["no"] - 1) * 2: m["no"] * 2]
+        sent = sum(1 for r in pair if r["sub"])
+        entries = "".join(_qi_entry(r, i, person, viewer, editable, r["no"] == cur) for i, r in enumerate(pair, 1))
+        nodes.append(
+            f'<div class="ctb-node"><span class="ctb-elb" aria-hidden="true"></span><details class="qi-month" open>'
+            f'<summary class="qi-mh"><span class="lgl-pw">{get_icon("calendar", 20)}</span><span class="ctb-name" role="heading" aria-level="4">{escape(m["label"])}</span>'
+            f'<span class="lgl-prog{" is-all" if sent == len(pair) else ""}"><b>{sent} of {len(pair)} sent</b><span class="lgl-pbar" aria-hidden="true"><i style="width:{round(sent * 100 / len(pair)) if pair else 0}%"></i></span></span>'
+            f'<span class="lgl-chev">{get_icon("chevron_down", 16)}</span></summary>'
+            f'<div class="ctb-body"><div class="ctb-tree">{entries}</div></div></details></div>')
     return f"""
-        <div class="ei-win-head">{gauge(prog["pts"], prog["weight"], "Quality Index")}
-            <div class="ei-facts"><div class="ei-fact"><span>Submitted</span><b>{prog["submitted"]} / {prog["periods"]}</b></div><div class="ei-fact"><span>Rated</span><b>{prog["rated"]}</b></div>
-            <div class="ei-fact"><span>Average</span><b>{"&ndash;" if prog["avg"] is None else f"{prog['avg']:.1f}"}</b></div></div></div>
-        <p class="ei-note">One submission in each of the {prog["periods"]} periods of the cycle ({avg}). A period nobody submitted stays empty and is not in the average. Late submissions are accepted.</p>
-        <div class="ei-qlist">{"".join(out)}</div>"""
+        <div class="qi-page">
+            <div class="ctb-tree qi-root">{"".join(nodes)}</div>
+        </div>"""
 
 
 def names_mgr(person: Any) -> str:
     return "your manager"
 
 
-def _pi_form(day: _dt.date, rows: List[Dict[str, Any]], editable: bool) -> str:
-    def row(r: Optional[Dict[str, Any]]) -> str:
-        cat = r["category"] if r else ""
-        h, m = (divmod(r["minutes"], 60) if r else ("", ""))
-        opts = '<option value="" disabled' + ("" if cat else " selected") + '>Work</option>' + "".join(
-            f'<option value="{c}"{" selected" if c == cat else ""}>{c}</option>' for c in ei.TS_CATEGORIES)
-        return (f'<div class="ei-tr"><select class="liquid-glass-control liquid-glass-select" name="cat" aria-label="Kind of work">{opts}</select>'
-                f'<input class="liquid-glass-control" name="h" type="number" min="0" max="23" inputmode="numeric" placeholder="h" value="{h}" aria-label="Hours">'
-                f'<input class="liquid-glass-control" name="m" type="number" min="0" max="59" inputmode="numeric" placeholder="min" value="{m}" aria-label="Minutes">'
-                f'<input class="liquid-glass-control" name="note" type="text" maxlength="300" placeholder="What did you do?" value="{escape(r["note"]) if r else ""}" aria-label="Note">'
-                f'<button type="button" class="ei-x" aria-label="Remove row" onclick="window.StarAppBridge.piRemoveRow(this)">{get_icon("x", 14)}</button></div>')
-    body = "".join(row(r) for r in rows) or row(None)
-    dis = "" if editable else " disabled"
-    return (f'<form class="ei-ts" id="pi-form" oninput="window.StarAppBridge.piTotal(this)" onsubmit="event.preventDefault(); window.StarAppBridge.submitTimesheet(\'{day.isoformat()}\');"><fieldset{dis}>'
-            f'<div class="ei-ts-rows">{body}</div>'
-            f'<div class="ei-ts-foot"><button type="button" class="btn-secondary" onclick="window.StarAppBridge.piAddRow(this)">{get_icon("plus", 14)}<span>Add row</span></button>'
-            f'<span class="ei-ts-total" id="pi-total"></span>'
-            f'<button type="submit" class="btn-metal">{get_icon("check", 15)}<span>Save timesheet</span></button></div>'
-            f'<p id="pi-error" class="ei-err" hidden></p></fieldset></form>')
+# ------------------------------------------------------------------ Productivity Index: glass calendar + timesheet rows + the pie chart window
+PI_CATS = (("Development", "code", "#2563eb", "#60a5fa"), ("POC", "flask", "#7c3aed", "#a78bfa"), ("Meeting", "users", "#d97706", "#fbbf24"),
+           ("Upskilling", "grad_cap", "#059669", "#34d399"), ("Idle", "coffee", "#64748b", "#cbd5e1"))
+_PI_CAT = {c[0]: c for c in PI_CATS}
 
 
-def _pi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, editable: bool, pi_date: str, prog: Dict[str, Any]) -> str:
+def _nice(d: Any) -> str:
+    d = ei._d(d)
+    return f"{d.day} {d.strftime('%b %Y')}"
+
+
+def _cat_chip(cat: str) -> str:
+    c = _PI_CAT.get(cat) or (cat, "clock", "#64748b", "#cbd5e1")
+    return f'<span class="pi-cat"><span class="pi-cico" style="background:linear-gradient(135deg,{c[3]},{c[2]})">{get_icon(c[1], 14)}</span>{escape(cat)}</span>'
+
+
+def pi_donut_svg(totals: Dict[str, int], uid: str = "pie") -> str:
+    """The glass donut: one arc per kind of work (hours), a frosted ring and a glossy highlight, the total hours in the middle. The same geometry is drawn by
+    bridge.js `piDonutSvg` when the filters of the pie chart window change."""
+    import math
+    total = sum(max(0, int(totals.get(c[0], 0))) for c in PI_CATS)
+    r, sw, cx, cy = 88, 34, 125, 125
+    circ = 2 * math.pi * r
+    defs = "".join(f'<linearGradient id="{uid}g{i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c[3]}"/><stop offset="1" stop-color="{c[2]}"/></linearGradient>' for i, c in enumerate(PI_CATS))
+    defs += (f'<radialGradient id="{uid}gl" cx="30%" cy="22%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></radialGradient>'
+             f'<linearGradient id="{uid}rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#9db7d5" stop-opacity=".4"/></linearGradient>'
+             f'<filter id="{uid}sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#0b2447" flood-opacity=".22"/></filter>')
+    track = (f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="rgba(255,255,255,.65)" stroke-width="{sw + 10}"/>'
+             f'<circle cx="{cx}" cy="{cy}" r="{r + sw / 2 + 5}" fill="none" stroke="url(#{uid}rim)" stroke-width="1.5"/>'
+             f'<circle cx="{cx}" cy="{cy}" r="{r - sw / 2 - 5}" fill="none" stroke="url(#{uid}rim)" stroke-width="1.5"/>')
+    segs, off = "", 0.0
+    if total:
+        for i, c in enumerate(PI_CATS):
+            m = max(0, int(totals.get(c[0], 0)))
+            if not m:
+                continue
+            ln = m / total * circ
+            seg = max(ln - 3.0, 1.0)
+            segs += (f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="url(#{uid}g{i})" stroke-width="{sw}" stroke-dasharray="{seg:.2f} {circ - seg:.2f}" '
+                     f'stroke-dashoffset="{-off:.2f}" transform="rotate(-90 {cx} {cy})" opacity=".94"/>')
+            off += ln
+    gloss = f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="url(#{uid}gl)" stroke-width="{sw}" opacity=".55"/>'
+    hole = (f'<circle cx="{cx}" cy="{cy}" r="{r - sw / 2 - 8}" fill="rgba(255,255,255,.78)" stroke="#fff" stroke-width="2"/>'
+            f'<circle cx="{cx}" cy="{cy}" r="{r - sw / 2 - 8}" fill="url(#{uid}gl)" opacity=".5"/>')
+    txt = (f'<text x="{cx}" y="{cy - 2}" text-anchor="middle" font-family="Consolas,monospace" font-size="34" font-weight="800" fill="#000">{ei.fmt_hours(total)}</text>'
+           f'<text x="{cx}" y="{cy + 22}" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="700" fill="#000">hours logged</text>')
+    return f'<svg class="pie-svg" viewBox="0 0 250 250" role="img" aria-label="Hours by kind of work"><defs>{defs}</defs><g filter="url(#{uid}sh)">{track}</g>{segs}{gloss}{hole}{txt}</svg>'
+
+
+def pi_legend(totals: Dict[str, int]) -> str:
+    total = sum(max(0, int(totals.get(c[0], 0))) for c in PI_CATS)
+    rows = ""
+    for name, _ico, c1, c2 in PI_CATS:
+        m = max(0, int(totals.get(name, 0)))
+        pct = round(m * 100 / total) if total else 0
+        rows += (f'<div class="pie-lg"><span class="pie-dot" style="background:linear-gradient(135deg,{c2},{c1})"></span><span class="pie-ln">{name}</span>'
+                 f'<span class="pie-lh">{ei.fmt_hours(m)} h</span><span class="pie-lp">{pct}%</span><span class="pie-lb"><i style="width:{pct}%;background:linear-gradient(90deg,{c2},{c1})"></i></span></div>')
+    return rows
+
+
+def _pi_calendar(sel: _dt.date, mon: _dt.date, s: _dt.date, e: _dt.date, t: _dt.date, day_min: Dict[str, int], horizon: Optional[_dt.date] = None) -> str:
+    """The glass month calendar: saved days green (with their hours), working days up to today (or the last filled day) without a timesheet orange, the other days of the cycle open (white),
+    weekends dashed, days outside the cycle locked. With PI_LOCK_FUTURE_DAYS on, days after today are locked too."""
+    horizon = horizon or t                                           # working days up to here without a timesheet are "not filled" (orange)
+    first = mon.replace(day=1)
+    nxt = (first.replace(day=28) + _dt.timedelta(days=4)).replace(day=1)
+    start = first - _dt.timedelta(days=first.weekday())
+    weeks = ((nxt - start).days + 6) // 7
+    prev_ok = first > s.replace(day=1)
+    next_ok = nxt <= e
+    pm = (first - _dt.timedelta(days=1)).strftime("%Y-%m")
+    nm = nxt.strftime("%Y-%m")
+    cells = ""
+    for i in range(weeks * 7):
+        d = start + _dt.timedelta(days=i)
+        if d.month != first.month:
+            cells += '<span class="pi-cc is-off"></span>'
+            continue
+        iso = d.isoformat()
+        if d < s or d > e or (ei.PI_LOCK_FUTURE_DAYS and d > t):
+            cells += f'<span class="pi-cc is-future" title="{"Outside the cycle" if (d < s or d > e) else "Future days cannot be filled"}"><b>{d.day}</b>{get_icon("lock", 13)}</span>'
+            continue
+        mins = day_min.get(iso)
+        cls = ["pi-cc"]
+        if mins:
+            cls.append("is-saved")
+            body = f'<b>{d.day}</b><span class="pi-ct">{ei.fmt_hours(mins)} h</span>'
+        elif d.weekday() >= 5:
+            cls.append("is-weekend")
+            body = f'<b>{d.day}</b><small>Weekend</small>'
+        elif d <= horizon:
+            cls.append("is-missing")
+            body = f'<b>{d.day}</b><small>{"Pending" if d == t else "Not filled"}</small>'
+        else:
+            cls.append("is-open")
+            body = f'<b>{d.day}</b><small>Open</small>'
+        if d == sel:
+            cls.append("is-sel")
+        if d == t:
+            body += '<i class="pi-td" title="Today"></i>'
+        cells += (f'<button type="button" class="{" ".join(cls)}" aria-label="{d.strftime("%A %d %B %Y")}" onclick="{D}(\'pi_select_date\', JSON.stringify({{value:\'{iso}\'}}))">{body}</button>')
+    nav = lambda ok, val, ico, lab: (f'<button type="button" class="pi-nav" aria-label="{lab}" onclick="{D}(\'pi_select_month\', JSON.stringify({{value:\'{val}\'}}))"{"" if ok else " disabled"}>{get_icon(ico, 16)}</button>')
+    legend = ('<div class="pi-key"><span><i class="k-saved"></i>Saved</span><span><i class="k-missing"></i>Not filled yet</span><span><i class="k-open"></i>Open</span><span><i class="k-sel"></i>Selected</span>'
+              '<span><i class="k-weekend"></i>Weekend</span><span><i class="k-future"></i>Outside the cycle</span></div>')
+    return (f'<div class="pi-cal"><div class="pi-cal-h">{nav(prev_ok, pm, "chevron_left", "Previous month")}<b class="pi-cal-m">{first.strftime("%B %Y")}</b>{nav(next_ok, nm, "chevron_right", "Next month")}'
+            f'<span class="pi-lockpill">{get_icon("calendar", 13)}Cycle {_nice(s)} &ndash; {_nice(e)}</span></div>'
+            f'<div class="pi-wd"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div><div class="pi-cg">{cells}</div>{legend}</div>')
+
+
+def _pi_row(cat: str = "", hours: str = "", note: str = "") -> str:
+    opts = '<option value="" disabled' + ("" if cat else " selected") + '>Work type</option>' + "".join(
+        f'<option value="{c}"{" selected" if c == cat else ""}>{c}</option>' for c in ei.TS_CATEGORIES)
+    return (f'<div class="pi-row"><select name="cat" class="liquid-glass-control liquid-glass-select" aria-label="Work type">{opts}</select>'
+            f'<input name="h" class="liquid-glass-control" type="number" min="0" max="{ei.TS_MAX_HOURS}" step="0.25" inputmode="decimal" placeholder="Hours" value="{escape(hours)}" aria-label="Hours">'
+            f'<input name="note" class="liquid-glass-control" type="text" maxlength="300" placeholder="What did you do?" value="{escape(note)}" aria-label="Note">'
+            f'<button type="button" class="pi-x" aria-label="Remove this row" onclick="window.StarAppBridge.piRemoveRow(this)">{get_icon("x", 15)}</button></div>')
+
+
+def _pi_sheet(conn: Any, person: Any, sel: _dt.date, t: _dt.date, can_edit: bool, viewer: str, saved_mins: int) -> str:
+    """The timesheet of the chosen day: editable rows (work type, hours, note) with Add more / Save for the cosmonaut, plain read-only rows for the manager."""
+    rows = ei.pi_day_rows(conn, person.id, sel)
+    pills = ('<span class="pill-today">Today</span>' if sel == t else "") + (
+        f'<span class="pi-st is-saved">Saved &middot; {ei.fmt_hours(saved_mins)} h</span>' if saved_mins else '<span class="pi-st is-missing">Not filled yet</span>')
+    head = f'<div class="pi-sh"><span class="ei-kpi-ico pi-shico">{get_icon("calendar", 17)}</span><b>{sel.strftime("%a, %d %b %Y")}</b>{pills}</div>'
+    if not can_edit:
+        if not rows:
+            body = '<p class="pi-empty">No timesheet was filled for this day.</p>'
+        else:
+            body = "".join(f'<div class="pi-ro"><span>{_cat_chip(r["category"])}</span><b class="pi-h">{ei.fmt_hours(r["minutes"])} h</b><span class="pi-n">{escape(r["note"]) or "&ndash;"}</span></div>' for r in rows)
+            body += f'<div class="pi-foot is-ro"><span class="pi-total"><b>{ei.fmt_hours(saved_mins)} h</b> on this day</span></div>'
+        lock = f'<span class="pi-viewonly">{get_icon("lock", 13)}View only</span>' if viewer == "manager" else ""
+        return f'<div class="pi-sheet">{head.replace("</div>", lock + "</div>", 1) if lock else head}{body}</div>'
+    hint = ""
+    if not saved_mins and sel < t:
+        hint = f'<div class="pi-hint">{get_icon("alert_triangle", 17)}<span><b>{sel.strftime("%a %d %b")} was not filled.</b> You can add it now. Earlier days can be filled in any order; future days stay locked.</span></div>'
+    rws = "".join(_pi_row(r["category"], ei.fmt_hours(r["minutes"]), r["note"]) for r in rows) or _pi_row()
+    return (f'<div class="pi-sheet" id="pi-sheet">{head}{hint}<div class="pi-colh"><span>Work type</span><span>Hours</span><span>Note</span><span></span></div>'
+            f'<div id="pi-rows" oninput="window.StarAppBridge.piTotal()">{rws}</div>'
+            f'<div class="pi-foot"><button type="button" class="btn-secondary pi-add" onclick="window.StarAppBridge.piAddRow()">{get_icon("plus", 15)}<span>Add more</span></button>'
+            f'<span class="pi-total" id="pi-total">{f"<b>{ei.fmt_hours(saved_mins)} h</b> on this day" if saved_mins else ""}</span>'
+            f'<button type="button" class="btn-metal" onclick="window.StarAppBridge.submitTimesheet(\'{sel.isoformat()}\')">{get_icon("check", 15)}<span>{"Update timesheet" if saved_mins else "Save timesheet"}</span></button></div>'
+            f'<p id="pi-error" class="ei-err" hidden></p></div>')
+
+
+def _pi_rating_panel(conn: Any, person: Any, cycle: Any, mon: _dt.date, viewer: str, editable: bool, ratings: Dict[int, Dict[str, Any]], prog: Dict[str, Any]) -> str:
+    """The monthly ratings. The manager rates the month on the calendar (1-10, any month, any time; he sees the days filled and the hours first); the six months show
+    their rating as pills (click one to open that month); the AVERAGE of the rated months is the index. The cosmonaut sees the same, read-only."""
+    months = ei.cycle_months(cycle.start_date, cycle.end_date)
+    stats = ei.pi_month_stats(conn, person.id, cycle.start_date, cycle.end_date)
+    cur = next((m for m in months if m["start"] <= mon <= m["end"]), months[0])
+    pills = "".join(
+        f'<button type="button" class="pi-mp{" is-on" if m["no"] == cur["no"] else ""}{" is-rated" if m["no"] in ratings else ""}" onclick="{D}(\'pi_select_month\', JSON.stringify({{value:\'{m["start"].strftime("%Y-%m")}\'}}))">'
+        f'<span>{escape(m["label"][:3])}</span><b>{ratings[m["no"]]["rating"] if m["no"] in ratings else "&ndash;"}</b></button>' for m in months)
+    st = stats.get(cur["no"], {"days": 0, "minutes": 0})
+    facts = f'<span class="pi-mf">{st["days"]} day{"s" if st["days"] != 1 else ""} filled &middot; {ei.fmt_hours(st["minutes"])} h logged in {escape(cur["label"])}</span>'
+    given = ratings.get(cur["no"])
+    avg = ("&ndash;" if prog["rating"] is None else f'{prog["rating"]:.1f}'.rstrip("0").rstrip("."))
+    summary = (f'<div class="pi-avg"><span>Average of the {prog["rated"]} rated month{"s" if prog["rated"] != 1 else ""}</span><b>{avg}</b><span class="pi-avg-s">= {_pts(prog["pts"])} / {prog["weight"]} stars</span></div>')
+    if viewer == "manager":
+        chips = "".join(
+            f'<button type="button" class="ei-rate{" is-on" if given and given["rating"] == n else ""}"{"" if editable else " disabled"} '
+            f'onclick="{D}(\'pi_rate_month\', JSON.stringify({{cosmonaut_id:\'{escape(person.id)}\', month:{cur["no"]}, rating:{n}}}))">{n}</button>' for n in range(1, ei.RATING_MAX + 1))
+        body = (f'<div class="pi-rh"><div><b>Rating for {escape(cur["label"])}</b><div class="pi-mfw">{facts}</div></div>'
+                f'<div class="ei-rates" role="group" aria-label="Rating for {escape(cur["label"])}">{chips}</div></div>'
+                f'<p class="pi-note-s">Give {escape(person.name)} one rating from 1 to {ei.RATING_MAX} for each month. The average of the rated months becomes the Productivity Index.</p>')
+    else:
+        r = f'<b class="pi-given">{given["rating"]}/{ei.RATING_MAX}</b>' if given else '<span class="pi-nr">not rated yet</span>'
+        body = (f'<div class="pi-rh"><div><b>Your reporting manager\'s rating for {escape(cur["label"])}</b><div class="pi-mfw">{facts}</div></div><div>{r}</div></div>'
+                f'<p class="pi-note-s">Your reporting manager rates every month from 1 to {ei.RATING_MAX}. The average of the rated months is your Productivity Index.</p>')
+    return f'<div class="pi-rate"><div class="pi-mps" role="group" aria-label="Months">{pills}</div>{body}{summary}</div>'
+
+
+def _pi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, editable: bool, pi_date: str, pi_month: str, prog: Dict[str, Any]) -> str:
+    """The Productivity Index page: the glass calendar at the left (green = saved, orange = not filled), the day's timesheet at the right. The cosmonaut fills any
+    day of the cycle in any order; the reporting manager sees every month and all of it, and rates each month 1-10 (the average is the index)."""
     s, e = ei._d(cycle.start_date), ei._d(cycle.end_date)
     t = ei.effective_today(s, e, today)
     summ = ei.pi_summary(conn, person.id, s, e)
-    rating = ei.get_pi_rating(conn, cycle.id, person.id)
-    opens, is_open = ei.pi_rating_window(e, t)
-    by_cat = "".join(f'<span class="ei-cat"><b>{escape(c)}</b> {m // 60}h {m % 60:02d}m</span>' for c, m in sorted(summ["by_category"].items(), key=lambda kv: -kv[1])) or '<span class="ei-note">No time logged yet.</span>'
-    facts = (f'<div class="ei-facts"><div class="ei-fact"><span>Days filled</span><b>{summ["days"]}</b></div>'
-             f'<div class="ei-fact"><span>Total time</span><b>{summ["minutes"] // 60}h {summ["minutes"] % 60:02d}m</b></div>'
-             f'<div class="ei-fact"><span>Manager rating</span><b>{rating["rating"] if rating else "&ndash;"}{"/" + str(ei.RATING_MAX) if rating else ""}</b></div></div>')
-    head = f'<div class="ei-win-head">{gauge(prog["pts"], prog["weight"], "Productivity Index")}{facts}</div>'
-    locked_note = f'<p class="ei-note">The rating is saved, so the timesheets are locked.</p>' if rating else ""
+    day_min = dict(summ["day_totals"])
+    ratings = ei.pi_month_ratings(conn, cycle.id, person.id)
+    hi = t if ei.PI_LOCK_FUTURE_DAYS else e                         # the last day that can be opened
+    try:
+        sel = ei._d(pi_date) if pi_date else t
+    except ValueError:
+        sel = t
+    if not (s <= sel <= hi):
+        sel = t
+    try:
+        mon = _dt.date.fromisoformat((pi_month or "")[:7] + "-01") if pi_month else sel.replace(day=1)
+    except ValueError:
+        mon = sel.replace(day=1)
+    mon = min(max(mon, s.replace(day=1)), e.replace(day=1))
+    can_edit = viewer == "self" and editable
+    sheet = _pi_sheet(conn, person, sel, t, can_edit, viewer, day_min.get(sel.isoformat(), 0))
+    extra = ""
     if viewer == "self":
-        allowed = [t - _dt.timedelta(days=i) for i in range(ei.PI_BACKFILL_DAYS + 1) if t - _dt.timedelta(days=i) >= s]
-        try:
-            sel = ei._d(pi_date) if pi_date else t
-        except ValueError:
-            sel = t
-        if sel not in allowed:
-            sel = t
-        filled = {d for d, _m in summ["day_totals"]}
-        chips = "".join(
-            f'<button type="button" class="ei-day{" is-on" if d == sel else ""}{" is-filled" if d.isoformat() in filled else ""}" '
-            f'onclick="{D}(\'pi_select_date\', JSON.stringify({{value:\'{d.isoformat()}\'}}))"><b>{"Today" if d == t else d.strftime("%a")}</b><span>{d.strftime("%d %b")}</span></button>' for d in allowed)
-        form = _pi_form(sel, ei.pi_day_rows(conn, person.id, sel), editable and not rating)
-        return (f'{head}<p class="ei-note">Fill one timesheet per day with the work you did and the time it took. You can fill today or any of the last {ei.PI_BACKFILL_DAYS} days. '
-                f'Your reporting manager rates the Productivity Index once, in the last month of the cycle (from {opens.strftime("%d %b %Y")}).</p>{locked_note}'
-                f'<div class="ei-days">{chips}</div>{form}<div class="ei-cats">{by_cat}</div>')
-    # the manager: totals, the latest days (each opens its rows) and the one rating
-    day_rows = []
-    for d, mins in summ["day_totals"][:31]:
-        rows = ei.pi_day_rows(conn, person.id, d)
-        lines = "".join(f'<li><b>{escape(r["category"])}</b><span>{r["minutes"] // 60}h {r["minutes"] % 60:02d}m</span><i>{escape(r["note"])}</i></li>' for r in rows)
-        day_rows.append(f'<details class="ei-dayrow"><summary><b>{ei._d(d).strftime("%a %d %b %Y")}</b><span>{mins // 60}h {mins % 60:02d}m</span></summary><ul>{lines}</ul></details>')
-    chips = "".join(
-        f'<button type="button" class="ei-rate{" is-on" if rating and rating["rating"] == n else ""}"{"" if (editable and is_open) else " disabled"} '
-        f'onclick="{D}(\'pi_rate\', JSON.stringify({{cosmonaut_id:\'{escape(person.id)}\', rating:{n}}}))">{n}</button>' for n in range(1, ei.RATING_MAX + 1))
-    rate_msg = (f'Give {escape(person.name)} one rating from 1 to {ei.RATING_MAX}.' if is_open
-                else f'The rating opens on {opens.strftime("%d %b %Y")}, the last month of the cycle.')
-    return (f'{head}<div class="ei-cats">{by_cat}</div>'
-            f'<div class="ei-ratebox"><div><b>Productivity rating</b><p class="ei-note">{rate_msg}</p></div><div class="ei-rates" role="group" aria-label="Rating">{chips}</div></div>'
-            f'<div class="ei-daylist">{"".join(day_rows) or "<p class=ei-note>No timesheet has been filled yet.</p>"}</div>')
+        miss = ei.pi_missing_days(conn, person.id, s, e, t)[-6:][::-1]
+        chips = "".join(f'<button type="button" class="pi-chip" onclick="{D}(\'pi_select_date\', JSON.stringify({{value:\'{d.isoformat()}\'}}))">{d.strftime("%a %d %b")}</button>' for d in miss)
+        if chips:
+            extra = f'<div class="pi-miss"><span class="pi-lbl">Not filled yet</span>{chips}<span class="pi-note-s">click one to open that day</span></div>'
+    rate = _pi_rating_panel(conn, person, cycle, mon, viewer, editable, ratings, prog)
+    horizon = ei.pi_horizon(conn, person.id, s, e, t)
+    return (f'<div class="pi-page"><div class="pi-grid"><div class="pi-left">{_pi_calendar(sel, mon, s, e, t, day_min, horizon)}</div>'
+            f'<div class="pi-right">{sheet}{extra}{rate}</div></div></div>')
+
+
+def render_pi_chart_modal(conn: Any, person: Any, cycle: Any, today: str) -> str:
+    """The pie chart window: the glass donut of the hours per kind of work, and filters (Day / Week / Month / Cycle / Custom range, kinds of work) that redraw it at
+    once in the browser (bridge.js `piPie*`) until the window is closed. All the cycle's timesheet rows travel with the window (`data-pie`)."""
+    import json
+    s, e = ei._d(cycle.start_date), ei._d(cycle.end_date)
+    t = ei.effective_today(s, e, today)
+    hi = t if ei.PI_LOCK_FUTURE_DAYS else e                       # the last day the chart can reach (no future lock for this index: the whole cycle)
+    entries = ei.pi_entries(conn, person.id, s, e)
+    month_from = max(s, t.replace(day=1))
+    month_to = min(hi, ((t.replace(day=28) + _dt.timedelta(days=4)).replace(day=1)) - _dt.timedelta(days=1))
+    totals: Dict[str, int] = {}
+    for d, c, m in entries:
+        if month_from.isoformat() <= d <= month_to.isoformat():
+            totals[c] = totals.get(c, 0) + m
+    data = json.dumps({"start": s.isoformat(), "end": e.isoformat(), "today": hi.isoformat(), "entries": entries, "cats": [c[0] for c in PI_CATS]}, separators=(",", ":"))
+
+    def picker(fid: str, val: str) -> str:
+        return (f'<span class="gd-field"><input type="hidden" id="{fid}" value="{val}">'
+                f'<button type="button" class="gd-btn" data-gd-input="{fid}" data-gd-min="pie-cstart" data-gd-max="pie-tmax" onclick="window.StarAppBridge.openDatePicker(this)" aria-label="Choose a date">'
+                f'<span class="gd-label">{escape(_nice(val))}</span>{get_icon("calendar", 16)}</button></span>')
+    modes = "".join(f'<button type="button" class="pie-mode{" is-on" if k == "month" else ""}" data-mode="{k}" onclick="window.StarAppBridge.piPieMode(this)">{lab}</button>'
+                    for k, lab in (("day", "Day"), ("week", "Week"), ("month", "Month"), ("cycle", "Cycle"), ("custom", "Custom")))
+    cats = "".join(f'<button type="button" class="pie-cat is-on" data-cat="{c[0]}" onclick="window.StarAppBridge.piPieCat(this)" aria-pressed="true">'
+                   f'<span class="pi-cico" style="background:linear-gradient(135deg,{c[3]},{c[2]})">{get_icon(c[1], 12)}</span>{c[0]}</button>' for c in PI_CATS)
+    rng = f"{_nice(month_from)} &ndash; {_nice(month_to)}" if month_from != month_to else _nice(month_from)
+    return f"""
+    <div class="pie-wrap" id="pi-pie" data-pie="{escape(data, quote=True)}">
+        <input type="hidden" id="pie-cstart" value="{s.isoformat()}"><input type="hidden" id="pie-tmax" value="{hi.isoformat()}">
+        <div class="pie-filters">
+            <div class="pie-seg" role="group" aria-label="Period">{modes}</div>
+            <div class="pie-dates">
+                <span class="pie-anchor" id="pie-anchor-wrap">{picker("pie-anchor", t.isoformat())}</span>
+                <span class="pie-custom" id="pie-custom-wrap" hidden>{picker("pie-from", month_from.isoformat())}<span class="pie-to">to</span>{picker("pie-to", month_to.isoformat())}</span>
+                <span class="pie-range" id="pie-range">{rng}</span>
+            </div>
+            <div class="pie-cats" role="group" aria-label="Kinds of work">{cats}</div>
+        </div>
+        <div class="pie-body"><div class="pie-chart glass-donut" id="pie-chart">{pi_donut_svg(totals)}</div><div class="pie-legend" id="pie-legend">{pi_legend(totals)}</div></div>
+    </div>"""
 
 
 def render_earning_panel(conn: Any, person: Any, cycle: Any, today: str, viewer: str, tab: str, editable: bool, qi_period: int = 0, pi_date: str = "",
-                         names: Optional[Dict[str, str]] = None, picker_html: str = "") -> str:
+                         names: Optional[Dict[str, str]] = None, pi_month: str = "") -> str:
     """The Earning tab. List view (tab = ""): the heading with the overall Earning bar on its right and one slim row per KPI (name, small bar, arrow).
-    Clicking a row opens that index on its own page (tab = RI | QI | PI); `picker_html` (the performance year / cycle dropdowns) sits right under the top-bar Back button there, so a previous cycle's index data can be opened too. viewer = "self" (Set Goals) or "manager" (Direct Reports)."""
+    Clicking a row opens that index on its own page (tab = RI | QI | PI). The year / cycle are chosen on the main page. viewer = "self" (Set Goals) or "manager" (Direct Reports)."""
     names = names or {}
     bd = ei.earning_breakdown(conn, person.band, cycle.id, person.id, cycle.start_date, cycle.end_date, today)
     items = bd["items"]
@@ -405,13 +619,17 @@ def render_earning_panel(conn: Any, person: Any, cycle: Any, today: str, viewer:
     elif tab == "QI":
         win = _qi_window(conn, person, cycle, today, viewer, editable, qi_period, prog)
     else:
-        win = _pi_window(conn, person, cycle, today, viewer, editable, pi_date, prog)
+        win = _pi_window(conn, person, cycle, today, viewer, editable, pi_date, pi_month, prog)
     live = getattr(cycle, "status", "") in ("active", "evaluating")
     live_chip = f'<span class="cyp-chip {"is-live" if live else "is-ended"}">{"Active" if live else "Closed"}</span>'
-    stars_right = (f'<span class="ei-total-val" role="status" aria-label="{escape(ei.INDEX_LABELS[tab])} stars"><b>{_pts(prog["pts"])}</b> / {prog["weight"]} stars</span>' if tab == "RI" else "")
+    if tab == "QI":                                                      # the Quality Index page: only the bold stars at the top right (no Active chip, no colour bar)
+        live_chip = ""
+    stars_right = (f'<span class="ei-total-val" role="status" aria-label="{escape(ei.INDEX_LABELS[tab])} stars"><b>{_pts(prog["pts"])}</b> / {prog["weight"]} stars</span>' if tab in ("RI", "QI", "PI") else "")
+    actions = (f'<button type="button" class="btn-secondary pi-pie-btn" onclick="{D}(\'open_pi_chart\', JSON.stringify({{cosmonaut_id:\'{escape(person.id)}\', cycle_id:\'{escape(cycle.id)}\'}}))">'
+               f'{get_icon("pie_chart", 16)}<span>Pie chart</span></button>') if tab == "PI" else ""
     return f"""
-        <div class="ei-panel is-detail">
-            {_detail_top(_KPI_ICON[tab], ei.INDEX_LABELS[tab], stars_right + live_chip, picker_html)}
+        <div class="ei-panel is-detail{" is-qi" if tab == "QI" else ""}">
+            {_detail_top(_KPI_ICON[tab], ei.INDEX_LABELS[tab], stars_right + live_chip, actions)}
             {ro}
-            <section class="ei-window{" is-bare" if tab == "RI" else ""}" aria-label="{escape(ei.INDEX_LABELS[tab])}">{win}</section>
+            <section class="ei-window{" is-bare" if tab in ("RI", "QI", "PI") else ""}" aria-label="{escape(ei.INDEX_LABELS[tab])}">{win}</section>
         </div>"""

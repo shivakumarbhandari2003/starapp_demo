@@ -418,7 +418,6 @@
       if (err) { err.hidden = true; err.textContent = ""; }
       const opt = person.options[person.selectedIndex];
       const name = opt.getAttribute("data-name") || opt.text;
-      $("ea-res-avatar").textContent = name.split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join("").toUpperCase();
       $("ea-res-name").textContent = name;
       $("ea-res-band").textContent = "Band " + (opt.getAttribute("data-band") || "");
       $("ea-res-month").textContent = month.options[month.selectedIndex].text;
@@ -2963,13 +2962,14 @@ Return ONLY valid JSON matching this exact schema:
   // Earning indexes: Quality Index submission (note + file) and the daily timesheet (rows of work / hours / minutes / note)
   Object.assign(window.StarAppBridge, {
     async submitQi(period) {
-      const note = document.getElementById("qi-note"), fileInp = document.getElementById("qi-file"), err = document.getElementById("qi-error");
+      // every entry has its own Note / Document / error ids (qi-note-3 ...): the 12 entries sit on one page
+      const note = document.getElementById("qi-note-" + period), fileInp = document.getElementById("qi-file-" + period), err = document.getElementById("qi-error-" + period);
       const show = (m) => { if (err) { err.textContent = m; err.hidden = !m; } };
       show("");
       let file = null;
       if (fileInp && fileInp.files && fileInp.files.length) {
         if (fileInp.files[0].size > 5 * 1024 * 1024) { show("That file is too large (5 MB maximum)."); return; }
-        file = await window.StarAppBridge.readFileAsDataUrl("qi-file");
+        file = await window.StarAppBridge.readFileAsDataUrl("qi-file-" + period);
       }
       const text = note ? note.value.trim() : "";
       if (!text && !file) { show("Add a note, an image or a document."); return; }
@@ -3034,34 +3034,114 @@ Return ONLY valid JSON matching this exact schema:
       if (msg) return;
       window.StarAppBridge.dispatchAction("bu_calc_ri", JSON.stringify({ cosmonaut_id: person.value, month: Number(month.value), earning: earning, salary: salary }));
     },
-    piAddRow(btn) {
-      const rows = btn.closest("form").querySelector(".ei-ts-rows");
+    // ---- Productivity Index: the day's timesheet rows (work type, hours, note)
+    piAddRow() {
+      const rows = document.getElementById("pi-rows");
       if (!rows || !rows.lastElementChild || rows.children.length >= 20) return;
       const c = rows.lastElementChild.cloneNode(true);
       c.querySelectorAll("input").forEach((i) => { i.value = ""; });
       const s = c.querySelector("select"); if (s) s.selectedIndex = 0;
       rows.appendChild(c);
+      const first = c.querySelector("select"); if (first) first.focus();
     },
     piRemoveRow(btn) {
-      const row = btn.closest(".ei-tr"), rows = row.parentElement;
+      const row = btn.closest(".pi-row"), rows = row.parentElement;
       if (rows.children.length > 1) row.remove();
       else { row.querySelectorAll("input").forEach((i) => { i.value = ""; }); const s = row.querySelector("select"); if (s) s.selectedIndex = 0; }
-      window.StarAppBridge.piTotal(rows.closest("form"));
+      window.StarAppBridge.piTotal();
     },
-    piTotal(form) {
-      let mins = 0;
-      form.querySelectorAll(".ei-tr").forEach((r) => { mins += (Number(r.querySelector("[name=h]").value) || 0) * 60 + (Number(r.querySelector("[name=m]").value) || 0); });
+    piTotal() {
+      let h = 0;
+      document.querySelectorAll("#pi-rows .pi-row").forEach((r) => { h += Number(String(r.querySelector("[name=h]").value).replace(",", ".")) || 0; });
       const el = document.getElementById("pi-total");
-      if (el) el.textContent = mins ? "Total " + Math.floor(mins / 60) + "h " + String(mins % 60).padStart(2, "0") + "m" : "";
+      if (el) el.innerHTML = h ? "<b>" + (Math.round(h * 100) / 100) + " h</b> on this day" + (h > 24 ? " (more than 24 h)" : "") : "";
     },
     submitTimesheet(date) {
-      const form = document.getElementById("pi-form"), rows = [];
-      form.querySelectorAll(".ei-tr").forEach((r) => {
-        const cat = r.querySelector("[name=cat]").value, h = r.querySelector("[name=h]").value, m = r.querySelector("[name=m]").value, note = r.querySelector("[name=note]").value;
-        if (!cat && !h && !m && !note) return;
-        rows.push({ category: cat, hours: h === "" ? 0 : Number(h), minutes: m === "" ? 0 : Number(m), note: note });
+      const rows = [], err = document.getElementById("pi-error");
+      const show = (m) => { if (err) { err.textContent = m; err.hidden = !m; } };
+      show("");
+      document.querySelectorAll("#pi-rows .pi-row").forEach((r) => {
+        const cat = r.querySelector("[name=cat]").value, h = r.querySelector("[name=h]").value, note = r.querySelector("[name=note]").value;
+        if (!cat && !h && !note) return;
+        rows.push({ category: cat, hours: h === "" ? 0 : Number(String(h).replace(",", ".")), note: note });
       });
+      if (!rows.length) { show("Add at least one row with the work and its hours."); return; }
+      if (rows.some((r) => !r.category)) { show("Pick the work type for every row."); return; }
+      if (rows.some((r) => !(r.hours > 0) || r.hours > 24)) { show("Every row needs hours (more than 0 and at most 24)."); return; }
+      if (rows.reduce((a, r) => a + r.hours, 0) > 24) { show("A day cannot have more than 24 hours."); return; }
       window.StarAppBridge.dispatchAction("pi_save_day", JSON.stringify({ date: date, rows: rows }));
+    },
+    // ---- Productivity Index pie chart window: the filters redraw the glass donut at once, in the browser, until the window is closed
+    piPieMode(btn) {
+      document.querySelectorAll("#pi-pie .pie-mode").forEach((b) => b.classList.toggle("is-on", b === btn));
+      window.StarAppBridge.piPieRefresh();
+    },
+    piPieCat(btn) {
+      const on = !btn.classList.contains("is-on");
+      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      window.StarAppBridge.piPieRefresh();
+    },
+    piDonutSvg(totals, uid) {
+      const CATS = [["Development", "#2563eb", "#60a5fa"], ["POC", "#7c3aed", "#a78bfa"], ["Meeting", "#d97706", "#fbbf24"], ["Upskilling", "#059669", "#34d399"], ["Idle", "#64748b", "#cbd5e1"]];
+      const r = 88, sw = 34, cx = 125, cy = 125, circ = 2 * Math.PI * r;
+      let total = 0; CATS.forEach((c) => { total += Math.max(0, totals[c[0]] || 0); });
+      let defs = CATS.map((c, i) => `<linearGradient id="${uid}g${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c[2]}"/><stop offset="1" stop-color="${c[1]}"/></linearGradient>`).join("");
+      defs += `<radialGradient id="${uid}gl" cx="30%" cy="22%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></radialGradient>`
+        + `<linearGradient id="${uid}rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#9db7d5" stop-opacity=".4"/></linearGradient>`
+        + `<filter id="${uid}sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#0b2447" flood-opacity=".22"/></filter>`;
+      const track = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="rgba(255,255,255,.65)" stroke-width="${sw + 10}"/>`
+        + `<circle cx="${cx}" cy="${cy}" r="${r + sw / 2 + 5}" fill="none" stroke="url(#${uid}rim)" stroke-width="1.5"/>`
+        + `<circle cx="${cx}" cy="${cy}" r="${r - sw / 2 - 5}" fill="none" stroke="url(#${uid}rim)" stroke-width="1.5"/>`;
+      let segs = "", off = 0;
+      if (total) CATS.forEach((c, i) => {
+        const m = Math.max(0, totals[c[0]] || 0); if (!m) return;
+        const ln = m / total * circ, seg = Math.max(ln - 3, 1);
+        segs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="url(#${uid}g${i})" stroke-width="${sw}" stroke-dasharray="${seg.toFixed(2)} ${(circ - seg).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" opacity=".94"/>`;
+        off += ln;
+      });
+      const gloss = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="url(#${uid}gl)" stroke-width="${sw}" opacity=".55"/>`;
+      const hole = `<circle cx="${cx}" cy="${cy}" r="${r - sw / 2 - 8}" fill="rgba(255,255,255,.78)" stroke="#fff" stroke-width="2"/><circle cx="${cx}" cy="${cy}" r="${r - sw / 2 - 8}" fill="url(#${uid}gl)" opacity=".5"/>`;
+      const txt = `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-family="Consolas,monospace" font-size="34" font-weight="800" fill="#000">${window.StarAppBridge.piHours(total)}</text>`
+        + `<text x="${cx}" y="${cy + 22}" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="700" fill="#000">hours logged</text>`;
+      return `<svg class="pie-svg" viewBox="0 0 250 250" role="img" aria-label="Hours by kind of work"><defs>${defs}</defs><g filter="url(#${uid}sh)">${track}</g>${segs}${gloss}${hole}${txt}</svg>`;
+    },
+    piHours(mins) {
+      const h = Math.round(mins / 60 * 100) / 100;
+      return String(h);
+    },
+    piPieRefresh() {
+      const root = document.getElementById("pi-pie"); if (!root) return;
+      let data; try { data = JSON.parse(root.getAttribute("data-pie")); } catch (e) { return; }
+      const $ = (id) => document.getElementById(id);
+      const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      const parse = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+      const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const nice = (d) => d.getDate() + " " + MON[d.getMonth()] + " " + d.getFullYear();
+      const start = parse(data.start), end = parse(data.end), today = parse(data.today);
+      const modeBtn = root.querySelector(".pie-mode.is-on"), mode = modeBtn ? modeBtn.getAttribute("data-mode") : "month";
+      const anchor = parse($("pie-anchor").value) || today;
+      let from, to;
+      if (mode === "day") { from = to = anchor; }
+      else if (mode === "week") { const k = (anchor.getDay() + 6) % 7; from = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - k); to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6); }
+      else if (mode === "month") { from = new Date(anchor.getFullYear(), anchor.getMonth(), 1); to = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0); }
+      else if (mode === "cycle") { from = start; to = end; }
+      else { from = parse($("pie-from").value) || start; to = parse($("pie-to").value) || today; if (to < from) to = from; }
+      if (from < start) from = start;
+      if (to > today) to = today;
+      if (to < from) to = from;
+      $("pie-anchor-wrap").hidden = mode === "cycle" || mode === "custom";
+      $("pie-custom-wrap").hidden = mode !== "custom";
+      $("pie-range").textContent = iso(from) === iso(to) ? nice(from) : nice(from) + " – " + nice(to);
+      const on = new Set(); root.querySelectorAll(".pie-cat.is-on").forEach((b) => on.add(b.getAttribute("data-cat")));
+      const totals = {}; let total = 0;
+      data.entries.forEach((e) => { if (e[0] >= iso(from) && e[0] <= iso(to) && on.has(e[1])) { totals[e[1]] = (totals[e[1]] || 0) + e[2]; total += e[2]; } });
+      $("pie-chart").innerHTML = window.StarAppBridge.piDonutSvg(totals, "pie");
+      const COL = { Development: ["#2563eb", "#60a5fa"], POC: ["#7c3aed", "#a78bfa"], Meeting: ["#d97706", "#fbbf24"], Upskilling: ["#059669", "#34d399"], Idle: ["#64748b", "#cbd5e1"] };
+      $("pie-legend").innerHTML = data.cats.map((n) => {
+        const m = totals[n] || 0, pct = total ? Math.round(m * 100 / total) : 0, c = COL[n];
+        return `<div class="pie-lg${on.has(n) ? "" : " is-off"}"><span class="pie-dot" style="background:linear-gradient(135deg,${c[1]},${c[0]})"></span><span class="pie-ln">${n}</span><span class="pie-lh">${window.StarAppBridge.piHours(m)} h</span><span class="pie-lp">${pct}%</span><span class="pie-lb"><i style="width:${pct}%;background:linear-gradient(90deg,${c[1]},${c[0]})"></i></span></div>`;
+      }).join("");
     }
   });
 
