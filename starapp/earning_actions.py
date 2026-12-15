@@ -70,11 +70,11 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
 
     # ---------------- navigation (view state only)
     if action == "select_earning_index":
-        if p.get("value") in ei.INDEX_KEYS:
+        if p.get("value") in ei.INDEX_KEYS or p.get("value") == "":      # "" = back to the list of the three indexes
             ctrl.earning_index_tab = p["value"]
         return
     if action == "select_reportee_earning_index":
-        if p.get("value") in ei.INDEX_KEYS:
+        if p.get("value") in ei.INDEX_KEYS or p.get("value") == "":
             ctrl.reportee_index_tab = p["value"]
         return
     if action == "qi_select_period":

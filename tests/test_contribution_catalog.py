@@ -223,11 +223,11 @@ class TestContributionCatalog(unittest.TestCase):
         self.assertIn("Knowledge Sharing", h)
         self.assertIn("Outcome Driven Capacity Enablement", h)                          # grouped by criteria
         self.assertIn("cg-parent", h)                                                    # the connected-dot tree: a parent per criteria
-        self.assertIn("asm-tree-cosmo-branch", h)
-        self.assertIn("asm-elbow", h)
-        self.assertIn('8 <small>pts</small>', h)
-        self.assertIn('<div class="rv-fact-val">0 / 10</div>', h)                                                   # the group's points
-        self.assertIn('<span class="gl-tab-count">0 / 10</span>', h)                    # the Points pill: possible = 2 + 8
+        self.assertIn("ctb-node", h)                                                     # one node per goal on the section's tree
+        self.assertIn("ctb-elb", h)
+        self.assertIn('8 stars', h)
+        self.assertIn('<span class="ctb-sv">0 / 10 stars</span>', h)                    # the group's stars
+        self.assertIn('<b>0</b> / 10 stars', h)                                          # the header total: possible = 2 + 8
 
     def test_approved_completed_and_paid_the_listed_points_again_and_again(self):
         me, m = _login(ME), _login(MGR)
@@ -308,7 +308,7 @@ class TestContributionCatalog(unittest.TestCase):
         g.handle_event("save_contribution_option", json.dumps({"criteria": "Brand New Criteria", "name": "Podcast Guest", "points": 6}))
         self.pick(me, "Podcast Guest", "Peer Learning")
         h = self.contribution_tab(me)
-        parents = h.split('class="rv-badge-card cg-parent"')[1:]
+        parents = h.split('class="ctb-sec cg-parent"')[1:]
         self.assertEqual(len(parents), 3)                                                # Outcome Driven..., Sales Enablement, Brand New Criteria
         titles = [p.split('role="heading" aria-level="4">')[1].split("<")[0] for p in parents]
         self.assertEqual(titles, ["Outcome Driven Capacity Enablement", "Sales Enablement", "Brand New Criteria"])
@@ -318,7 +318,7 @@ class TestContributionCatalog(unittest.TestCase):
         self.assertNotIn("Deal Closure", outcome)
         self.assertIn("Deal Closure", sales)
         self.assertIn("Podcast Guest", new)
-        self.assertEqual(len(outcome.split('class="asm-tree-cosmo-branch')) - 1, 2)
+        self.assertEqual(len(outcome.split('class="ctb-node')) - 1, 2)
 
     def test_the_database_keeps_contribution_goals_well_structured_and_indexed(self):
         me = _login(ME)
@@ -398,24 +398,24 @@ class TestContributionCatalog(unittest.TestCase):
         m.handle_event("select_reportee_tab", "contribution")
         m.render()
         h = m.last_rendered_regions["mainContentHtml"]
-        parents = h.split('class="rv-badge-card cg-parent"')[1:]
+        parents = h.split('class="ctb-sec cg-parent"')[1:]
         self.assertEqual([p.split('aria-level="4">')[1].split("<")[0] for p in parents], ["Outcome Driven Capacity Enablement", "Cost Deduction"])
         outcome, cost = parents
-        self.assertEqual(len(cost.split('class="asm-tree-cosmo-branch')) - 1, 2)           # two times of Process Optimization on the tree
+        self.assertEqual(len(cost.split('class="ctb-node')) - 1, 2)           # two times of Process Optimization on the tree
         self.assertIn("Time 1 of 2", cost)
         self.assertIn("Time 2 of 2", cost)
         self.assertEqual(cost.count("Approve</span>"), 2)                                    # pending: Approve + Reject on each
         self.assertEqual(cost.count("Reject</span>"), 2)
         self.assertIn("Review submission", outcome)                                           # submitted: one Review submission button
-        self.assertIn('<div class="rv-fact-lbl">To review</div><div class="rv-fact-val">1</div>', outcome)
-        self.assertIn('<div class="rv-fact-lbl">To review</div><div class="rv-fact-val">2</div>', cost)
+        self.assertIn('<b>1</b> to review', outcome)
+        self.assertIn('<b>2</b> to review', cost)
         for gone in ("gl-item is-", "gl-state"):
             self.assertNotIn(gone, h.split('class="gl-tabs"')[1])                             # no flat rows any more
         m.handle_event("select_reportee_tab", "learning")                                    # Learning / Earning: one parent card for the section
         me.handle_event("add_cosmonaut_goal", json.dumps({"category": "learning", "title": "Read the DSP handbook"}))
         m.render()
         h = m.last_rendered_regions["mainContentHtml"]
-        self.assertEqual(h.count('class="rv-badge-card cg-parent"'), 1)
+        self.assertEqual(h.count('<details class="lgl-group"'), 1)                          # Learning: one Power group (the Learning goals are grouped by Power, not by criteria)
         self.assertIn("Learning Goals", h)
         self.assertIn("Read the DSP handbook", h)
 

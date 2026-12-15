@@ -300,6 +300,55 @@ class TestPhase3QualityIndex(Base):
         self.assertIn("Period 1", _main(c))
         c.handle_event("qi_select_period", json.dumps({"value": 1}))
         self.assertIn('id="qi-note"', _main(c))                                          # the submit form opens inside the KPI window
+        # an opened index is a page of its own (no year / cycle row, no tabs, no arrow of its own) and the universal Back closes it
+        html = _main(c)
+        self.assertNotIn("Band criteria", html)                                          # no Self Rate / Band criteria buttons
+        self.assertNotIn('role="tablist"', html)                                         # no Learning / Earning / Contribution tabs
+        self.assertIn("cyp-sel", html)                                                   # only the year / cycle dropdowns (under the Back button)
+        self.assertNotIn("ei-back", html)
+        c.handle_event("go_back", "{}")
+        html = _main(c)
+        self.assertEqual(c.earning_index_tab, "")
+        self.assertIn("Band criteria", html)
+        self.assertEqual(len(re.findall(r'class="ei-kpi"', html)), 3 if c.current_user.id != ANANYA else 2)
+
+    def test_revenue_index_page_is_a_summary_plus_month_table_with_year_and_cycle(self):
+        cid, cyc = _cycle()
+        ei.set_ri_target(_conn(), cid, NISHA, 1.8, "bu_head_1")
+        for m, v in ((1, 1.33), (2, 1.67)):
+            ei.set_ri_value(_conn(), cid, NISHA, m, v, "bu_head_1", cyc.start_date, cyc.end_date, "2026-12-05")
+        c = _login(NISHA)
+        c.handle_event("nav_cosmonaut", "c_goals")
+        c.handle_event("select_goals_tab", "earning")
+        c.handle_event("select_earning_index", json.dumps({"value": "RI"}))
+        html = _main(c)
+        self.assertNotIn("ei-chip", html)                                                # no year / cycle chips beside the title
+        self.assertIn("cyp-sel", html)                                                   # the year and cycle dropdowns sit below the title
+        self.assertIn('class="cyp-chip is-live">Active</span>', html)                    # the Active chip under the stars at the top right
+        self.assertIn("<th>Vs target</th>", html)
+        self.assertEqual(html.count("Not entered yet"), 4)                               # Jun - Sep are still empty
+        self.assertIn("Slightly below target", html)                                     # Apr: 1.33 of 1.8 = 74 %
+        self.assertIn("On track", html)                                                  # May: 1.67 of 1.8 = 93 %
+        self.assertIn("&minus;0.47", html)
+        self.assertNotIn("set by", html)                                                 # no text under the title
+
+    def test_an_earlier_cycles_index_is_kept_and_can_be_opened_from_the_picker(self):
+        cid, cyc = _cycle()
+        old = next(c for c in store.get_all_cycles() if c.id != cid and getattr(c, "status", "") == "closed")
+        ei.set_ri_target(_conn(), old.id, NISHA, 1.5, "bu_head_1")
+        ei.set_ri_value(_conn(), old.id, NISHA, 1, 1.2, "bu_head_1", old.start_date, old.end_date, old.end_date)
+        c = _login(NISHA)
+        c.handle_event("nav_cosmonaut", "c_goals")
+        c.handle_event("select_goals_tab", "earning")
+        c.handle_event("select_earning_index", json.dumps({"value": "RI"}))
+        self.assertIn("cyp-sel", _main(c))                                               # the year / cycle dropdowns are on the index page
+        c.handle_event("select_cycle", old.id)                                           # pick the earlier cycle: the open index stays open
+        html = _main(c)
+        self.assertIn("Revenue Index", html)
+        self.assertIn("<b>1.5</b>", html)                                                # that cycle's own target
+        self.assertIn("1.2", html)
+        self.assertNotIn("ei-qform", html)
+        self.assertEqual(ei.get_ri(_conn(), cid, NISHA)["values"].get(1) == 1.2, False)  # the running cycle's data is separate
 
     def test_manager_sees_the_rating_chips_in_direct_reports(self):
         cid, cyc = _cycle()

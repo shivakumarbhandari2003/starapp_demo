@@ -823,14 +823,15 @@ class StarAppController:
     def _earning_panel_html(self, uid: str, name: str, band: str, cid: str, cyc: Any, viewer: str) -> str:
         """The Earning tab (Set Goals for the cosmonaut, Direct Reports for the manager): the band's fixed RI / QI / PI KPIs. '' = show the old goal list."""
         conn = store.db.conn
-        if not uses_indexes(conn, cyc):
+        tab = self.earning_index_tab if viewer == "self" else self.reportee_index_tab
+        if not uses_indexes(conn, cyc) and not tab:              # an index that is open stays open when another cycle is picked (an old cycle with no data shows it empty)
             return ""
         from types import SimpleNamespace
         bu = store.get_user_by_id(earning_index.bu_head_of(conn, uid))
         editable = cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")
         return render_earning_panel(conn, SimpleNamespace(id=uid, name=name, band=band), cyc, self._today_ist_iso(), viewer,
-                                    self.earning_index_tab if viewer == "self" else self.reportee_index_tab, editable,
-                                    qi_period=self.qi_period, pi_date=self.pi_date, names={"bu": bu.name if bu else ""})
+                                    tab, editable, qi_period=self.qi_period, pi_date=self.pi_date, names={"bu": bu.name if bu else ""},
+                                    picker_html=render_year_cycle_picker(store.get_all_cycles(), cid, with_chip=False, compact=True, year_caption="Year"))
 
     def _is_bu_head_user(self) -> bool:
         u = self.current_user
@@ -2213,6 +2214,10 @@ class StarAppController:
             if self.active_modal:
                 self.active_modal = None
                 self.modal_payload = {}
+            elif self.current_view == "c_goals" and self.cosmonaut_goals_tab == "earning" and self.earning_index_tab:
+                self.earning_index_tab = ""                       # an opened Earning index closes to the list of the three indexes
+            elif self.current_view == "c_reportees" and self.reportee_tab == "earning" and self.reportee_index_tab:
+                self.reportee_index_tab = ""
             elif self.current_view == "g_create_badge" and self.create_badge_band:
                 self.create_badge_band = None
             elif self.current_view == "g_reviews" and getattr(self, "assessment_selected_cosmonaut_id", None):
@@ -2366,6 +2371,7 @@ class StarAppController:
             tab = str(payload if isinstance(payload, str) else (payload.get("tab", "") if isinstance(payload, dict) else "")).strip().strip('"')
             if tab in store.GOAL_CATEGORIES:
                 self.cosmonaut_goals_tab = tab
+                self.earning_index_tab = ""                                           # Earning always opens on its list of indexes
 
         elif action in earning_actions.EARNING_ACTIONS:
             earning_actions.handle(self, action, payload)
@@ -4902,6 +4908,7 @@ if __name__ == "__main__":
         if action == "select_reportee":
             if raw_id in {u.id for u in store.get_direct_reports(user.id)}:
                 self.reportee_id = raw_id
+                self.reportee_index_tab = ""
             self.reportee_menu = False                                                 # picking a person closes the switcher menu
             return
         if action == "toggle_reportee_menu":
@@ -4919,6 +4926,7 @@ if __name__ == "__main__":
             tab = str(p.get("tab", "") if isinstance(payload, dict) else (payload or "")).strip().strip('"')
             if tab in store.GOAL_CATEGORIES:
                 self.reportee_tab = tab
+                self.reportee_index_tab = ""
             return
 
         # ---- cosmonaut: add a goal / submit the set (not tied to one goal) ----
@@ -7396,7 +7404,7 @@ if __name__ == "__main__":
                 _extras = render_goal_actions(render_self_rate_button(rating_context(store, _gcyc, _me.id, _me.id, self._today_ist_iso()), _me.id),
                                               render_criteria_toggle(self.goals_criteria_open))
                 _panel = render_band_criteria_panel(_band, self._track_code(_me), self.cosmonaut_goals_tab, _wts, cycle_slot(getattr(_gcyc, "start_date", ""))) if self.goals_criteria_open else ""
-                _picker = render_year_cycle_picker(store.get_all_cycles(), _gcid)       # performance year + Current / Previous cycle
+                _picker = render_year_cycle_picker(store.get_all_cycles(), _gcid, compact=True)       # performance year + Current / Previous cycle
                 main_content_html = render_cosmonaut_goals(
                     store.get_goals(self.current_user.id, _gcid), self.cosmonaut_goals_tab,
                     cycle_name=getattr(_gcyc, "name", "") or "", cycle_end=getattr(_gcyc, "end_date", "") or "",

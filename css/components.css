@@ -11063,19 +11063,28 @@ button.cap-node:focus-visible { outline: 3px solid rgba(42, 92, 168, 0.5); outli
 .ei-total-txt b { font-size: 1.0625rem; font-weight: 800; }
 .ei-total-txt small, .ei-kpi-txt small { font-size: 0.75rem; font-weight: 700; opacity: 0.75; }
 .ei-total .ei-gauge { flex: 1 1 280px; max-width: 520px; }
-.ei-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
-.ei-kpi { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ico txt val" "line line line"; gap: 8px 10px; align-items: center; padding: 12px 14px; text-align: left; cursor: pointer; border-radius: var(--radius-md); color: var(--frost-navy); background: rgba(255, 255, 255, 0.92); border: 1.5px solid rgba(157, 183, 213, 0.65); }
-.ei-kpi:hover { border-color: #17345c; }
-.ei-kpi.is-on { color: #ffffff; background: #17345c; border-color: #17345c; box-shadow: 0 8px 18px rgba(7, 22, 41, 0.2); }
-.ei-kpi-ico { grid-area: ico; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 10px; color: #17345c; background: #eaf2fc; }
-.ei-kpi.is-on .ei-kpi-ico { color: #ffffff; background: rgba(255, 255, 255, 0.16); }
-.ei-kpi-txt { grid-area: txt; display: grid; gap: 1px; min-width: 0; }
-.ei-kpi-txt b { font-size: 0.9375rem; font-weight: 800; }
-.ei-kpi-val { grid-area: val; font-size: 0.8125rem; font-weight: 700; white-space: nowrap; }
-.ei-kpi-val b { font-family: var(--font-family-mono); font-size: 1.125rem; font-weight: 800; }
-.ei-kpi-line { grid-area: line; height: 6px; border-radius: 999px; overflow: hidden; background: rgba(157, 183, 213, 0.45); }
-.ei-kpi.is-on .ei-kpi-line { background: rgba(255, 255, 255, 0.25); }
-.ei-kpi-line i { display: block; height: 100%; border-radius: 999px; background: var(--c); }
+.ei-kpis.rv-tree.is-flat { padding: 0; border: 0; }
+.ei-tree.asm-tree-cosmo-list { margin: 4px 0 0 14px; }
+/* the rows are a fixed 76px tall = the tree's default card, so the elbow and the dot sit on y = 38px with no overrides */
+.ei-kpi { display: grid; grid-template-columns: auto minmax(0, 1fr) 128px 236px 34px; gap: 14px; align-items: center; width: 100%; box-sizing: border-box; height: 76px; padding: 0 18px; text-align: left; cursor: pointer; font-family: inherit; border-radius: var(--radius-md); color: var(--frost-navy); background: rgba(255, 255, 255, 0.95); border: 1.5px solid rgba(157, 183, 213, 0.65); transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.ei-kpi:hover { border-color: #17345c; box-shadow: 0 6px 16px rgba(7, 22, 41, 0.1); }
+.ei-kpi-ico { width: 46px; height: 46px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 13px; color: #ffffff; background: linear-gradient(145deg, #2c5a96, #17345c); box-shadow: 0 6px 14px -6px rgba(23, 52, 92, 0.7); }
+.ei-kpi-txt { display: grid; min-width: 0; }
+.ei-kpi-txt b { font-size: 1.1875rem; font-weight: 800; letter-spacing: -0.01em; }
+/* earned / weightage + the gauge: one fixed width, shared by the heading's overall bar and the three index rows, so the four bars line up */
+.ei-nums { text-align: right; white-space: nowrap; font-size: 0.875rem; font-weight: 700; color: #000000; }
+.ei-nums b { font-family: var(--font-family-mono); font-size: 1.125rem; font-weight: 800; }
+.ei-g { display: block; width: 236px; min-width: 0; }
+.ei-g .sm-gauge { display: block; margin: 0 18px; }
+.ei-g .sm-bar { display: block; }
+.ei-headbar { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.ei-total-val { white-space: nowrap; font-size: 1.0625rem; font-weight: 800; color: #000000; }
+.ei-total-val b { font-family: var(--font-family-mono); font-size: 1.75rem; font-weight: 800; letter-spacing: -0.02em; }
+.ei-kpi-go { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; color: #17345c; background: #eaf4ff; }
+.ei-kpi:hover .ei-kpi-go { color: #ffffff; background: #17345c; }
+.ei-head { margin-bottom: 2px; }
+@media (max-width: 760px) { .ei-nums { display: none; } .ei-kpi { grid-template-columns: auto minmax(0, 1fr) 160px 34px; gap: 8px; padding: 0 10px; } .ei-g { width: 160px; } .ei-g .sm-gauge { margin: 0 14px; } }
+@media (max-width: 620px) { .ei-kpi { gap: 8px; padding: 0 10px; } .ei-kpi-ico { width: 38px; height: 38px; } .ei-kpi-txt b { font-size: 1rem; } }
 .ei-window { display: grid; gap: 14px; padding: 16px 18px 18px; border-radius: var(--radius-lg); background: rgba(246, 250, 255, 0.92); border: 1.5px solid rgba(157, 183, 213, 0.65); min-width: 0; }
 .ei-win-title { display: flex; align-items: center; gap: 10px; font-size: 1.125rem; font-weight: 800; }
 .ei-win-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; }
@@ -11267,3 +11276,134 @@ button.lgl-btn { cursor: pointer; font-family: inherit; }
 button.lgl-btn.is-todo:hover { background: #eff6ff; }
 .lgl-btn.is-todo.is-off { opacity: 0.5; }
 .lgl-btn.is-wait, .lgl-btn.is-done { color: #ffffff; border-color: transparent; background: linear-gradient(145deg, var(--kc2), var(--kc)); box-shadow: 0 4px 10px -4px var(--kc); }
+
+/* Earning index page: the title with the year / cycle chips beside it */
+.ei-ttl { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.ei-chips { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.ei-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 12px; border-radius: 999px; font-size: 0.8125rem; font-weight: 800; color: #000000; background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.75); }
+.ei-chip i { font-style: normal; font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; }
+/* Revenue Index page: summary column + month table. All text is black; only "Not entered yet" is grey. */
+.eir, .eir * { color: #000000; }
+.eir { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 18px; align-items: start; }
+.eir-side { display: grid; gap: 12px; }
+.eir-card { background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.6); border-radius: 14px; padding: 14px 16px; }
+.eir-lbl { font-size: 0.9375rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+.eir-gauge { margin-top: 4px; }
+.eir-gauge .sm-gauge { display: block; margin: 0 18px; }
+.eir-gauge .sm-bar { display: block; }
+.eir-kv { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-top: 1px solid rgba(157, 183, 213, 0.4); font-weight: 700; }
+.eir-kv:first-child { border-top: 0; padding-top: 2px; }
+.eir-kv b { font-family: var(--font-family-mono); font-size: 1.0625rem; font-weight: 800; }
+.eir-tcard { padding: 8px 4px 4px; overflow-x: auto; }
+.eir-tbl { width: 100%; border-collapse: collapse; }
+.eir-tbl th { padding: 0 14px 12px; text-align: left; font-size: 0.9375rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+.eir-tbl td { padding: 14px; border-top: 1px solid rgba(157, 183, 213, 0.4); vertical-align: middle; font-family: var(--font-family-mono); font-size: 0.9375rem; font-weight: 700; white-space: nowrap; }
+.eir-tbl td.eir-m { font-family: inherit; font-weight: 800; font-size: 0.9375rem; }
+.eir-tbl td.eir-v { font-size: 1.0625rem; font-weight: 800; }
+.eir-track { display: inline-block; width: 170px; height: 10px; border-radius: 999px; background: rgba(157, 183, 213, 0.35); vertical-align: middle; overflow: hidden; }
+.eir-track i { display: block; height: 100%; border-radius: 999px; }
+.eir-tbl td em { font-style: normal; font-size: 0.75rem; font-weight: 800; margin-left: 10px; }
+.eir-pill { display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 999px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 0.75rem; font-weight: 800; background: #eef2f7; border: 1px solid #cbd5e1; }
+.eir-pill.is-ok { background: #d1fae5; border-color: #6ee7b7; }
+.eir-pill.is-near { background: #ecfccb; border-color: #bef264; }
+.eir-pill.is-low { background: #ffedd5; border-color: #fdba74; }
+.eir .eir-pill.is-off { color: #7b8ca6; background: #eef2f7; border-color: #cbd5e1; }
+@media (max-width: 900px) { .eir { grid-template-columns: minmax(0, 1fr); } }
+.ei-window.is-bare { padding: 0; background: none; border: 0; border-radius: 0; }
+.ei-head .gl-panel-title { color: #000000; }
+.ei-pickrow { display: flex; justify-content: flex-start; }
+.ei-panel.is-detail .ei-head { align-items: flex-start; }
+.ei-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 8px; align-items: center; }
+.ei-tl { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ei-tl .gl-panel-ico { width: 34px; height: 34px; border-radius: 10px; }
+.ei-tl .gl-panel-title { color: #000000; line-height: 1.2; }
+.ei-top .ei-headbar { grid-column: 2; grid-row: 1 / span 2; align-self: start; margin-left: 0; }
+.ei-top .ei-pickrow { grid-column: 1; grid-row: 2; }
+@media (max-width: 620px) { .ei-top { grid-template-columns: minmax(0, 1fr); } .ei-top .ei-headbar { grid-column: 1; grid-row: auto; align-items: flex-start; } .ei-top .ei-pickrow { grid-row: auto; } }
+.ei-head .gl-panel-ico { width: 34px; height: 34px; border-radius: 10px; }
+.ei-head .gl-panel-title { line-height: 1.2; }
+.ei-panel.is-detail .ei-head { align-items: flex-start; }
+.ei-panel.is-detail .ei-head .gl-panel-txt { padding-top: 2px; }
+/* compact year / cycle dropdowns: as wide as their text (the width is set inline from the longest option) */
+.cyp.is-fit { gap: 8px 16px; }
+.cyp.is-fit .cyp-wrap, .cyp.is-fit .cyp-wrap.is-cycle { min-width: 0; width: auto; display: inline-block; flex: none; }   /* shrink-wraps to the longest option */
+.cyp.is-fit .cyp-sel { width: auto; field-sizing: fixed; padding-left: 12px; padding-right: 34px; background-position: right 11px center; }
+.cyp.is-fit .cyp-sel { height: 34px; font-size: 0.8125rem; }
+
+/* Learning goals match the Earning pages: the dashboard gauge with earned / total beside it, navy tiles and the same tinted status pills (black text) */
+.lgl-meter { display: flex; align-items: center; gap: 14px; width: auto; min-width: 0; }
+.lgl-meter .ei-nums { min-width: 90px; }
+.lgl-ic.is-open { --kc: #17345c; --kc2: #2c5a96; }
+.lgl-ic, .lgl-btn { --kc: #17345c; --kc2: #2c5a96; }
+.lgl-btn.is-todo { color: #17345c; background: #ffffff; border-color: #17345c; }
+button.lgl-btn.is-todo:hover { background: #eaf4ff; }
+.lgl-btn.is-wait, .lgl-btn.is-done { color: #000000; box-shadow: none; }
+.lgl-btn.is-done { background: #d1fae5; border-color: #6ee7b7; }
+.lgl-btn.is-wait { background: #fef3c7; border-color: #fcd34d; }
+.lgl-btn.is-wait svg, .lgl-btn.is-done svg { color: #000000; }
+@media (max-width: 720px) { .lgl-meter { flex-wrap: wrap; } }
+.lgl-meter .ei-total-val { margin-right: 4px; }
+
+/* Learning goals: the Power header (Tech / Domain / Leadership) - an icon tile, the Power in big bold black, and "n of m done" with a small progress track */
+.lgl-gh { padding: 14px 18px; gap: 14px; }
+.lgl-pw { width: 42px; height: 42px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; color: #ffffff; background: linear-gradient(145deg, #6366f1, #3730a3); box-shadow: 0 6px 14px -6px #3730a3; }
+.lgl-pw.is-domain { background: linear-gradient(145deg, #06b6d4, #0e7490); box-shadow: 0 6px 14px -6px #0e7490; }
+.lgl-pw.is-leadership { background: linear-gradient(145deg, #d946ef, #86198f); box-shadow: 0 6px 14px -6px #86198f; }
+.lgl-pw.is-other { background: linear-gradient(145deg, #2c5a96, #17345c); box-shadow: 0 6px 14px -6px #17345c; }
+.lgl-gn { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; color: #000000; }
+.lgl-prog { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; padding: 6px 14px; border-radius: 999px; background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.75); }
+.lgl-gh .lgl-prog b { font-size: 0.9375rem; font-weight: 800; color: #000000; white-space: nowrap; }
+.lgl-pbar { width: 90px; height: 8px; border-radius: 999px; background: rgba(157, 183, 213, 0.4); overflow: hidden; }
+.lgl-pbar i { display: block; height: 100%; border-radius: 999px; background: #17345c; }
+.lgl-prog.is-all { background: #d1fae5; border-color: #6ee7b7; }
+.lgl-prog.is-all .lgl-pbar i { background: #10b981; }
+.lgl-gh .lgl-chev { margin-left: 0; }
+@media (max-width: 560px) { .lgl-pbar { display: none; } .lgl-gn { font-size: 1.0625rem; } }
+/* the Power tiles use the same navy gradient as the Earning icon tiles (the icon tells the Powers apart) */
+.lgl-pw, .lgl-pw.is-domain, .lgl-pw.is-leadership, .lgl-pw.is-other { background: linear-gradient(145deg, #2c5a96, #17345c); box-shadow: 0 6px 14px -6px rgba(23, 52, 92, 0.7); }
+
+/* Contribution goals: one accordion card per section; its goals hang on ONE connected-dot tree. Geometry: every goal line is 56 px tall (--c = 28 px, the line's centre),
+   the elbow's bottom line and the dot are centred on it. The vertical line runs from the FIRST elbow to the LAST one only - never above the first dot or below the last. */
+.ctb-sec { background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.65); border-radius: var(--radius-md); overflow: hidden; }
+.ctb-sh { display: flex; align-items: center; gap: 14px; padding: 14px 18px; cursor: pointer; list-style: none; }
+.ctb-sh::-webkit-details-marker, .ctb-line::-webkit-details-marker { display: none; }
+.ctb-sec[open] > .ctb-sh { border-bottom: 1px solid rgba(157, 183, 213, 0.4); }
+.ctb-name { font-size: 1.1875rem; font-weight: 800; letter-spacing: -0.01em; color: #000000; min-width: 0; }
+.ctb-sh .lgl-prog { flex-shrink: 0; }
+.ctb-sh .lgl-prog b, .ctb-sv { font-size: 0.9375rem; font-weight: 800; color: #000000; white-space: nowrap; }
+.ctb-sv { font-family: var(--font-family-mono); font-size: 0.875rem; }
+.ctb-review { display: inline-flex; align-items: center; gap: 5px; padding: 3px 11px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; color: #000000; background: #fef3c7; border: 1.5px solid #fcd34d; white-space: nowrap; }
+.ctb-sh > .lgl-chev { margin-left: 0; }
+details[open] > .ctb-sh > .lgl-chev { transform: rotate(180deg); }
+.ctb-body { padding: 16px 18px 18px; }
+.ctb-tree { --gap: 30px; --g: 12px; --c: 28px; --top: 16px; --line: #9bb9f6; position: relative; margin-left: 14px; padding-left: var(--gap); display: grid; gap: var(--g); min-width: 0; }
+.ctb-node { position: relative; min-width: 0; }
+.ctb-node::before { content: ""; position: absolute; left: calc(var(--gap) * -1); top: calc(var(--g) * -1); height: calc(100% + var(--g) + 1px); border-left: 2px solid var(--line); }
+.ctb-node:last-child::before { height: calc(var(--g) + var(--c) - 11px); }                       /* ends exactly where the last elbow's curve starts - never past it */
+.ctb-node:first-child::before { top: calc(var(--top) * -1); height: calc(100% + var(--top) + 1px); }   /* the first one starts at the section header's bottom edge, so the tree hangs from it */
+.ctb-node:first-child:last-child::before { height: calc(var(--top) + var(--c) - 11px); }
+.ctb-elb { position: absolute; left: calc(var(--gap) * -1); top: calc(var(--c) - 11px); width: calc(var(--gap) - 4px); height: 12px; box-sizing: border-box; border-left: 2px solid var(--line); border-bottom: 2px solid var(--line); border-bottom-left-radius: 12px; pointer-events: none; }
+.ctb-node::after { content: ""; position: absolute; left: -8px; top: calc(var(--c) - 6px); width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; background: var(--dc, #2563eb); border: 3px solid #ffffff; box-shadow: 0 0 0 2px var(--line); }
+.ctb-node.is-accepted { --dc: #10b981; }
+.ctb-node.is-approved { --dc: #17345c; }
+.ctb-node.is-in_review, .ctb-node.is-completed { --dc: #f59e0b; }
+.ctb-node.is-pending { --dc: #94a3b8; }
+.ctb-node.is-rejected, .ctb-node.is-returned { --dc: #dc2626; }
+.ctb-card { background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.6); border-radius: 12px; min-width: 0; }
+.ctb-card.is-rejected, .ctb-card.is-returned { background: #fff7f7; border-color: #fca5a5; }
+.ctb-line { display: flex; align-items: center; gap: 14px; min-height: 56px; box-sizing: border-box; padding: 0 14px 0 16px; cursor: pointer; list-style: none; }
+.ctb-line:hover { background: rgba(234, 244, 255, 0.55); border-radius: 10px; }
+.ctb-t { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 0.9375rem; font-weight: 800; color: #000000; }
+.ctb-r { display: inline-flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.ctb-r .gl-actions { margin: 0; }
+.ctb-stars { display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 999px; font-family: var(--font-family-mono); font-size: 0.9375rem; font-weight: 800; color: #000000; white-space: nowrap; background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.85); }
+.ctb-stars.is-earned { background: #d1fae5; border-color: #6ee7b7; }
+.ctb-det { display: grid; gap: 8px; padding: 2px 16px 14px; }
+.ctb-card[open] > .ctb-line .lgl-chev { transform: rotate(180deg); }
+@media (max-width: 720px) { .ctb-sh { flex-wrap: wrap; } .ctb-sh .lgl-prog { order: 5; } .ctb-line { flex-wrap: wrap; padding: 10px 12px; } .ctb-r { width: 100%; justify-content: flex-end; flex-wrap: wrap; } .ctb-lbl { display: none; } .ctb-tree { --gap: 22px; margin-left: 6px; } }
+
+/* Learning goals: the goals of each Power hang on the same connected-dot tree as the Contribution sections */
+.lgl-group[open] > .lgl-gh { border-bottom: 1px solid rgba(157, 183, 213, 0.4); }
+.lgl-gbody.ctb-body { padding: 16px 18px 18px; }
+.ctb-r .lgl-act { display: inline-flex; align-items: center; gap: 8px; }
+.ctb-r .lgl-st { white-space: nowrap; }

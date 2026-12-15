@@ -53,7 +53,7 @@ def render_goal_actions(*buttons: str) -> str:
     return f'<div class="gl-acts" role="group" aria-label="Rating and band criteria">{inner}</div>' if inner else ""
 
 
-def render_year_cycle_picker(cycles: List[Any], selected_id: str) -> str:
+def render_year_cycle_picker(cycles: List[Any], selected_id: str, with_chip: bool = True, compact: bool = False, year_caption: str = "Performance year") -> str:
     """Set Goals and Dashboard: two dropdowns. 'Performance year' (2026 - 2027 ...) and 'Cycle' = the cycles created for that year, e.g. 'H1 - Apr-Sep - Cycle 1 (Jul-Dec 2026)'.
     Choosing a year opens its ongoing cycle (or, for a finished year, its last one); choosing a cycle opens it. Both use the `select_cycle` action, so the choice
     filters every cosmonaut page (they all read the same effective cycle). Cycles that have not started are never offered."""
@@ -75,13 +75,15 @@ def render_year_cycle_picker(cycles: List[Any], selected_id: str) -> str:
                          for c in by_year[year])
 
     def field(cap: str, icon: str, aria: str, opts: str, wrap_cls: str = "") -> str:
+        fit = ""                                                                            # compact: the CSS shrink-wraps each dropdown to its longest option
         return (f'<label class="cyp-year"><span class="cyp-ico">{get_icon(icon, 16)}</span><span class="cyp-cap">{cap}</span>'
-                f'<span class="liquid-select-wrapper cyp-wrap {wrap_cls}"><select class="liquid-glass-control liquid-glass-select cyp-sel" aria-label="{aria}" '
+                f'<span class="liquid-select-wrapper cyp-wrap {wrap_cls}"{fit}><select class="liquid-glass-control liquid-glass-select cyp-sel" aria-label="{aria}" '
                 f'onchange="window.StarAppBridge.dispatchAction(\'select_cycle\', this.value)">{opts}</select></span></label>')
 
     live = getattr(shown, "status", "") in ("active", "evaluating")
     chip = f'<span class="cyp-chip {"is-live" if live else "is-ended"}">{"Active" if live else "Closed"}</span>'
-    return f'<div class="cyp">{field("Performance year", "calendar", "Performance year", year_opts)}{field("Cycle", "clock", "Cycle of the performance year", cycle_opts, "is-cycle")}{chip}</div>'
+    return (f'<div class="cyp{" is-fit" if compact else ""}">{field(year_caption, "calendar", "Performance year", year_opts)}'
+            f'{field("Cycle", "clock", "Cycle of the performance year", cycle_opts, "is-cycle")}{chip if with_chip else ""}</div>')
 
 
 def render_band_criteria_panel(band: str, track: str, tab: str, weights: Dict[str, int], slot: int = 1) -> str:

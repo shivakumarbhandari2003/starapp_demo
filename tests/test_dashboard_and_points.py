@@ -60,10 +60,10 @@ class TestPointsPerSection(unittest.TestCase):
             me.render()
             h = me.last_rendered_regions["mainContentHtml"]
             if tab == "learning":                                       # Learning shows the colour bar only
-                self.assertIn(f'title="Learning points: {text.replace(" / ", " of ")}"', h)
+                self.assertIn(f'title="Learning stars: {text.replace(" / ", " of ")}"', h)
                 continue
-            self.assertIn(f'<span class="gl-tab-count">{text}</span>', h, tab)
-            self.assertIn(f"{tab.title()} points", h)
+            self.assertIn(f'title="{tab.title()} stars: {text.replace(" / ", " of ")}"', h, tab)         # the header total: only the bold "8 / 10 stars"
+            self.assertIn(f'<b>{text.split(" / ")[0]}</b> / {text.split(" / ")[1]} stars', h, tab)
         me.handle_event("select_goals_tab", "earning")
         me.render()
         self.assertIn("Earning progress", me.last_rendered_regions["mainContentHtml"])

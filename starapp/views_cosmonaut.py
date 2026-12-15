@@ -3599,23 +3599,52 @@ def _goal_tick(g: Dict[str, Any], mgr_name: str, editable: bool) -> str:
     return ""
 
 
+_CTB_ICON = {"Outcome Driven Capacity Enablement": "users", "Sales Enablement": "analytics", "Cost Deduction": "trending_down"}
+
+
 def _goal_tree_parent(title: str, gs: List[Dict[str, Any]], branches: str, to_review: int = 0) -> str:
-    """A parent glass card (same as the reviewer's Upcoming Reviews) with its goals on the connected-dot tree below it."""
+    """One section (a contribution criteria) as an accordion card: an icon tile, the section's name, "n of m done  earned / possible stars" with a small progress
+    track, and its goals below on the connected-dot tree - one slim line per goal (name, stars, state); the note, who approved, the dates and the file open on click."""
     earned = sum(x.get("points", 0) for x in gs if x["status"] == "accepted")
     possible = sum(x.get("point_value", 0) for x in gs)
-    review = (f'<div class="rv-fact is-attn"><div class="rv-fact-lbl">To review</div><div class="rv-fact-val">{to_review}</div></div>' if to_review else "")
+    done = sum(1 for x in gs if x["status"] == "accepted")
+    pct = round(done * 100 / len(gs)) if gs else 0
+    review = f'<span class="ctb-review" title="{to_review} to review"><b>{to_review}</b> to review</span>' if to_review else ""
     return f"""
-        <div class="rv-badge-card cg-parent">
-            <div class="rv-badge-head is-static">
-                <div class="rv-badge-id"><div class="rv-badge-title" role="heading" aria-level="4">{escape(title)}</div></div>
-                <div class="rv-badge-facts">
-                    {review}
-                    <div class="rv-fact"><div class="rv-fact-lbl">Goals</div><div class="rv-fact-val">{len(gs)}</div></div>
-                    <div class="rv-fact"><div class="rv-fact-lbl">Points</div><div class="rv-fact-val">{earned} / {possible}</div></div>
-                </div>
-            </div>
-            <div class="rv-tree"><div class="asm-tree-cosmo-list cg-tree">{branches}</div></div>
-        </div>"""
+        <details class="ctb-sec cg-parent" open>
+            <summary class="ctb-sh"><span class="lgl-pw">{get_icon(_CTB_ICON.get(title, "layers"), 22)}</span>
+                <span class="ctb-name" role="heading" aria-level="4">{escape(title)}</span>{review}
+                <span class="lgl-prog{" is-all" if gs and done == len(gs) else ""}" title="{done} of {len(gs)} goals done"><b>{done} of {len(gs)} done</b><span class="ctb-sv">{earned} / {possible} stars</span>
+                    <span class="lgl-pbar" aria-hidden="true"><i style="width:{pct}%"></i></span></span>
+                <span class="lgl-chev">{get_icon("chevron_down", 16)}</span></summary>
+            <div class="ctb-body"><div class="ctb-tree">{branches}</div></div>
+        </details>"""
+
+
+def _ctb_node(g: Dict[str, Any], time_chip: str, chips: List[str], side: str) -> str:
+    """One goal on the section's connected-dot tree: the line shows the goal, its stars and its state; the details open on click and lose nothing."""
+    st = g["status"]
+    earned = st == "accepted"
+    stars = (f'<span class="ctb-stars{" is-earned" if earned else ""}" title="{"Stars earned" if earned else "Stars when approved"}">'
+             f'{"+" if earned else ""}{g.get("points") if earned else g.get("point_value", 0)} stars</span>')
+    return f"""
+            <div class="ctb-node is-{st}">
+                <span class="ctb-elb" aria-hidden="true"></span>
+                <details class="ctb-card is-{st}">
+                    <summary class="ctb-line"><span class="ctb-t">{escape(g["title"])}{time_chip}</span>
+                        <span class="ctb-r">{stars}{side}<span class="lgl-chev">{get_icon("chevron_down", 16)}</span></span></summary>
+                    <div class="ctb-det">{_goal_note_block(g)}<div class="gl-chips">{"".join(chips)}{_goal_file_button(g)}</div></div>
+                </details>
+            </div>"""
+
+
+def _ctb_state(g: Dict[str, Any], mgr_name: str, editable: bool, can_tick: bool = True) -> str:
+    """What stands at the right of a goal's line when it has no action button: the Complete / Completed state button, else its short status pill."""
+    btn = _goal_state_btn(g, mgr_name, editable, can_tick)
+    if btn:
+        return btn
+    text, cls = _goal_short_status(g)
+    return f'<span class="gl-chip {cls}">{escape(text)}</span>'
 
 
 def _goal_times(items: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -3641,27 +3670,14 @@ def _manager_goal_acts(g: Dict[str, Any], editable: bool) -> List[str]:
 
 
 def _manager_goal_branch(g: Dict[str, Any], times: Dict[str, Any], editable: bool, mgr_name: str) -> str:
-    """One goal of a reportee on the tree: what it is and where it stands on the left; its points and the manager's buttons on the right."""
-    st = g["status"]
-    gid = escape(g["id"])
+    """One goal of a reportee on the tree: the line holds its stars and the manager's buttons (or its state); the rest opens on click."""
     chips = _goal_power_chips(g) + _goal_status_chips(g, mgr_name, points_in_chip=False) + _goal_date_chips(g)
+    time_chip = ""
     if g.get("catalog_id") and times.get(g["catalog_id"], ({}, 0))[1] > 1:
-        chips.insert(0, _goal_chip(f"Time {times[g['catalog_id']][0].get(g['id'], 1)} of {times[g['catalog_id']][1]}", "is-info", "refresh"))
+        time_chip = _goal_chip(f"Time {times[g['catalog_id']][0].get(g['id'], 1)} of {times[g['catalog_id']][1]}", "is-info", "refresh")
     acts = _manager_goal_acts(g, editable)
-    earned = st == "accepted"
-    pts = f'<span class="cg-pts{" is-earned" if earned else ""}" title="{"Points awarded" if earned else "Points when approved"}">{"+" if earned else ""}{g.get("points") if earned else g.get("point_value", 0)} <small>pts</small></span>'
-    return f"""
-            <div class="asm-tree-cosmo-branch is-{st}">
-                <span class="asm-elbow" aria-hidden="true"></span>
-                <div class="cg-card is-{st}">
-                    <div class="gl-item-main">
-                        <div class="gl-item-title">{escape(g["title"])}</div>
-                        {_goal_note_block(g)}
-                        <div class="gl-chips">{"".join(chips)}{_goal_file_button(g)}</div>
-                    </div>
-                    <div class="cg-side">{pts}<div class="gl-actions cg-actions">{"".join(acts)}</div></div>
-                </div>
-            </div>"""
+    side = f'<div class="gl-actions cg-actions">{"".join(acts)}</div>' if acts else _ctb_state(g, mgr_name, editable, can_tick=False)
+    return _ctb_node(g, time_chip, chips, side)
 
 
 def _manager_goal_tree(items: List[Dict[str, Any]], key: str, label: str, editable: bool, mgr_name: str) -> List[str]:
@@ -3714,7 +3730,7 @@ def _goal_short_status(g: Dict[str, Any], due_txt: str = "", overdue: bool = Fal
     """The one short pill of a goal's line: (text, css class)."""
     st = g["status"]
     if st == "accepted":
-        return f"+{g.get('points', 0)} pts", "is-good"
+        return f"+{g.get('points', 0)} stars", "is-good"
     if st == "approved":
         return (f"{'Overdue - ' if overdue else 'Due '}{due_txt}", "is-overdue" if overdue else "is-ok") if due_txt else ("Approved", "is-ok")
     return {"pending": ("Pending approval", "is-wait"), "rejected": ("Rejected", "is-bad"), "completed": ("Not submitted yet", "is-info"),
@@ -3736,22 +3752,29 @@ def _learning_groups(items: List[Dict[str, Any]], mgr_name: str, actions_for: An
         done = sum(1 for x in gs if x["status"] == "accepted")
         rows = []
         for g in gs:
-            st, gid = g["status"], escape(g["id"])
+            st = g["status"]
             text, cls = _goal_short_status(g, due_txt if st in ("approved",) else "", overdue)
-            icon = {"accepted": ("check", "is-done"), "rejected": ("x", "is-bad"), "returned": ("x", "is-bad"), "pending": ("clock", "is-wait"),
-                    "in_review": ("clock", "is-wait"), "completed": ("clock", "is-wait")}.get(st, ("target", "is-open"))
             det = _goal_status_chips(g, mgr_name) + _goal_date_chips(g)
             if st in ("pending", "returned") and due_txt:
                 det.append(_goal_chip(f'{"Overdue - " if overdue else "Due "}{due_txt}', "is-overdue" if overdue else "", "calendar"))
             desc = f'<div class="gl-item-note">{escape(g["detail"])}</div>' if g.get("detail") and not g.get("catalog_id") else ""
+            chip = (f'<span class="ctb-stars is-earned">{escape(text)}</span>' if st == "accepted"
+                    else f'<span class="gl-chip {cls} lgl-st">{escape(text)}</span>')
+            # a node of the Power's connected-dot tree (the same tree as the Contribution sections): one line, the details open on click
             rows.append(
-                f'<details class="lgl-goal is-{st}"><summary class="lgl-row"><span class="lgl-ic {icon[1]}">{get_icon(icon[0], 15)}</span>'
-                f'<span class="lgl-title">{escape(g["title"])}</span><span class="gl-chip {cls} lgl-st">{escape(text)}</span>'
-                f'<span class="lgl-act">{actions_for(g)}</span><span class="lgl-chev">{get_icon("chevron_down", 16)}</span></summary>'
-                f'<div class="lgl-det">{desc}<div class="gl-chips">{"".join(det)}{_goal_file_button(g)}</div>{_goal_note_block(g)}</div></details>')
+                f'<div class="ctb-node is-{st}"><span class="ctb-elb" aria-hidden="true"></span><details class="ctb-card is-{st}">'
+                f'<summary class="ctb-line"><span class="ctb-t">{escape(g["title"])}</span>'
+                f'<span class="ctb-r">{chip}'
+                f'<span class="lgl-act">{actions_for(g)}</span><span class="lgl-chev">{get_icon("chevron_down", 16)}</span></span></summary>'
+                f'<div class="ctb-det">{desc}<div class="gl-chips">{"".join(det)}{_goal_file_button(g)}</div>{_goal_note_block(g)}</div></details></div>')
+        pw_icon = {"Tech": "code", "Domain": "globe", "Leadership": "users"}.get(power, "layers")
+        pct = round(done * 100 / len(gs))
         out.append(
-            f'<details class="lgl-group" open><summary class="lgl-gh"><span class="gl-chip is-info">{get_icon("layers", 13)}<span>{power}</span></span>'
-            f'<b>{done} of {len(gs)} done</b><span class="lgl-chev">{get_icon("chevron_down", 16)}</span></summary><div class="lgl-gbody">{"".join(rows)}</div></details>')
+            f'<details class="lgl-group" open><summary class="lgl-gh"><span class="lgl-pw is-{power.lower()}">{get_icon(pw_icon, 22)}</span>'
+            f'<span class="lgl-gn">{power}</span>'
+            f'<span class="lgl-prog{" is-all" if done == len(gs) else ""}" title="{done} of {len(gs)} goals done"><b>{done} of {len(gs)} done</b>'
+            f'<span class="lgl-pbar" aria-hidden="true"><i style="width:{pct}%"></i></span></span>'
+            f'<span class="lgl-chev">{get_icon("chevron_down", 16)}</span></summary><div class="lgl-gbody ctb-body"><div class="ctb-tree">{"".join(rows)}</div></div></details>')
     return f'<div class="lgl-groups">{"".join(out)}</div>'
 
 
@@ -3787,16 +3810,22 @@ def _goal_tabs(items_by_cat: Dict[str, List[Dict[str, Any]]], active_tab: str, a
 
 
 def _learning_meter(summary: Dict[str, Any], editable: bool) -> str:
-    """Learning tab header: ONLY the red -> green colour bar (Learning points earned of possible; the % tag sits under the arrow) and, beside it, the Add button
+    """Learning tab header: ONLY the points (bold "30 / 40 stars", like the stars of the Earning index page - no colour bar) and, beside it, the Add button
     that opens the Add Learning Goal popup. `data-live-sync` makes the page re-ask the server every few seconds, so the bar moves when the manager approves a goal."""
     cat = (summary.get("categories") or {}).get("learning") or {"points": 0, "possible": 0}
     pct = min(100, round(cat["points"] * 100 / cat["possible"])) if cat["possible"] else 0
-    from starapp.star_ui import star_color
     add = (f'<button type="button" class="btn-metal lgl-add" onclick="window.StarAppBridge.dispatchAction(\'open_goal_add_modal\', \'{{}}\')">{get_icon("plus", 15)}<span>Add goal</span></button>'
            if editable else "")
-    return (f'<div class="lgl-top" data-live-sync="goals"><div class="lgl-meter" role="img" aria-label="Learning points {cat["points"]} of {cat["possible"]}, {pct}%" '
-            f'title="Learning points: {cat["points"]} of {cat["possible"]}"><div class="lgl-gauge" style="--c:{star_color(pct)}"><em class="lgl-tag" style="left:{pct}%"><u></u>{pct}%</em>'
-            f'<s class="lgl-tip" style="left:{pct}%"></s><div class="lgl-bar"></div></div></div>{add}</div>')
+    return (f'<div class="lgl-top" data-live-sync="goals"><div class="lgl-meter" role="status" aria-label="Learning stars {cat["points"]} of {cat["possible"]}" '
+            f'title="Learning stars: {cat["points"]} of {cat["possible"]}"><span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} stars</span></div>{add}</div>')
+
+
+def _stars_total(summary: Dict[str, Any], key: str) -> str:
+    """The section header's total at the top right: only the bold "14 / 27 stars" (like Learning and the Earning index pages), no bar."""
+    cat = (summary.get("categories") or {}).get(key) or {"points": 0, "possible": 0}
+    label = {"learning": "Learning", "earning": "Earning", "contribution": "Contribution"}.get(key, "")
+    return (f'<div class="lgl-top"><div class="lgl-meter" role="status" aria-label="{label} stars {cat["points"]} of {cat["possible"]}" title="{label} stars: {cat["points"]} of {cat["possible"]}">'
+            f'<span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} stars</span></div></div>')
 
 
 def render_goal_add_modal(manager_name: str) -> str:
@@ -3895,19 +3924,17 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
             earned = st == "accepted"
             pts_html = f'<span class="cg-pts{" is-earned" if earned else ""}" title="{"Points earned" if earned else "Points when approved"}">{"+" if earned else ""}{g.get("points") if earned else g.get("point_value", 0)} <small>pts</small></span>'
         side = f'<div class="cg-side">{pts_html}{action_html}</div>' if grouped else action_html
-        if grouped:                                    # a branch of the connected-dot tree: elbow + dot on the line, the goal as a card
-            return f"""
-            <div class="asm-tree-cosmo-branch is-{st}">
-                <span class="asm-elbow" aria-hidden="true"></span>
-                <div class="cg-card is-{st}">
-                    <div class="gl-item-main">
-                        <div class="gl-item-title">{escape(g["title"])}</div>
-                        {_goal_note_block(g)}
-                        <div class="gl-chips">{"".join(chips)}{_goal_file_button(g)}</div>
-                    </div>
-                    {side}
-                </div>
-            </div>"""
+        if grouped:                                    # a node of the section's connected-dot tree: one line, the details open on click
+            time_chip = ""
+            if g.get("catalog_id") and times.get(g["catalog_id"], (0, 0))[1] > 1:
+                time_chip = _goal_chip(f"Time {times[g['catalog_id']][0].get(g['id'], 1)} of {times[g['catalog_id']][1]}", "is-info", "refresh")
+                if chips and chips[0] == time_chip:                      # it sits on the goal's line, not in the details
+                    chips = chips[1:]
+            if editable and st == "rejected":
+                side_btn = action_html
+            else:
+                side_btn = _ctb_state(g, manager_name, editable)
+            return _ctb_node(g, time_chip, chips, side_btn)
         return f"""
         <div class="gl-item is-{st}">
             <span class="gl-state">{get_icon(icon_name, 16)}</span>
@@ -3973,20 +4000,21 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
         chips = "".join(f'<span class="gl-chip{" is-done" if plan["set"][p] >= plan["target"][p] else ""}">{p} {plan["set"][p]} of {plan["target"][p]} set</span>' for p in ("Tech", "Domain", "Leadership") if plan["target"][p])
         plan_html = (f'<div class="gl-plan" role="status"><div class="gl-plan-txt"><b>{escape(plan["label"])}: set {plan["total"]} badge{"s" if plan["total"] != 1 else ""} this cycle</b></div><div class="gl-chips">{chips}</div></div>')
 
+    index_page = key == "earning" and 'class="ei-panel is-detail"' in earning_html          # an opened Earning index is a page of its own: no year / cycle row, no tabs
     return f"""
     <div class="gl-page">
         <h2 class="gl-page-title">Set Goals</h2>
-        <div class="gl-head">{cycle_picker_html}{extras_html}</div>
-        {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"), seg=True)}
+        {"" if index_page else f'''<div class="gl-head">{cycle_picker_html}{extras_html}</div>
+        {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"), seg=True)}'''}
 
         <div class="gl-split{" is-split" if criteria_panel_html else ""}">
         <div class="gl-split-main">
         <section class="gl-panel" role="tabpanel">
-            <div class="gl-panel-head">
+            {"" if (key == "earning" and earning_html) else f'''<div class="gl-panel-head">
                 <span class="gl-panel-ico">{get_icon(icon, 22)}</span>
                 <div class="gl-panel-txt"><div class="gl-panel-title" role="heading" aria-level="3">{escape(label)}</div></div>
-                {_learning_meter(summary, editable) if key == "learning" else ("" if (key == "earning" and earning_html) else _goal_points_card(summary, active_tab, meter=True))}
-            </div>
+                {_learning_meter(summary, editable) if key == "learning" else _stars_total(summary, active_tab)}
+            </div>'''}
             {earning_html if (key == "earning" and earning_html) else f'{plan_html}{form}<div class="gl-list">{"".join(rows) if rows else empty}</div>'}
         </section>
         </div>
@@ -4119,7 +4147,7 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
                 <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div>{rating_html}</div>
                 {"" if (active_tab == "earning" and earning_html) else _goal_points_card(summary, active_tab)}
             </div>
-            {_goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"))}
+            {"" if (active_tab == "earning" and 'class="ei-panel is-detail"' in earning_html) else _goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"))}
             {earning_html if (active_tab == "earning" and earning_html) else (("" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>') + f'<div class="gl-list">{"".join(rows) if rows else empty}</div>')}
         </section>"""
     return f"""

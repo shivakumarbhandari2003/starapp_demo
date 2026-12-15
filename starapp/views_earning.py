@@ -11,7 +11,7 @@ from starapp.star_ui import star_color
 from starapp.views_common import get_icon
 
 D = "window.StarAppBridge.dispatchAction"
-_KPI_ICON = {"RI": "analytics", "QI": "award", "PI": "clock"}
+_KPI_ICON = {"RI": "bar_chart", "QI": "badge_check", "PI": "gauge"}
 
 
 def _initials(name: str) -> str:
@@ -175,32 +175,87 @@ def _d_short(d: _dt.date) -> str:
     return d.strftime("%d %b")
 
 
-def _kpi_cards(items: List[Dict[str, Any]], tab: str, action: str) -> str:
-    cards = []
+def _gauge_only(pct: int, label: str) -> str:
+    """The dashboard gauge (red -> green bar, arrow, % tag under it) without any text beside it."""
+    return (f'<span class="sm-gauge" role="img" aria-label="{escape(label)} {pct}%" style="--sm-c:{star_color(pct)}">'
+            f'<span class="sm-bar"></span><s class="sm-arrow" style="left:{pct}%"></s><em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></span>')
+
+
+def _bar(pts: float, weight: int, label: str) -> str:
+    """Earned / weightage ("25.3 / 30 stars") and the dashboard gauge at ONE fixed width: the three index rows of the list use it, so their bars line up
+    (same width, same right edge)."""
+    pct = int(round(min(1.0, pts / weight) * 100)) if weight else 0
+    return f'<span class="ei-nums"><b>{_pts(pts)}</b> / {weight} stars</span><span class="ei-g">{_gauge_only(pct, label)}</span>'
+
+
+def _kpi_cards(items: List[Dict[str, Any]], action: str) -> str:
+    """The list view: the KPIs as a connected-dot tree, one slim row per KPI - its name, earned / weightage, the small bar and an arrow. Clicking a row opens that index on its own page."""
+    rows = []
     for it in items:
         k = it["key"]
         pct = int(round(min(1.0, it["pts"] / it["weight"]) * 100)) if it["weight"] else 0
-        cards.append(
-            f'<button type="button" class="ei-kpi{" is-on" if k == tab else ""}" aria-pressed="{"true" if k == tab else "false"}" onclick="{D}(\'{action}\', JSON.stringify({{value:\'{k}\'}}))">'
-            f'<span class="ei-kpi-ico">{get_icon(_KPI_ICON[k], 18)}</span>'
-            f'<span class="ei-kpi-txt"><b>{ei.INDEX_LABELS[k]}</b><small>{k} &middot; {it["weight"]} stars</small></span>'
-            f'<span class="ei-kpi-val"><b>{_pts(it["pts"])}</b> / {it["weight"]}</span>'
-            f'<span class="ei-kpi-line" style="--c:{star_color(pct)}"><i style="width:{pct}%"></i></span></button>')
-    return f'<div class="ei-kpis">{"".join(cards)}</div>'
+        rows.append(
+            f'<div class="asm-tree-cosmo-branch"><span class="asm-elbow" aria-hidden="true"></span>'
+            f'<button type="button" class="ei-kpi" onclick="{D}(\'{action}\', JSON.stringify({{value:\'{k}\'}}))" aria-label="Open {escape(ei.INDEX_LABELS[k])}" title="{escape(ei.INDEX_LABELS[k])}: {_pts(it["pts"])} of {it["weight"]} ({pct}%)">'
+            f'<span class="ei-kpi-ico">{get_icon(_KPI_ICON[k], 24)}</span>'
+            f'<span class="ei-kpi-txt"><b>{ei.INDEX_LABELS[k]}</b></span>'
+            f'{_bar(it["pts"], it["weight"], ei.INDEX_LABELS[k])}'
+            f'<span class="ei-kpi-go">{get_icon("chevron_right", 18)}</span></button></div>')
+    # the connected-dot tree of the Reviewer Requests / Assessment pages: one line down the left, an elbow and a dot into each index
+    return f'<div class="ei-kpis rv-tree is-flat"><div class="asm-tree-cosmo-list ei-tree">{"".join(rows)}</div></div>'
+
+
+def _detail_top(icon: str, title: str, right: str, picker_html: str) -> str:
+    """The top of an opened index: the title at the top left with the year / cycle dropdowns right under it; the stars and the Active chip at the top right
+    (that block spans both rows, so it never pushes the dropdowns away from the title)."""
+    return (f'<div class="ei-top"><div class="ei-tl"><span class="gl-panel-ico">{get_icon(icon, 18)}</span>'
+            f'<div class="gl-panel-title" role="heading" aria-level="3">{escape(title)}</div></div>'
+            f'<div class="ei-headbar">{right}</div>{f"<div class=ei-pickrow>{picker_html}</div>" if picker_html else ""}</div>')
+
+
+def _head(icon: str, title: str, right: str = "", tip: str = "") -> str:
+    """The panel heading: icon + title at the top left, `right` (the stars, with the Active / Closed chip under them) at the top right. An opened index has
+    no Back arrow of its own: the universal Back button of the top bar closes it (controller `go_back`)."""
+    right_html = f'<div class="ei-headbar" title="{escape(tip)}">{right}</div>' if right else ""
+    return (f'<div class="gl-panel-head ei-head"><span class="gl-panel-ico">{get_icon(icon, 18)}</span>'
+            f'<div class="gl-panel-txt ei-ttl"><div class="gl-panel-title" role="heading" aria-level="3">{escape(title)}</div></div>{right_html}</div>')
+
+
+def _ri_status(v: Optional[float], target: Optional[float]) -> str:
+    if v is None:
+        return '<span class="eir-pill is-off">Not entered yet</span>'
+    if not target:
+        return '<span class="eir-pill">Target not set</span>'
+    pct = v / target * 100
+    return ('<span class="eir-pill is-ok">On track</span>' if pct >= 90 else
+            '<span class="eir-pill is-near">Slightly below target</span>' if pct >= 70 else '<span class="eir-pill is-low">Below target</span>')
 
 
 def _ri_window(conn: Any, person: Any, cycle: Any, prog: Dict[str, Any], names: Dict[str, str]) -> str:
+    """The Revenue Index page: the gauge + the key figures in a left column and the month table (value, difference from the target, progress, status) on the right."""
     ri = ei.get_ri(conn, cycle.id, person.id)
     months = ei.cycle_months(cycle.start_date, cycle.end_date)
-    tiles = "".join(
-        f'<div class="ei-tile{" is-empty" if m["no"] not in ri["values"] else ""}"><span>{escape(m["label"])}</span><b>{_n(ri["values"].get(m["no"]))}</b></div>' for m in months)
-    bu = names.get("bu") or "the BU Head"
+    target, avg = ri["target"], prog["avg"]
+    pct = int(round(prog["pts"] / prog["weight"] * 100)) if prog["weight"] else 0
+    gap = "&ndash;" if (avg is None or target is None) else f"{avg - target:+.2f}".replace("-", "&minus;")
+    kv = (f'<div class="eir-kv"><span>Fixed RI target</span><b>{_n(target)}</b></div><div class="eir-kv"><span>Average so far</span><b>{_n(avg)}</b></div>'
+          f'<div class="eir-kv"><span>Gap to target</span><b>{gap}</b></div><div class="eir-kv"><span>Months entered</span><b>{prog["months"]} / {len(months)}</b></div>')
+    rows = []
+    for m in months:
+        v = ri["values"].get(m["no"])
+        if v is None:
+            rows.append(f'<tr><td class="eir-m">{escape(m["label"])}</td><td>&ndash;</td><td>&ndash;</td><td><span class="eir-track"></span></td><td>{_ri_status(None, target)}</td></tr>')
+            continue
+        mp = int(round(min(1.0, v / target) * 100)) if target else 0
+        diff = "&ndash;" if not target else f"{v - target:+.2f}".replace("-", "&minus;")
+        rows.append(f'<tr><td class="eir-m">{escape(m["label"])}</td><td class="eir-v">{v:g}</td><td>{diff}</td>'
+                    f'<td><span class="eir-track"><i style="width:{mp}%;background:{star_color(mp)}"></i></span><em>{mp}%</em></td><td>{_ri_status(v, target)}</td></tr>')
     return f"""
-        <div class="ei-win-head">{gauge(prog["pts"], prog["weight"], "Revenue Index")}
-            <div class="ei-facts"><div class="ei-fact"><span>Target</span><b>{_n(ri["target"])}</b></div><div class="ei-fact"><span>Average so far</span><b>{_n(prog["avg"])}</b></div>
-            <div class="ei-fact"><span>Months entered</span><b>{prog["months"]} / 6</b></div></div></div>
-        <p class="ei-note">{escape(_ri_summary_line(ri, prog))} The target and the monthly values are set by {escape(bu)}.</p>
-        <div class="ei-tiles">{tiles}</div>"""
+        <div class="eir">
+            <div class="eir-side"><div class="eir-card"><div class="eir-lbl">Progress</div><div class="eir-gauge">{_gauge_only(pct, "Revenue Index")}</div></div>
+                <div class="eir-card">{kv}</div></div>
+            <div class="eir-card eir-tcard"><table class="eir-tbl"><thead><tr><th>Month</th><th>RI value</th><th>Vs target</th><th>Progress</th><th>Status</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+        </div>"""
 
 
 def _qi_rate_chips(sub: Dict[str, Any], editable: bool) -> str:
@@ -325,29 +380,38 @@ def _pi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, edit
 
 
 def render_earning_panel(conn: Any, person: Any, cycle: Any, today: str, viewer: str, tab: str, editable: bool, qi_period: int = 0, pi_date: str = "",
-                         names: Optional[Dict[str, str]] = None) -> str:
-    """The Earning tab: the overall Earning gauge, the band's fixed KPI cards (RI / QI / PI) and the window of the chosen one.
-    viewer = "self" (Set Goals: the cosmonaut) or "manager" (Direct Reports: the reporting manager rates)."""
+                         names: Optional[Dict[str, str]] = None, picker_html: str = "") -> str:
+    """The Earning tab. List view (tab = ""): the heading with the overall Earning bar on its right and one slim row per KPI (name, small bar, arrow).
+    Clicking a row opens that index on its own page (tab = RI | QI | PI); `picker_html` (the performance year / cycle dropdowns) sits right under the top-bar Back button there, so a previous cycle's index data can be opened too. viewer = "self" (Set Goals) or "manager" (Direct Reports)."""
     names = names or {}
     bd = ei.earning_breakdown(conn, person.band, cycle.id, person.id, cycle.start_date, cycle.end_date, today)
     items = bd["items"]
     if not items:
         return '<div class="gl-empty"><div class="gl-empty-title">No Earning indexes for this band.</div></div>'
-    keys = [i["key"] for i in items]
-    tab = tab if tab in keys else keys[0]
-    prog = next(i for i in items if i["key"] == tab)
     action = "select_earning_index" if viewer == "self" else "select_reportee_earning_index"
+    ro = "" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its Earning is view-only.</span></div>'
+    keys = [i["key"] for i in items]
+    if tab not in keys:                                                  # the list of the three indexes
+        pct = int(round(min(1.0, bd["pts"] / bd["weight"]) * 100)) if bd["weight"] else 0
+        return f"""
+        <div class="ei-panel is-list">
+            {_head("dollar", "Earning Goals", f'<span class="ei-total-val" role="status" aria-label="Earning progress"><b>{_pts(bd["pts"])}</b> / {bd["weight"]} stars</span>', tip=f"Earning progress: {bd['pts']:.1f} of {bd['weight']} stars ({pct}%)")}
+            {ro}
+            {_kpi_cards(items, action)}
+        </div>"""
+    prog = next(i for i in items if i["key"] == tab)
     if tab == "RI":
         win = _ri_window(conn, person, cycle, prog, names)
     elif tab == "QI":
         win = _qi_window(conn, person, cycle, today, viewer, editable, qi_period, prog)
     else:
         win = _pi_window(conn, person, cycle, today, viewer, editable, pi_date, prog)
-    ro = "" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its Earning is view-only.</span></div>'
+    live = getattr(cycle, "status", "") in ("active", "evaluating")
+    live_chip = f'<span class="cyp-chip {"is-live" if live else "is-ended"}">{"Active" if live else "Closed"}</span>'
+    stars_right = (f'<span class="ei-total-val" role="status" aria-label="{escape(ei.INDEX_LABELS[tab])} stars"><b>{_pts(prog["pts"])}</b> / {prog["weight"]} stars</span>' if tab == "RI" else "")
     return f"""
-        <div class="ei-panel">
-            <div class="ei-total"><div class="ei-total-txt"><b>Earning progress</b><small>{bd["pts"]:.1f} of {bd["weight"]} stars &middot; {len(items)} KPIs</small></div>{gauge(bd["pts"], bd["weight"], "Earning")}</div>
-            {_kpi_cards(items, tab, action)}
+        <div class="ei-panel is-detail">
+            {_detail_top(_KPI_ICON[tab], ei.INDEX_LABELS[tab], stars_right + live_chip, picker_html)}
             {ro}
-            <section class="ei-window" aria-label="{escape(ei.INDEX_LABELS[tab])}"><div class="ei-win-title"><span class="ei-kpi-ico">{get_icon(_KPI_ICON[tab], 18)}</span><div role="heading" aria-level="3">{escape(ei.INDEX_LABELS[tab])}</div></div>{win}</section>
+            <section class="ei-window{" is-bare" if tab == "RI" else ""}" aria-label="{escape(ei.INDEX_LABELS[tab])}">{win}</section>
         </div>"""

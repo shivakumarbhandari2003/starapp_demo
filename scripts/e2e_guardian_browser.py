@@ -572,7 +572,7 @@ try:
     wait(1.0); settle()
     rows = q("SELECT title, point_value, status, detail FROM cosmonaut_goals WHERE cosmonaut_id='m_b1_1' AND category='contribution' ORDER BY title")
     check("two contribution goals saved as pending with the listed points", [(r["title"], r["point_value"], r["status"]) for r in rows] == [("Knowledge Sharing", 2, "pending"), ("Workforce Planning", 8, "pending")], [tuple(r) for r in rows])
-    check("the selected contributions are shown with their points", "Knowledge Sharing" in body() and "8 <small>pts</small>" in body() and "Outcome Driven Capacity Enablement" in body() and js("document.querySelectorAll('.cg-parent').length") == 1 and js("document.querySelectorAll('.cg-tree .asm-tree-cosmo-branch').length") == 2)
+    check("the selected contributions are shown with their points", "Knowledge Sharing" in body() and "8 stars" in body() and "Outcome Driven Capacity Enablement" in body() and js("document.querySelectorAll('.cg-parent').length") == 1 and js("document.querySelectorAll('.cg-tree .asm-tree-cosmo-branch').length") == 2)
     act("select_demo_account", "m_b2_1")
     click('.sidebar-nav [data-nav-id="c_reportees"]')
     click_text(".dr-card", "Aarav Sharma")
