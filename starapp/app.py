@@ -24,7 +24,7 @@ from starapp.cycles import (
 )
 from starapp.clock import today_ist_iso
 from starapp import earning_actions, earning_index
-from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, render_pi_chart_modal, uses_indexes
+from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, render_pi_chart_modal, render_pi_ratings_modal, uses_indexes
 from starapp.cycle_progress import learning_plan
 from starapp.band_criteria import cycle_slot, power_group
 from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_moves_by_user,
@@ -877,7 +877,7 @@ class StarAppController:
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
-        "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
+        "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
@@ -6609,6 +6609,19 @@ if __name__ == "__main__":
                 title = "Pie chart"
                 body = "<p style='padding:20px; text-align:center;'>Not available.</p>"
 
+        elif self.active_modal == "pi_ratings":
+            _owner = (self.modal_payload or {}).get("cosmonaut_id", "")
+            _me = self.current_user
+            _pu = store.get_user_by_id(_owner) if _owner else None
+            _pc = store.get_cycle((self.modal_payload or {}).get("cycle_id", "")) or store.get_cycle(store.get_active_cycle_id())
+            if _me and _pu and _pc and (_owner == _me.id or earning_actions.manages(_me, _owner)):
+                title = "Productivity Index: monthly ratings" + ("" if _owner == _me.id else f" · {_pu.name}")
+                body = render_pi_ratings_modal(store.db.conn, _pu, _pc, "self" if _owner == _me.id else "manager",
+                                               _pc.id == store.get_active_cycle_id() and getattr(_pc, "status", "") in ("active", "evaluating"))
+            else:
+                title = "Ratings"
+                body = "<p style='padding:20px; text-align:center;'>Not available.</p>"
+
         elif self.active_modal == "qi_proof":
             title = "Submitted File"
             _q = earning_index.qi_file(store.db.conn, (self.modal_payload or {}).get("sid", ""))
@@ -6737,7 +6750,7 @@ if __name__ == "__main__":
             modal_dialog_class += " modal-lg"
         elif self.active_modal in ("submission_portal_modal", "goal_add", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "edit_cycle_modal", "cycle_start_confirm", "cycle_end_confirm", "cycle_rating", "promote_confirm"):
             modal_dialog_class += " modal-form"
-        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal", "pi_chart"):
+        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal", "pi_chart", "pi_ratings"):
             modal_dialog_class += " modal-lg"
         elif self.active_modal == "mapping_calendar_modal":
             modal_dialog_class += " modal-cal"

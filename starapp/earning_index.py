@@ -532,6 +532,32 @@ def pi_rate_month(conn: Any, cycle_id: str, cosmonaut_id: str, month_no: Any, ra
     return r
 
 
+def pi_rate_months(conn: Any, cycle_id: str, cosmonaut_id: str, ratings: Any, by: str) -> int:
+    """Saves the manager's ratings of SEVERAL months at once ({month_no: rating}, 1-10 each) - what the Save button of the Rating window sends. Every value is checked
+    first: if one is wrong nothing is saved. Returns how many months were saved."""
+    clean = []
+    for k, v in (ratings or {}).items():
+        try:
+            m, r = int(str(k).strip()), int(str(v).strip())
+        except (TypeError, ValueError):
+            raise ValueError(f"The rating must be a whole number from 1 to {RATING_MAX}.")
+        if not 1 <= m <= 6:
+            raise ValueError("Pick a month of the cycle.")
+        if not 1 <= r <= RATING_MAX:
+            raise ValueError(f"The rating must be a whole number from 1 to {RATING_MAX}.")
+        clean.append((m, r))
+    if not clean:
+        raise ValueError("Choose a rating for at least one month first.")
+    now = _now()
+    for m, r in clean:
+        conn.execute(
+            "INSERT INTO pi_month_ratings (cycle_id, cosmonaut_id, month_no, rating, note, rated_by, rated_at) VALUES (?, ?, ?, ?, '', ?, ?) "
+            "ON CONFLICT(cycle_id, cosmonaut_id, month_no) DO UPDATE SET rating = excluded.rating, rated_by = excluded.rated_by, rated_at = excluded.rated_at",
+            (cycle_id, cosmonaut_id, m, r, by, now))
+    conn.commit()
+    return len(clean)
+
+
 def pi_month_stats(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any) -> Dict[int, Dict[str, int]]:
     """Per month of the cycle: the days with a timesheet and the minutes logged - what the manager looks at before rating: {month_no: {days, minutes}}."""
     out = {m["no"]: {"days": 0, "minutes": 0} for m in cycle_months(cycle_start, cycle_end)}

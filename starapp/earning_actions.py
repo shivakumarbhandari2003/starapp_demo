@@ -17,7 +17,7 @@ EARNING_ACTIONS = frozenset({
     "bu_save_ri", "bu_open_calc", "bu_calc_ri", "bu_select_person",
     "select_earning_index", "select_reportee_earning_index",
     "qi_submit", "qi_rate", "qi_select_period", "open_qi_file",
-    "pi_select_date", "pi_select_month", "pi_save_day", "pi_rate_month", "open_pi_chart",
+    "pi_select_date", "pi_select_month", "pi_save_day", "pi_rate_month", "pi_rate_months", "open_pi_chart", "open_pi_ratings",
 })
 
 
@@ -98,6 +98,13 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
             ctrl.pi_month = v
         except ValueError:
             pass
+        return
+    if action == "open_pi_ratings":                                  # the Rating window: all months' ratings (self or the manager of that person)
+        owner = str(p.get("cosmonaut_id") or user.id)
+        if not (owner == user.id or manages(user, owner)):
+            raise ActionDenied("You can only see the ratings of your own timesheets or your direct reports'.")
+        ctrl.active_modal = "pi_ratings"
+        ctrl.modal_payload = {"cosmonaut_id": owner, "cycle_id": str(p.get("cycle_id") or "")}
         return
     if action == "open_pi_chart":                                    # the pie chart window: your own timesheets, or a direct report's (read only)
         owner = str(p.get("cosmonaut_id") or user.id)
@@ -228,6 +235,19 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
         ctrl.set_flash(f"Timesheet saved: {ei.fmt_hours(total)} h on {ei._d(ctrl.pi_date).strftime('%d %b %Y')}.", "success")
         return
 
+    if action == "pi_rate_months":                                   # the Save button of the Rating window: every month the manager changed, saved together
+        cid = str(p.get("cosmonaut_id") or "")
+        if not cid or not manages(user, cid):
+            raise ActionDenied("You can only rate your direct reports.")
+        if not writable():
+            return
+        try:
+            n = ei.pi_rate_months(conn, active_cid, cid, p.get("ratings") or {}, user.id)
+        except ValueError as e:
+            return fail(str(e))
+        store.mark_dirty()
+        ctrl.set_flash(f"Ratings saved ({n} month{'s' if n != 1 else ''}).", "success")
+        return
     if action == "pi_rate_month":                                    # the reporting manager rates ONE month of a direct report, 1-10; the average of the months is the index
         cid = str(p.get("cosmonaut_id") or "")
         if not cid or not manages(user, cid):

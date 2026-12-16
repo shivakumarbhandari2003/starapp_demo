@@ -348,7 +348,7 @@ class TestPhase3QualityIndex(Base):
         html = _main(c)
         self.assertNotIn("ei-chip", html)                                                # no year / cycle chips beside the title
         self.assertNotIn("cyp-sel", html)                                                # no dropdowns on the index page (the main Set Goals page has them)
-        self.assertIn('class="cyp-chip is-live">Active</span>', html)                    # the Active chip under the stars at the top right
+        self.assertNotIn('class="cyp-chip', html)                                        # no Active chip on an index page: only the bold stars at the top right
         self.assertIn("<th>Vs target</th>", html)
         self.assertEqual(html.count("Not entered yet"), 4)                               # Jun - Sep are still empty
         self.assertIn("Slightly below target", html)                                     # Apr: 1.33 of 1.8 = 74 %
@@ -500,6 +500,9 @@ class TestPhase4ProductivityIndex(Base):
         for needle in ('class="pi-cal"', 'id="pi-sheet"', "Save timesheet", "Add more", "Pie chart", "Development", "POC", "Meeting", "Upskilling", "Idle", "open_pi_chart"):
             self.assertIn(needle, html)
         self.assertNotIn("Leave", html)
+        self.assertNotIn("pi-miss", html)                                                  # no "Not filled yet" chip list (the orange days show it)
+        self.assertNotIn("pi-mps", html)                                                   # the cosmonaut sees no rating panel (the stars at the top are the result)
+        self.assertNotIn("reporting manager's rating", html)
         self.assertIn("is-missing", html)                                                  # days without a timesheet are orange
         c.handle_event("pi_select_date", json.dumps({"value": "2026-12-03"}))
         h = _main(c)
@@ -507,7 +510,12 @@ class TestPhase4ProductivityIndex(Base):
         c.handle_event("pi_save_day", json.dumps({"date": "2026-12-03", "rows": self.ROWS}))
         h = _main(c)
         self.assertIn("is-saved", h)                                                       # the saved day turns green
-        self.assertIn("Update timesheet", h)
+        self.assertIn("is-view", h)                                                        # a saved day opens READ ONLY ...
+        self.assertIn("pi-edit", h)                                                        # ... with an Edit button
+        self.assertIn("pi-savedtag", h)                                                    # ... and the Saved tag
+        self.assertIn("piCancelEdit", h)
+        self.assertIn("Save changes", h)
+        self.assertIn(" disabled>", h.split('id="pi-rows"')[1].split("pi-foot")[0])        # the rows are locked until Edit
         self.assertIn("5.5 h", h)
         c.handle_event("pi_select_date", json.dumps({"value": "2026-12-20"}))              # a day after today can be opened and filled too (no future lock)
         h = _main(c)
@@ -527,9 +535,14 @@ class TestPhase4ProductivityIndex(Base):
         self.assertEqual(me.active_modal, "pi_chart")
         me.render()
         modal = me.last_rendered_regions["modalHtml"]
-        for needle in ('id="pi-pie"', "data-pie=", "pie-svg", "hours logged", "Day", "Week", "Month", "Cycle", "Custom", "Development", "POC", "Upskilling", "piPieMode", "piPieCat", "gd-btn"):
+        for needle in ('id="pi-pie"', "data-pie=", "pie-svg", "hours logged", "Development", "POC", "Upskilling", "piPieMode", "piPieCat", "gd-btn", "piPieMonth", "pie-week", "pie-day", "piPieStep"):
             self.assertIn(needle, modal)
-        self.assertIn("5.5", modal)                                                        # the month's hours: 4.5 + 1
+        order = [modal.index(f'data-mode="{m}"') for m in ("cycle", "month", "week", "day")]
+        self.assertEqual(order, sorted(order))                                             # the filters: Cycle, then Month, then Week, then Day
+        self.assertNotIn('data-mode="custom"', modal)
+        self.assertEqual(modal.count('class="pie-mchip'), 6)                               # Month: one chip for each of the cycle's six months
+        self.assertIn("Whole cycle", modal)                                                # it opens on the whole cycle
+        self.assertIn("5.5", modal)                                                        # the cycle's hours: 4.5 + 1
         self.assertIn("2026-12-03", modal)                                                 # the rows travel with the window for the live filters
         stranger = _login(ANANYA)                                                          # not Nisha and not her manager
         stranger.handle_event("open_pi_chart", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
@@ -537,6 +550,62 @@ class TestPhase4ProductivityIndex(Base):
         mgr = _login(_manager_of(NISHA))
         mgr.handle_event("open_pi_chart", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
         self.assertEqual(mgr.active_modal, "pi_chart")                                     # the reporting manager sees the chart
+
+    def test_the_rating_window_table_and_the_save_button(self):
+        cid, cyc = _cycle()
+        conn = _conn()
+        me = _login(NISHA)
+        html = self._open_pi(me)
+        self.assertIn("open_pi_ratings", html)                                              # the Rating button sits beside the Pie chart button
+        self.assertNotIn("pi-mps", html)                                                    # ... and the page itself has no rating panel
+        mgr = _login(_manager_of(NISHA))
+        mgr.handle_event("nav_cosmonaut", "c_reportees")
+        mgr.handle_event("select_reportee", NISHA)
+        mgr.handle_event("select_reportee_tab", "earning")
+        mgr.handle_event("select_reportee_earning_index", json.dumps({"value": "PI"}))
+        mgr.handle_event("open_pi_ratings", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
+        self.assertEqual(mgr.active_modal, "pi_ratings")
+        mgr.render()
+        modal = mgr.last_rendered_regions["modalHtml"]
+        self.assertEqual(len(re.findall(r'class="pir-tr( is-rated)?"', modal)), 6)          # one table row for each of the cycle's six months
+        self.assertEqual(len(re.findall(r'<select class="liquid-glass-control liquid-glass-select pir-sel"', modal)), 6)   # a compact dropdown per month, no row of 60 buttons
+        self.assertNotIn('class="ei-rate', modal)
+        self.assertIn('id="pir-save"', modal)                                               # ONE Save ratings button ...
+        self.assertIn(" disabled onclick=\"window.StarAppBridge.piRateSave", modal)         # ... disabled until something is changed
+        self.assertEqual(modal.count("Not rated yet"), 6)
+        # choosing a rating alone saves nothing (the page only sends on Save): the database is still empty
+        self.assertEqual(ei.pi_month_ratings(conn, cid, NISHA), {})
+        # Save sends every changed month at once
+        mgr.handle_event("pi_rate_months", json.dumps({"cosmonaut_id": NISHA, "ratings": {"1": 8, "3": 6}}))
+        self.assertEqual(mgr.active_modal, "pi_ratings")                                    # the window stays open
+        mgr.render()
+        modal = mgr.last_rendered_regions["modalHtml"]
+        self.assertEqual(modal.count("Not rated yet"), 4)
+        self.assertEqual(modal.count('class="pir-pill is-done"'), 2)
+        self.assertIn("7 / 10 stars", modal)                                                # (8 + 6) / 2 = 7
+        self.assertEqual({m: r["rating"] for m, r in ei.pi_month_ratings(conn, cid, NISHA).items()}, {1: 8, 3: 6})   # saved in the database
+        mgr.handle_event("pi_rate_months", json.dumps({"cosmonaut_id": NISHA, "ratings": {"2": 9, "4": 11}}))       # one wrong value: NOTHING is saved
+        self.assertEqual(set(ei.pi_month_ratings(conn, cid, NISHA)), {1, 3})
+        mgr.handle_event("pi_rate_months", json.dumps({"cosmonaut_id": NISHA, "ratings": {}}))                     # nothing chosen: nothing happens
+        self.assertEqual(set(ei.pi_month_ratings(conn, cid, NISHA)), {1, 3})
+        mgr.handle_event("pi_rate_months", json.dumps({"cosmonaut_id": NISHA, "ratings": {"1": 10}}))              # a correction
+        self.assertEqual(ei.pi_month_ratings(conn, cid, NISHA)[1]["rating"], 10)
+        # the cosmonaut sees the same table, read only, and the server refuses him too
+        me.handle_event("open_pi_ratings", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
+        me.render()
+        mine = me.last_rendered_regions["modalHtml"]
+        self.assertEqual(len(re.findall(r'class="pir-tr( is-rated)?"', mine)), 6)
+        self.assertNotIn("<select", mine.split('class="pir-tbl"')[1])
+        self.assertNotIn("pir-save", mine)
+        me.handle_event("pi_rate_months", json.dumps({"cosmonaut_id": NISHA, "ratings": {"2": 10}}))
+        self.assertEqual(set(ei.pi_month_ratings(conn, cid, NISHA)), {1, 3})
+        stranger = _login(ANANYA)
+        stranger.handle_event("open_pi_ratings", json.dumps({"cosmonaut_id": NISHA, "cycle_id": cid}))
+        self.assertNotEqual(stranger.active_modal, "pi_ratings")                            # not Nisha and not her manager: refused
+        stranger.handle_event("pi_rate_months", json.dumps({"cosmonaut_id": NISHA, "ratings": {"5": 5}}))
+        self.assertEqual(set(ei.pi_month_ratings(conn, cid, NISHA)), {1, 3})
+        conn.execute("DELETE FROM pi_month_ratings WHERE cosmonaut_id = ?", (NISHA,))
+        conn.commit()
 
     def test_pi_window_in_both_views(self):
         c = _login(NISHA)
@@ -549,16 +618,25 @@ class TestPhase4ProductivityIndex(Base):
         mgr.handle_event("select_reportee_earning_index", json.dumps({"value": "PI"}))
         mgr.handle_event("pi_select_date", json.dumps({"value": "2026-12-03"}))
         mh = _main(mgr)
-        self.assertIn("Rating for", mh)                                                    # the monthly rating of the month on the calendar
-        self.assertIn("pi_rate_month", mh)
-        self.assertIn("pi-mps", mh)                                                        # the six months with their ratings
+        self.assertNotIn("pi-mps", mh)                                                     # no rating panel on the page: the manager rates in the Rating window
+        self.assertIn("open_pi_ratings", mh)
         self.assertIn('class="pi-cal"', mh)
         self.assertIn("pi-ro", mh)                                                         # the day's rows as plain read-only text
         self.assertIn("View only", mh)
         self.assertIn("Pie chart", mh)
-        self.assertGreaterEqual(len(re.findall(r'class="ei-rate( is-on)?"', mh)), 10)
+        self.assertEqual(len(re.findall(r'class="ei-rate( is-on)?"', mh)), 0)             # the number buttons are only in the Rating window
         self.assertNotIn('id="pi-sheet"', mh)                                              # the manager reads, the cosmonaut writes
         self.assertNotIn("submitTimesheet", mh)
+        self.assertNotIn("dr-window-head", mh)                                             # ... no reportee name / cycle / "Rate <name>" block (the index starts the page) ...
+        self.assertNotIn("Rate Nisha", mh)
+        self.assertNotIn('class="cyp-chip', mh)                                            # ... no Active chip
+        self.assertNotIn("dr-switch", mh)                                                  # an opened index is a page of its own: no person switcher ...
+        self.assertNotIn("dr-stats", mh)
+        mgr.handle_event("select_reportee_earning_index", json.dumps({"value": ""}))       # ... back on the list of the indexes it is there again
+        self.assertIn("dr-switch", _main(mgr))
+        mgr.handle_event("select_reportee_tab", "learning")
+        self.assertIn("dr-switch", _main(mgr))                                             # and on the goals tabs
+        self.assertIn("dr-window-head", _main(mgr))                                        # where the reportee's name and the rating button are
 
 
 class TestPhase5EarningRollup(Base):

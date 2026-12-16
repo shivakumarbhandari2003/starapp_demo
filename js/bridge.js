@@ -3050,6 +3050,16 @@ Return ONLY valid JSON matching this exact schema:
       else { row.querySelectorAll("input").forEach((i) => { i.value = ""; }); const s = row.querySelector("select"); if (s) s.selectedIndex = 0; }
       window.StarAppBridge.piTotal();
     },
+    // a saved day opens read only: Edit unlocks the rows (Cancel / Save appear), Cancel re-opens the day as it was saved
+    piEdit() {
+      const sheet = document.getElementById("pi-sheet"); if (!sheet) return;
+      sheet.classList.remove("is-view"); sheet.classList.add("is-editing");
+      sheet.querySelectorAll("#pi-rows input, #pi-rows select").forEach((e) => { e.disabled = false; });
+      const first = sheet.querySelector("#pi-rows select"); if (first) first.focus();
+    },
+    piCancelEdit(date) {
+      window.StarAppBridge.dispatchAction("pi_select_date", JSON.stringify({ value: date }));
+    },
     piTotal() {
       let h = 0;
       document.querySelectorAll("#pi-rows .pi-row").forEach((r) => { h += Number(String(r.querySelector("[name=h]").value).replace(",", ".")) || 0; });
@@ -3071,9 +3081,48 @@ Return ONLY valid JSON matching this exact schema:
       if (rows.reduce((a, r) => a + r.hours, 0) > 24) { show("A day cannot have more than 24 hours."); return; }
       window.StarAppBridge.dispatchAction("pi_save_day", JSON.stringify({ date: date, rows: rows }));
     },
+    // ---- Productivity Index Rating window: pick ratings, then Save ratings sends every changed month at once (nothing is saved before)
+    piRateChange(sel) {
+      const tr = sel.closest("tr"); if (tr) tr.classList.toggle("is-changed", sel.value !== "" && sel.value !== (sel.getAttribute("data-orig") || ""));
+      const wrap = document.getElementById("pir-wrap"); if (!wrap) return;
+      const n = wrap.querySelectorAll("tr.is-changed").length;
+      const btn = document.getElementById("pir-save"), msg = document.getElementById("pir-dirty");
+      if (btn) btn.disabled = n === 0;
+      if (msg) msg.textContent = n ? n + " change" + (n === 1 ? "" : "s") + " not saved yet. Press Save ratings." : "Choose a rating for a month, then press Save ratings.";
+    },
+    piRateSave(cosmonautId) {
+      const ratings = {};
+      document.querySelectorAll("#pir-wrap select.pir-sel").forEach((s) => { if (s.value !== "" && s.value !== (s.getAttribute("data-orig") || "")) ratings[s.getAttribute("data-month")] = Number(s.value); });
+      if (!Object.keys(ratings).length) return;
+      window.StarAppBridge.dispatchAction("pi_rate_months", JSON.stringify({ cosmonaut_id: cosmonautId, ratings: ratings }));
+    },
     // ---- Productivity Index pie chart window: the filters redraw the glass donut at once, in the browser, until the window is closed
     piPieMode(btn) {
       document.querySelectorAll("#pi-pie .pie-mode").forEach((b) => b.classList.toggle("is-on", b === btn));
+      window.StarAppBridge.piPieRefresh();
+    },
+    piPieMonth(btn) {
+      document.querySelectorAll("#pi-pie .pie-mchip").forEach((b) => b.classList.toggle("is-on", b === btn));
+      window.StarAppBridge.piPieRefresh();
+    },
+    // the arrows of the Week and Day filters: one week / one day back or forward
+    piPieStep(delta) {
+      const root = document.getElementById("pi-pie"); if (!root) return;
+      const mb = root.querySelector(".pie-mode.is-on"), mode = mb ? mb.getAttribute("data-mode") : "";
+      if (mode === "week") {
+        const sel = document.getElementById("pie-week"); if (!sel) return;
+        const i = Math.min(Math.max(sel.selectedIndex + delta, 0), sel.options.length - 1);
+        sel.selectedIndex = i;
+      } else if (mode === "day") {
+        const inp = document.getElementById("pie-day"), lo = document.getElementById("pie-cstart").value, hi = document.getElementById("pie-cend").value;
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(inp.value); if (!m) return;
+        const d = new Date(+m[1], +m[2] - 1, +m[3] + delta);
+        const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+        if (iso < lo || iso > hi) return;
+        inp.value = iso;
+        const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const lab = root.querySelector('.gd-btn[data-gd-input="pie-day"] .gd-label'); if (lab) lab.textContent = d.getDate() + " " + MON[d.getMonth()] + " " + d.getFullYear();
+      }
       window.StarAppBridge.piPieRefresh();
     },
     piPieCat(btn) {
@@ -3117,22 +3166,35 @@ Return ONLY valid JSON matching this exact schema:
       const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
       const parse = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
       const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const nice = (d) => d.getDate() + " " + MON[d.getMonth()] + " " + d.getFullYear();
-      const start = parse(data.start), end = parse(data.end), today = parse(data.today);
-      const modeBtn = root.querySelector(".pie-mode.is-on"), mode = modeBtn ? modeBtn.getAttribute("data-mode") : "month";
-      const anchor = parse($("pie-anchor").value) || today;
-      let from, to;
-      if (mode === "day") { from = to = anchor; }
-      else if (mode === "week") { const k = (anchor.getDay() + 6) % 7; from = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - k); to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6); }
-      else if (mode === "month") { from = new Date(anchor.getFullYear(), anchor.getMonth(), 1); to = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0); }
-      else if (mode === "cycle") { from = start; to = end; }
-      else { from = parse($("pie-from").value) || start; to = parse($("pie-to").value) || today; if (to < from) to = from; }
+      const FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+      const DAYN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      const short = (d) => d.getDate() + " " + MON[d.getMonth()];
+      const nice = (d) => short(d) + " " + d.getFullYear();
+      const start = parse(data.start), end = parse(data.end);
+      const modeBtn = root.querySelector(".pie-mode.is-on"), mode = modeBtn ? modeBtn.getAttribute("data-mode") : "cycle";
+      let from = start, to = end, label;
+      if (mode === "month") {
+        const chip = root.querySelector(".pie-mchip.is-on"), ym = chip ? chip.getAttribute("data-month") : iso(start).slice(0, 7);
+        const y = +ym.slice(0, 4), m = +ym.slice(5, 7) - 1;
+        from = new Date(y, m, 1); to = new Date(y, m + 1, 0);
+        label = FULL[m] + " " + y;
+      } else if (mode === "week") {
+        const sel = $("pie-week"), mon = parse(sel ? sel.value : iso(start)) || start;
+        from = mon; to = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+        label = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text.split(" \u00b7 ")[0] : "Week";
+      } else if (mode === "day") {
+        from = to = parse($("pie-day").value) || start;
+        label = DAYN[from.getDay()] + ", " + nice(from);
+      } else {
+        label = "Whole cycle";
+      }
       if (from < start) from = start;
-      if (to > today) to = today;
+      if (to > end) to = end;
       if (to < from) to = from;
-      $("pie-anchor-wrap").hidden = mode === "cycle" || mode === "custom";
-      $("pie-custom-wrap").hidden = mode !== "custom";
-      $("pie-range").textContent = iso(from) === iso(to) ? nice(from) : nice(from) + " – " + nice(to);
+      $("pie-month-wrap").hidden = mode !== "month";
+      $("pie-week-wrap").hidden = mode !== "week";
+      $("pie-day-wrap").hidden = mode !== "day";
+      $("pie-range").textContent = (iso(from) === iso(to)) ? (mode === "day" ? label : label + " \u00b7 " + nice(from)) : label + " \u00b7 " + short(from) + " \u2013 " + nice(to);
       const on = new Set(); root.querySelectorAll(".pie-cat.is-on").forEach((b) => on.add(b.getAttribute("data-cat")));
       const totals = {}; let total = 0;
       data.entries.forEach((e) => { if (e[0] >= iso(from) && e[0] <= iso(to) && on.has(e[1])) { totals[e[1]] = (totals[e[1]] || 0) + e[2]; total += e[2]; } });
@@ -3143,6 +3205,11 @@ Return ONLY valid JSON matching this exact schema:
         return `<div class="pie-lg${on.has(n) ? "" : " is-off"}"><span class="pie-dot" style="background:linear-gradient(135deg,${c[1]},${c[0]})"></span><span class="pie-ln">${n}</span><span class="pie-lh">${window.StarAppBridge.piHours(m)} h</span><span class="pie-lp">${pct}%</span><span class="pie-lb"><i style="width:${pct}%;background:linear-gradient(90deg,${c[1]},${c[0]})"></i></span></div>`;
       }).join("");
     }
+  });
+
+  // Productivity Index pie chart window: picking a date on the glass calendar (it fires `change` on its hidden input) redraws the chart
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.closest && e.target.closest("#pi-pie") && e.target.id === "pie-day") window.StarAppBridge.piPieRefresh();
   });
 
   // Direct Reports: Escape closes the person-switcher menu (the menu's open state lives on the server)

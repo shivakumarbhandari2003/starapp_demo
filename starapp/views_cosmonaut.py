@@ -4149,22 +4149,26 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         cyc_txt = f'<span class="dr-cyc">{escape(cycle_label)}</span>' if cycle_label else ""
         window = f"""
         <section class="dr-window" aria-label="Goals of {escape(selected.name)}">
-            <div class="dr-window-head">
+            {"" if idx_page else f'''<div class="dr-window-head">
                 <span class="dr-avatar is-lg">{get_icon("user", 26)}</span>
                 <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div>{cyc_txt}</div>
                 <div class="dr-rate">{rating_html}</div>
-            </div>
+            </div>'''}
             {"" if idx_page else _goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"), seg=True)}
             {content}
         </section>"""
-    return f"""
-    <div class="dr-page">
-        <h2 class="gl-page-title">Direct Reports</h2>
-        <div class="dr-layout">
+    # the person switcher (and the counters) belong to the goals view only: an opened Earning index is a page of its own, like in Set Goals
+    on_index = active_tab == "earning" and 'ei-panel is-detail' in earning_html
+    bar = "" if on_index else f"""
             <div class="dr-bar">
                 {side}
                 <div class="dr-stats">{stat(len(reports), "reportee" + ("s" if len(reports) != 1 else ""))}{stat(pending_all, "to approve", True)}{stat(review_all, "to evaluate", True)}</div>
             </div>
+"""
+    return f"""
+    <div class="dr-page">
+        <h2 class="gl-page-title">Direct Reports</h2>
+        <div class="dr-layout">{bar}
             {window}
         </div>
     </div>
