@@ -1,5 +1,5 @@
 """StarApp 2.0 views: the band criteria panel (beside Set Goals), the global band-progress card, the cycle rating button / dialog, and the Guardian's Promote
-dialog / table cell. Flat liquid-glass (`.bc-*` in css/components.css), no chart library; the progress bar is the same red -> green star gauge every cosmonaut
+dialog / table cell. Flat liquid-glass (`.bc-*` in css/components.css), no chart library; the progress bar is the same red -> green point gauge every cosmonaut
 is measured with (`star_ui.star_cell`)."""
 from html import escape
 from typing import Any, Dict, List, Optional
@@ -308,6 +308,6 @@ def render_rating_modal(ctx: Dict[str, Any], subject: Any, cycle: Any, summary_h
 
 
 def render_rating_summary(metrics: Dict[str, Any], badges_earned: int) -> str:
-    """The cycle's numbers next to the rating: the three star gauges and the badges earned."""
+    """The cycle's numbers next to the rating: the three point gauges and the badges earned."""
     cells = "".join(f'<div class="bc-sum"><div class="bc-sum-h">{LABELS[k]}</div>{star_cell(metrics.get(k), LABELS[k])}</div>' for k in KEYS)
     return f'<div class="bc-sums">{cells}</div><div class="bc-sum-foot">{get_icon("award", 14)}<span>{badges_earned} badge{"s" if badges_earned != 1 else ""} earned in this cycle</span></div>'

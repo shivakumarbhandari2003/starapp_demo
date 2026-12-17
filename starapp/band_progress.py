@@ -2,7 +2,7 @@
 
 GLOBAL PROGRESS (the bar a cosmonaut sees first): the badges of the person's CURRENT band that the Guardian approved - from any cycle, old data included -
 counted per Power (Tech / Domain / Leadership) up to that Power's mandatory minimum (`band_criteria.MIN_BADGES`), divided by the band's total minimum.
-1 badge = 10 stars, so B2 needs 10 badges = 100 stars to move although one cycle only asks for its weightage share (40 stars = 4 badges). A badge of a lower
+1 badge = 10 stars, so B2 needs 10 badges = 100 points to move although one cycle only asks for its weightage share (40 stars = 4 badges). A badge of a lower
 band never counts for a higher band. The bar is DERIVED from the earned-badge history (nothing to keep in step); after a promotion it restarts at 0.
 
 PROMOTION: only the Guardian promotes (button always shown, no 100 % gate). It takes effect at once when no cycle is running, otherwise it waits (`pending`)

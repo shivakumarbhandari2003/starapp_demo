@@ -17,6 +17,7 @@ from starapp.models import (
 from starapp.storage import store, StorageWriteError
 from starapp.pagination import bind_page_state, reset_page_state
 from starapp.star_ui import describe_star_events, render_cycle_progress
+from starapp.breadcrumbs import apply_crumb, build_crumbs
 from starapp.cycles import (
     compute_cycle_candidate_performance, calculate_and_save_cycle_appraisals,
     finalize_and_close_cycle, create_new_six_month_cycle, activate_cycle, schedule_cycle, schedule_cycle_year, cycles_still_running, compute_star_metrics,
@@ -157,7 +158,7 @@ class StarAppController:
         self.reportee_limit: int = 15                       # ... how many cards are shown ("Show more" adds 15)
         self.earning_index_tab: str = ""                    # Set Goals > Earning: which index window is open (RI | QI | PI; "" = the band's first one)
         self.reportee_index_tab: str = ""                   # Direct Reports > Earning: the same for the reportee on screen
-        self.qi_period: int = 0                             # the Quality Index period whose submit form is open (0 = none)
+        self.qi_period: int = 0                             # the Quality Index month (1-6) on show (0 = the current month)
         self.pi_date: str = ""                              # the day on the timesheet form ("" = today)
         self.pi_month: str = ""                             # the month on the timesheet calendar ("YYYY-MM", "" = the month of the day)
         self.bu_selected_id: str = ""                       # BU Head page: reserved, the person in focus
@@ -876,7 +877,7 @@ class StarAppController:
         return store.badge_review_denied_reason(badge.id, self.current_user.id)
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
-        "login", "select_demo_account", "logout", "reset_demo_data", "go_back",
+        "login", "select_demo_account", "logout", "reset_demo_data", "go_back", "crumb_to",
         "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
@@ -1017,7 +1018,7 @@ class StarAppController:
             try:
                 result = self._handle_event_impl(action, payload_json)
                 if action in self._STAR_SYNC_ACTIONS:
-                    store.sync_star_events()                       # a decision that can earn or take back review stars
+                    store.sync_star_events()                       # a decision that can earn or take back review points
                 return result
             except ActionDenied as exc:
                 self.set_flash(str(exc), "error")
@@ -2218,6 +2219,8 @@ class StarAppController:
             }
 
         # --- Navigation Actions ---
+        elif action == "crumb_to":
+            apply_crumb(self, str(payload if isinstance(payload, str) else (payload or {}).get("key", "")).strip().strip('"'))
         elif action == "go_back":
             if self.active_modal:
                 self.active_modal = None
@@ -7573,7 +7576,10 @@ if __name__ == "__main__":
         strip_title = ""
         if self.current_view in TITLE_HOIST_VIEWS:
             main_content_html, strip_title = hoist_page_title(main_content_html)
-        topbar_html = render_global_back_bar(strip_title)
+        crumbs = build_crumbs(self, strip_title)
+        if not is_guardian_view:
+            crumbs = [(cosmonaut_terms(label), act) for label, act in crumbs]
+        topbar_html = render_global_back_bar(strip_title, crumbs)
 
         full_html = f"""
         {sidebar_html}

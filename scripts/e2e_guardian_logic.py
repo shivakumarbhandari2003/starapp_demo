@@ -306,7 +306,9 @@ def run():
     ev("open_reviewer_assessment_page", sub1["id"])
     h = page()
     check("assessment workspace: deliverables viewer, rubric, Back to Badge Reviews",
-          g.current_view == "c_assessment_detail" and "reviewer-rubric-form" in h and "report_v1.pdf" in h and "Back to Badge Reviews" in h)
+          g.current_view == "c_assessment_detail" and "reviewer-rubric-form" in h and "report_v1.pdf" in h)
+    g.render()
+    check("assessment workspace: the breadcrumb leads back to Badge Reviews", "Badge Reviews" in g.last_rendered_regions["topbarHtml"] and "app-crumbs" in g.last_rendered_regions["topbarHtml"])
     rev = {"submission_id": sub1["id"], "bu": 6, "ar": 6, "tk": 6, "pr": 6, "qa": 6, "strengths": "s", "improvements": "i", "feedback": "f", "decision": "changes_requested"}
     ev("submit_reviewer_assessment", rev)
     check("reviewer marksheet saved (DB)", q("SELECT COUNT(*) c FROM assessment_marksheets WHERE submission_id=? AND assessor_role='reviewer'", (sub1["id"],))[0]["c"] == 1, g.last_flash_message)

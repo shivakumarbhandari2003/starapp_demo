@@ -248,7 +248,7 @@ class TestPhase3QualityIndex(Base):
         c.handle_event("qi_submit", json.dumps({"period": 2, "note": "  "}))               # nothing to send
         self.assertIsNone(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[1]["sub"])
         mgr = _login(_manager_of(NISHA))
-        mgr.handle_event("qi_rate", json.dumps({"submission_id": sub["id"], "rating": 8}))
+        mgr.handle_event("qi_rate", json.dumps({"submission_id": sub["id"], "rating": 8, "note": "Clear and complete"}))
         c.handle_event("qi_submit", json.dumps({"period": 1, "note": "after the rating"}))  # rated -> locked
         self.assertEqual(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["note"], "Edited note")
 
@@ -310,24 +310,34 @@ class TestPhase3QualityIndex(Base):
             if "RI" not in keys:
                 self.assertNotIn("Revenue Index", html)
         c.handle_event("select_earning_index", json.dumps({"value": "QI"}))
+        c.handle_event("qi_select_period", "1")
         h = _main(c)
-        self.assertEqual(h.count('class="qi-month"'), 6)                                 # one connected-dot node per month of the cycle
-        self.assertEqual(h.count('class="ctb-card qi-entry"'), 12)                       # two entries inside each month
+        self.assertEqual(h.count('class="gl-tabs qi-months"'), 1)                 # the six months are ONE row of pills
+        self.assertEqual(len(re.findall(r'class="gl-tab( is-active)?" role="tab"', h)), 6)
+        self.assertEqual(h.count('class="qi-card'), 2)                                   # the chosen month shows its two entries as cards
         self.assertIn("Entry 1", h)
         self.assertIn("Entry 2", h)
-        self.assertEqual(h.count('class="qi-form"'), 12)                                 # inside each entry: ONE row with the Note, the Document and Send
-        self.assertIn("Upload document", h)                                              # a single document button (the entry that is open)
-        self.assertNotIn("qi-leaf", h)                                                   # no separate cards / rail any more
+        self.assertEqual(h.count('class="qi-rail"'), 2)                                  # a full-height timeline in every card ...
+        self.assertEqual(h.count('<li class="qi-st'), 8)                                 # ... of four equal steps
+        self.assertEqual(h.count('<footer class="qi-bar">'), 2)                          # the footer bar is there in every state: both cards stay the same size
+        for step in (">Note<", ">Document<", ">Sent<", ">Rated<"):
+            self.assertIn(step, h)
+        self.assertIn("Browse", h)                                                       # the drop zone
+        self.assertNotIn("qi-leaf", h)
+        self.assertIn('data-live="self"', h)                                             # the timeline of an open entry follows the typing (bridge qiSync)
         self.assertIn('id="qi-note-1"', h)                                               # the form is in the page (its own ids per entry)
         self.assertIn('id="qi-file-1"', h)
         self.assertIn("window.StarAppBridge.submitQi(1)", h)
-        self.assertNotIn('class="sm-gauge"', h)                                          # no colour bar on the Quality Index page (only the bold stars)
+        c.handle_event("qi_select_period", "2")                                          # another month: its two entries (3 and 4)
+        self.assertIn('id="qi-note-3"', _main(c))
+        self.assertNotIn('id="qi-note-1"', _main(c))
+        self.assertNotIn('class="sm-gauge"', h)                                          # no colour bar on the Quality Index page (only the bold points)
         self.assertIn("<b>", h)
         self.assertNotIn('class="cyp-chip is-live">Active</span>', h)
         # an opened index is a page of its own (no year / cycle row, no tabs, no arrow of its own) and the universal Back closes it
         html = _main(c)
         self.assertNotIn("Band criteria", html)                                          # no Self Rate / Band criteria buttons
-        self.assertNotIn('role="tablist"', html)                                         # no Learning / Earning / Contribution tabs
+        self.assertNotIn('aria-label="Goal sections"', html)                             # no Learning / Earning / Contribution tabs
         self.assertNotIn("cyp-sel", html)                                                # no year / cycle dropdowns on the index page: they are on the main page
         self.assertNotIn("ei-back", html)
         c.handle_event("go_back", "{}")
@@ -348,7 +358,7 @@ class TestPhase3QualityIndex(Base):
         html = _main(c)
         self.assertNotIn("ei-chip", html)                                                # no year / cycle chips beside the title
         self.assertNotIn("cyp-sel", html)                                                # no dropdowns on the index page (the main Set Goals page has them)
-        self.assertNotIn('class="cyp-chip', html)                                        # no Active chip on an index page: only the bold stars at the top right
+        self.assertNotIn('class="cyp-chip', html)                                        # no Active chip on an index page: only the bold points at the top right
         self.assertIn("<th>Vs target</th>", html)
         self.assertEqual(html.count("Not entered yet"), 4)                               # Jun - Sep are still empty
         self.assertIn("Slightly below target", html)                                     # Apr: 1.33 of 1.8 = 74 %
@@ -382,9 +392,56 @@ class TestPhase3QualityIndex(Base):
         mgr.handle_event("select_reportee", NISHA)
         mgr.handle_event("select_reportee_tab", "earning")
         mgr.handle_event("select_reportee_earning_index", json.dumps({"value": "QI"}))
+        mgr.handle_event("qi_select_period", "1")
         html = _main(mgr)
         self.assertGreaterEqual(len(re.findall(r'class="ei-rate( is-on)?"', html)), 10)
-        self.assertIn("qi_rate", html)
+        self.assertIn("rateQi(", html)                                                   # one Save button rates together with the justification note
+        self.assertIn('id="qi-rnote-1"', html)
+
+
+    def test_cosmonaut_sees_waiting_then_the_rating_with_the_managers_note(self):
+        cid, cyc = _cycle()
+        c = _login(NISHA)
+        c.handle_event("qi_submit", json.dumps({"period": 1, "note": "hello"}))
+        c.handle_event("nav_cosmonaut", "c_goals")
+        c.handle_event("select_goals_tab", "earning")
+        c.handle_event("select_earning_index", json.dumps({"value": "QI"}))
+        c.handle_event("qi_select_period", "1")
+        self.assertIn("Waiting for rating", _main(c))                                    # until the manager rates
+        sid = ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["id"]
+        _login(_manager_of(NISHA)).handle_event("qi_rate", json.dumps({"submission_id": sid, "rating": 7, "note": "Needs more evidence"}))
+        h = _main(c)
+        self.assertNotIn("Waiting for rating", h.split('class="qi-card')[1])             # the first entry is rated now
+        self.assertIn("Needs more evidence", h)
+        self.assertIn("Note by manager", h)                                              # the manager's note has its own section under the score
+        self.assertIn('aria-label="7 out of 10"', h)                                      # the score ring beside the manager's note
+        _conn().execute("DELETE FROM qi_submissions WHERE cosmonaut_id = ? AND cycle_id = ?", (NISHA, cid))   # leave the class's shared data as it was
+        _conn().commit()
+
+
+    def test_manager_timeline_share_step_and_edit_rating(self):
+        cid, cyc = _cycle()
+        _login(NISHA).handle_event("qi_submit", json.dumps({"period": 1, "note": "hello"}))
+        mgr = _login(_manager_of(NISHA))
+        for a, v in (("nav_cosmonaut", "c_reportees"), ("select_reportee", NISHA), ("select_reportee_tab", "earning")):
+            mgr.handle_event(a, v)
+        mgr.handle_event("select_reportee_earning_index", json.dumps({"value": "QI"}))
+        mgr.handle_event("qi_select_period", "1")
+        h = _main(mgr)
+        for step in (">Received<", ">Rate<", ">Note<", ">Share<"):                        # the manager's own steps
+            self.assertIn(step, h)
+        self.assertNotIn(">Document<", h.split('class="qi-rail"')[1].split("</ol>")[0])
+        self.assertIn("Share rating", h)                                                  # nothing is shared until this is pressed
+        self.assertNotIn("Edit rating", h)
+        mgr.handle_event("qi_rate", json.dumps({"submission_id": ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["id"], "rating": 9, "note": "Great"}))
+        h = _main(mgr)
+        self.assertIn(">Sent<", h.split('class="qi-rail"')[1].split("</ol>")[0])          # Share reads Sent once shared
+        self.assertIn("Edit rating", h)
+        self.assertIn('id="qi-rform-1" class="qi-rform" hidden', h)                       # the form is behind Edit rating
+        self.assertIn("Update rating", h)
+        self.assertEqual(h.count("<footer class=\"qi-bar\">"), 2)                         # both cards keep their footer
+        _conn().execute("DELETE FROM qi_submissions WHERE cosmonaut_id = ? AND cycle_id = ?", (NISHA, cid))
+        _conn().commit()
 
 
 class TestPhase4ProductivityIndex(Base):
@@ -501,7 +558,7 @@ class TestPhase4ProductivityIndex(Base):
             self.assertIn(needle, html)
         self.assertNotIn("Leave", html)
         self.assertNotIn("pi-miss", html)                                                  # no "Not filled yet" chip list (the orange days show it)
-        self.assertNotIn("pi-mps", html)                                                   # the cosmonaut sees no rating panel (the stars at the top are the result)
+        self.assertNotIn("pi-mps", html)                                                   # the cosmonaut sees no rating panel (the points at the top are the result)
         self.assertNotIn("reporting manager's rating", html)
         self.assertIn("is-missing", html)                                                  # days without a timesheet are orange
         c.handle_event("pi_select_date", json.dumps({"value": "2026-12-03"}))
@@ -582,7 +639,7 @@ class TestPhase4ProductivityIndex(Base):
         modal = mgr.last_rendered_regions["modalHtml"]
         self.assertEqual(modal.count("Not rated yet"), 4)
         self.assertEqual(modal.count('class="pir-pill is-done"'), 2)
-        self.assertIn("7 / 10 stars", modal)                                                # (8 + 6) / 2 = 7
+        self.assertIn("7 / 10 points", modal)                                                # (8 + 6) / 2 = 7
         self.assertEqual({m: r["rating"] for m, r in ei.pi_month_ratings(conn, cid, NISHA).items()}, {1: 8, 3: 6})   # saved in the database
         mgr.handle_event("pi_rate_months", json.dumps({"cosmonaut_id": NISHA, "ratings": {"2": 9, "4": 11}}))       # one wrong value: NOTHING is saved
         self.assertEqual(set(ei.pi_month_ratings(conn, cid, NISHA)), {1, 3})
@@ -717,7 +774,7 @@ class TestPhase5EarningRollup(Base):
         c.handle_event("select_goals_tab", "earning")
         html = _main(c)
         self.assertIn("Earning progress", html)
-        self.assertIn("59.7 of 70 stars", html)
+        self.assertIn("59.7 of 70 points", html)
 
 
 if __name__ == "__main__":

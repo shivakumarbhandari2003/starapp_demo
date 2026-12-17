@@ -1,6 +1,6 @@
 """
-Drawing of the star metrics, shared by the Guardian cycle table and the cosmonaut Dashboard: the red -> yellow -> green gauge (a slim bar, an arrow under it
-pointing at the position and a glass percentage pill under the arrow) and the Extra stars cell. Styles: `.sm-*` in css/components.css.
+Drawing of the point metrics, shared by the Guardian cycle table and the cosmonaut Dashboard: the red -> yellow -> green gauge (a slim bar, an arrow under it
+pointing at the position and a glass percentage pill under the arrow) and the Extra points cell. Styles: `.sm-*` in css/components.css.
 """
 from html import escape
 from typing import Any, Dict, Optional
@@ -20,23 +20,23 @@ def star_color(pct: int) -> str:
 
 
 def star_cell(m: Optional[Dict[str, Any]], label: str) -> str:
-    """One KRA cell: `stars / target stars`, then the gauge (a dash when the band has no target for this metric)."""
+    """One KRA cell: `stars / target points`, then the gauge (a dash when the band has no target for this metric)."""
     if not m or not m.get("target"):
         return f'<div class="sm-cell is-na" title="{escape(label)} does not count for this band"><span class="sm-dash">&ndash;</span></div>'
     actual, target, pct = int(m.get("actual") or 0), int(m["target"]), int(m.get("pct") or 0)
-    shown, extra = min(actual, target), max(0, actual - target)          # 80 stars against a 65 target reads "65 / 65 stars" + "+15 extra"
+    shown, extra = min(actual, target), max(0, actual - target)          # 80 points against a 65 target reads "65 / 65 points" + "+15 extra"
     over = " is-over" if extra else ""
-    more = f'<i class="sm-over" title="{extra} stars above the target">+{extra} extra</i>' if extra else ""
-    return (f'<div class="sm-cell{over}" title="{escape(label)}: {actual} of {target} stars ({pct}%)">'
-            f'<div class="sm-nums"><b>{shown}</b><span>/ {target} stars</span>{more}</div>'
+    more = f'<i class="sm-over" title="{extra} points above the target">+{extra} extra</i>' if extra else ""
+    return (f'<div class="sm-cell{over}" title="{escape(label)}: {actual} of {target} points ({pct}%)">'
+            f'<div class="sm-nums"><b>{shown}</b><span>/ {target} points</span>{more}</div>'
             f'<div class="sm-gauge" role="img" aria-label="{escape(label)} {pct}%" style="--sm-c:{star_color(pct)}">'
             f'<div class="sm-bar"></div><s class="sm-arrow" style="left:{pct}%"></s>'
             f'<em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></div></div>')
 
 
 def extra_stars_cell(extra: Optional[Dict[str, int]]) -> str:
-    """Extra stars earned by reviewing (5 per badge review, 3 per cosmonaut whose project review ended with the badge earned) as a glass card:
-    a gold star chip with the total, and one chip per source with its count and the stars it brought."""
+    """Extra points earned by reviewing (5 per badge review, 3 per cosmonaut whose project review ended with the badge earned) as a glass card:
+    a gold point chip with the total, and one chip per source with its count and the points it brought."""
     e = extra or {}
     stars, br, pr = int(e.get("stars", 0)), int(e.get("badge_reviews", 0)), int(e.get("project_reviews", 0))
     if stars:
@@ -44,8 +44,8 @@ def extra_stars_cell(extra: Optional[Dict[str, int]]) -> str:
                  f'<span class="sx-chip is-project">{get_icon("clipboard", 13)}<b>{pr}</b><span>project{"" if pr == 1 else "s"}</span><em>+{pr * 3}</em></span>')
     else:
         chips = '<span class="sx-chip is-none"><span>No reviews yet</span></span>'
-    return (f'<div class="sm-cell sx{"" if stars else " is-zero"}" title="Extra stars: {stars} ({br} badge reviews x 5, {pr} cosmonauts x 3)">'
-            f'<div class="sx-top"><span class="sx-ico">{get_icon("star", 15)}</span><div class="sx-num"><b>{stars}</b><span>stars</span></div></div>'
+    return (f'<div class="sm-cell sx{"" if stars else " is-zero"}" title="Extra points: {stars} ({br} badge reviews x 5, {pr} cosmonauts x 3)">'
+            f'<div class="sx-top"><span class="sx-ico">{get_icon("points", 15)}</span><div class="sx-num"><b>{stars}</b><span>points</span></div></div>'
             f'<div class="sx-chips">{chips}</div></div>')
 
 
@@ -63,7 +63,7 @@ def describe_star_events(store: Any, events: list) -> list:
 
 
 def stars_tiles_html(st: Dict[str, Any]) -> str:
-    """The cycle stars of one person: Learning, Earning and Contribution on the gauge and the Extra stars card."""
+    """The cycle points of one person: Learning, Earning and Contribution on the gauge and the Extra points card."""
     weights = {k: st[k].get("target", 0) for k in ("learning", "earning", "contribution")}
 
     def tile(title: str, icon: str, weight: str, body: str) -> str:
@@ -74,13 +74,13 @@ def stars_tiles_html(st: Dict[str, Any]) -> str:
         tile("Learning", "book", f'{weights["learning"]}%' if weights["learning"] else "&ndash;", star_cell(st["learning"], "Learning")),
         tile("Earning", "dollar", f'{weights["earning"]}%', star_cell(st["earning"], "Earning")),
         tile("Contribution", "users", f'{weights["contribution"]}%', star_cell(st["contribution"], "Contribution")),
-        tile("Extra stars", "award", "bonus", extra_stars_cell(st["extra"])),
+        tile("Extra points", "award", "bonus", extra_stars_cell(st["extra"])),
     ])
     return f'<div class="db-sts">{tiles}</div>'
 
 
 def render_cycle_progress(store: Any, user: Any) -> str:
-    """'Cycle progress' of the cycle on screen: ONE bar, the same red -> green gauge as the star metrics, filled by the band's weighted result
+    """'Cycle progress' of the cycle on screen: ONE bar, the same red -> green gauge as the point metrics, filled by the band's weighted result
     (Learning + Earning + Contribution, weights from the band's KRA row)."""
     from starapp.cycle_progress import cycle_progress_for
     prog = cycle_progress_for(store, user)

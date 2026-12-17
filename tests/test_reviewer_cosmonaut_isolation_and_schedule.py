@@ -50,7 +50,8 @@ class TestReviewerCosmonautIsolationAndSchedule(unittest.TestCase):
             capability="Data & Machine",
             skill="AI-OS",
             is_published=True,
-            is_allocated=True
+            is_allocated=True,
+            cycle_id=store.get_active_cycle_id()      # a badge belongs to the cycle in force (its mapping is saved and read under it)
         )
         store.save_badge(self.badge)
 
@@ -101,8 +102,7 @@ class TestReviewerCosmonautIsolationAndSchedule(unittest.TestCase):
         self.assertIn("AI-OS Architecture", html_collapsed)
         self.assertIn("4 mapped cosmonauts", html_collapsed)
 
-        # 2. Toggle expand Level 1 card
-        self.app.handle_event("toggle_reviewer_badge_expand", self.badge.id)
+        # 2. The badge card is open by default (a click on it would collapse it)
         html_expanded = self.app.render()
 
         # Check all 4 cadets of Reviewer A are present
@@ -130,7 +130,6 @@ class TestReviewerCosmonautIsolationAndSchedule(unittest.TestCase):
         # 3. Reviewer B logs in: must see strictly 3 cadets, none from cadets_a
         self.app.handle_event("select_demo_account", self.rev_b.id)
         self.app.handle_event("nav_cosmonaut", "c_badge_reviews")
-        self.app.handle_event("toggle_reviewer_badge_expand", self.badge.id)
         html_b = self.app.render()
 
         self.assertIn("2 mapped cosmonauts", html_b)
@@ -146,7 +145,6 @@ class TestReviewerCosmonautIsolationAndSchedule(unittest.TestCase):
         # 1. Start: Reviewer A sees Project Pending & Create Project
         self.app.handle_event("select_demo_account", self.rev_a.id)
         self.app.handle_event("nav_cosmonaut", "c_badge_reviews")
-        self.app.handle_event("toggle_reviewer_badge_expand", self.badge.id)
         html1 = self.app.render()
         self.assertIn("Project pending", html1)
         self.assertIn("Create Project", html1)
@@ -182,7 +180,6 @@ class TestReviewerCosmonautIsolationAndSchedule(unittest.TestCase):
         #    (it was disabled until they submitted); the deliverables themselves are not listed on the card any more
         self.app.handle_event("select_demo_account", self.rev_a.id)
         self.app.handle_event("nav_cosmonaut", "c_badge_reviews")
-        self.app.handle_event("toggle_reviewer_badge_expand", self.badge.id)
         html3 = self.app.render()
         self.assertIn("Deliverables submitted", html3)
         self.assertIn("rv-assess", html3)

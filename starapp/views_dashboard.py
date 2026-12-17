@@ -74,7 +74,7 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
     final_scores = [x["pct"] for x in scores if x["final"]]
     first_attempt_passes = sum(1 for a in guardian_asms if (a.decision or "").lower() in ("approve", "approved") and a.attempt_number == 1)
 
-    # the cycle's stars against the band's targets (Learning, Earning, Contribution gap) and the extra stars earned by reviewing
+    # the cycle's points against the band's targets (Learning, Earning, Contribution gap) and the extra points earned by reviewing
     from starapp.cycles import compute_star_metrics
     stars = compute_star_metrics(cid, [{"user_id": uid, "band_code": getattr(user, "band", "B1"), "badges_earned": states["earned"]}], store)[uid]
     summary = store.goal_summary(uid)
@@ -130,7 +130,7 @@ PROGRESS_KINDS = (("learning", "Learning"), ("earning", "Earning"), ("contributi
 
 
 def _progress_block(num: str, sub: str, pct: int, rows: List[Tuple[str, int, int, str]]) -> str:
-    """The Global progress body: figure + caption, the star gauge, then one aligned row per part (name, bar, `done / total`)."""
+    """The Global progress body: figure + caption, the point gauge, then one aligned row per part (name, bar, `done / total`)."""
     gauge = (f'<div class="sm-gauge gp-gauge" role="img" aria-label="Global progress {pct}%" style="--sm-c:{star_color(pct)}"><div class="sm-bar"></div>'
              f'<s class="sm-arrow" style="left:{pct}%"></s><em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></div>')
     body = "".join(f'<div class="gp-row"><span class="gp-name" title="{escape(n)}">{escape(n)}</span><div class="gp-bar"><i style="width:{_pct(d, t)}%"></i></div>'
@@ -162,7 +162,7 @@ def _goal_progress(store: Any, user_id: str, kind: str) -> str:
             fmt = lambda v: int(v) if float(v) == int(v) else round(float(v), 1)          # noqa: E731
             ri = next((i for i in bd["items"] if i["key"] == "RI"), None)
             bits = f' &middot; RI target {ri["target"]:g}, average {ri["avg"]:.2f}' if (ri and ri["target"] is not None and ri["avg"] is not None) else (f' &middot; RI target {ri["target"]:g}' if (ri and ri["target"] is not None) else "")
-            return _progress_block(f'{fmt(bd["pts"])} / {bd["weight"]}', f'earning stars &middot; {escape(getattr(cyc, "name", "") or "")}{bits}', bd["pct"],
+            return _progress_block(f'{fmt(bd["pts"])} / {bd["weight"]}', f'earning points &middot; {escape(getattr(cyc, "name", "") or "")}{bits}', bd["pct"],
                                    [(_ei.INDEX_LABELS[i["key"]], fmt(i["pts"]), i["weight"], "") for i in bd["items"]])
         rows = conn.execute(
             "SELECT COALESCE(c.name, g.cycle_id), COUNT(*), SUM(CASE WHEN g.status = 'accepted' THEN 1 ELSE 0 END) FROM cosmonaut_goals g LEFT JOIN performance_cycles c ON c.id = g.cycle_id "
@@ -215,8 +215,8 @@ def _empty(text: str) -> str:
 # page
 # ------------------------------------------------------------------------------------------------------------------------------------------
 def _stars_panel(d: Dict[str, Any]) -> str:
-    """Cycle stars: Learning, Earning and Contribution against the band's targets on the red -> yellow -> green gauge, and the Extra stars from reviewing."""
-    return _panel("Cycle stars", "star", stars_tiles_html(d["stars"]), "is-full")
+    """Cycle stars: Learning, Earning and Contribution against the band's targets on the red -> yellow -> green gauge, and the Extra points from reviewing."""
+    return _panel("Cycle points", "points", stars_tiles_html(d["stars"]), "is-full")
 
 
 def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "", progress_kind: str = "learning") -> str:
@@ -242,7 +242,7 @@ def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "", pr
         _kpi("layers", "Badges allocated", str(d["allocated"]), "blue"),
         _kpi("award", "Badges earned", str(st["earned"]), "green"),
         _kpi("analytics", "Average score", avg, "violet"),
-        _kpi("star", "Goal points", f"{g['points']}<small> / {g['possible']}</small>", "amber"),
+        _kpi("points", "Goal points", f"{g['points']}<small> / {g['possible']}</small>", "blue"),
         _kpi("target", "First-try passes", str(d["first_attempt"]), "cyan"),
         _kpi("clock", "In review", str(st["in_review"]), "orange" if st["in_review"] else "slate"),
     ])

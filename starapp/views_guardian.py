@@ -5537,7 +5537,7 @@ def _candidate_role_sublabel(row: Dict[str, Any]) -> str:
 
 
 def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]]) -> str:
-    """The Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars) with the stars each one asks for."""
+    """The Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars) with the points each one asks for."""
     bands = sorted(weights)
     groups: List[Tuple[str, Dict[str, int]]] = []
     for b in bands:                                           # consecutive bands with the same split share a column: B2-B3, B4-B5
@@ -5553,7 +5553,7 @@ def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]]) -> str:
             return '<td class="mt-na"><b>&mdash;</b></td>'
         n = pct / 10
         unit = lambda word: word if n == 1 else word + "s"                      # noqa: E731
-        sub = {"learning": f"{pct} stars &middot; {n:g} {unit('badge')}", "earning": f"{pct} stars &middot; {n:g} {unit('goal')}", "contribution": f"{pct} point{'s' if pct != 1 else ''}"}[kra]
+        sub = {"learning": f"{pct} points &middot; {n:g} {unit('badge')}", "earning": f"{pct} points &middot; {n:g} {unit('goal')}", "contribution": f"{pct} point{'s' if pct != 1 else ''}"}[kra]
         return f'<td><b>{pct}%</b><span>{sub}</span></td>'
 
     rows = "".join(f'<tr><th scope="row">{label}</th>{"".join(cell(g[1], kra) for g in groups)}</tr>'
@@ -5568,7 +5568,7 @@ def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]]) -> str:
         </div>
         <div class="mt-table-wrap">
             <table class="mt-table mt-extra">
-                <thead><tr><th>Extra stars</th><th>Stars</th></tr></thead>
+                <thead><tr><th>Extra points</th><th>Points</th></tr></thead>
                 <tbody>
                     <tr><th scope="row">Badge review completed</th><td><b>5</b><span>per badge reviewed</span></td></tr>
                     <tr><th scope="row">Project review, badge earned</th><td><b>3</b><span>per cosmonaut</span></td></tr>
@@ -5838,7 +5838,7 @@ def render_guardian_cycles_view(
                             <th>Learning</th>
                             <th>Earning</th>
                             <th>Contribution</th>
-                            <th>Extra stars</th>
+                            <th>Extra points</th>
                             {"<th>Band progress</th>" if show_promote else ""}
                         </tr>
                     </thead>
@@ -6052,7 +6052,7 @@ def render_cycle_end_confirm_modal(cycle: Any, members: int, badges_earned: int,
         <ul class="cy-warn-list">
             <li><b>{members}</b> people get their appraisal saved (scores, tier, hike and promotion).</li>
             <li><b>{badges_earned}</b> badge{"s" if badges_earned != 1 else ""} earned in this cycle stay on record.</li>
-            <li>Badges, reviews, goals, points and stars of this cycle stay in its history and can still be viewed.</li>
+            <li>Badges, reviews, goals and points of this cycle stay in its history and can still be viewed.</li>
         </ul>
         <p class="cy-warn-text">The cycle becomes <b>Archived</b> and read-only, and each person is notified of their result. Afterwards use <b>New Cycle</b> to create the next one.</p>
         <div class="cy-new-foot">
@@ -6071,11 +6071,11 @@ def render_cycle_candidate_detail_modal(
     events: Optional[List[Dict[str, Any]]] = None,
     extra_html: str = "",
 ) -> str:
-    """One person's cycle stars and nothing else: Learning, Earning and Contribution against the band's targets (stars above a target are shown as
-    "target / target + N extra"), then the badge review stars and the project review stars with what earned them."""
+    """One person's cycle points and nothing else: Learning, Earning and Contribution against the band's targets (stars above a target are shown as
+    "target / target + N extra"), then the badge review points and the project review points with what earned them."""
     events = events or []
     if not stars:
-        return '<div class="cd"><div class="db-evs is-none">No star data for this cycle.</div></div>'
+        return '<div class="cd"><div class="db-evs is-none">No point data for this cycle.</div></div>'
     weights = {k: stars[k].get("target", 0) for k in ("learning", "earning", "contribution")}
 
     def metric(title: str, icon: str, key: str) -> str:
@@ -6095,12 +6095,12 @@ def render_cycle_candidate_detail_modal(
             when = f'<span class="gl-chip">{get_icon("calendar", 12)} {escape(e["at"])}</span>' if e.get("at") else ""
             return (f'<div class="asm-tree-cosmo-branch is-accepted"><span class="asm-elbow" aria-hidden="true"></span><div class="cg-card">'
                     f'<div class="gl-item-main"><div class="gl-item-title">{name}</div><div class="gl-chips">{chips}{when}</div></div>'
-                    f'<div class="cg-side"><span class="cg-pts is-earned">+{e["stars"]} <small>stars</small></span></div></div></div>')
+                    f'<div class="cg-side"><span class="cg-pts is-earned">+{e["stars"]} <small>points</small></span></div></div></div>')
 
         tree = (f'<div class="cd-tree"><div class="rv-tree is-flat"><div class="asm-tree-cosmo-list cg-tree">{"".join(item(e) for e in items)}</div></div></div>'
                 if items else '<div class="db-evs is-none">Nothing yet.</div>')
         return (f'<section class="cd-sec"><div class="cd-sec-head"><span class="cd-sec-ico">{get_icon(icon, 16)}</span><h4>{title}</h4><span class="cd-sec-hint">{hint}</span></div>'
-                f'<div class="cd-sec-body"><div class="cd-rs-top"><span class="cd-rs-ico">{get_icon("star", 20)}</span><div class="cd-rs-num"><b>{count * per}</b><span>stars</span></div>'
+                f'<div class="cd-sec-body"><div class="cd-rs-top"><span class="cd-rs-ico">{get_icon("points", 20)}</span><div class="cd-rs-num"><b>{count * per}</b><span>points</span></div>'
                 f'<em class="cd-rs-count">{count} {unit}{"" if count == 1 else "s"}</em></div>{tree}</div></section>')
 
     ex = stars.get("extra", {})
@@ -6112,8 +6112,8 @@ def render_cycle_candidate_detail_modal(
         </div>
         <div class="cd-three">{metric("Learning", "book", "learning")}{metric("Earning", "dollar", "earning")}{metric("Contribution", "users", "contribution")}</div>
         <div class="cd-two">
-            {review_card("Badge review stars", "award", "5 stars per badge review", int(ex.get("badge_reviews", 0)), "badge review", 5, "badge_review")}
-            {review_card("Project review stars", "clipboard", "3 stars per cosmonaut who earned the badge", int(ex.get("project_reviews", 0)), "project", 3, "project_review")}
+            {review_card("Badge review points", "award", "5 points per badge review", int(ex.get("badge_reviews", 0)), "badge review", 5, "badge_review")}
+            {review_card("Project review points", "clipboard", "3 points per cosmonaut who earned the badge", int(ex.get("project_reviews", 0)), "project", 3, "project_review")}
         </div>
         {extra_html}
     </div>
@@ -6124,7 +6124,7 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
                                       targets: Optional[Dict[str, int]] = None, criteria: Optional[List[str]] = None) -> str:
     """
     Guardian > Contribution: everybody who sets goals, band by band from B1 to B6 (inside a band the most points first): rank in the band, band, name,
-    contributions taken, completed (approved by their manager), the points earned and, for EVERY criteria, the stars gained out of the band's
+    contributions taken, completed (approved by their manager), the points earned and, for EVERY criteria, the points gained out of the band's
     Contribution target (B1 5, B2-B3 10, B4-B5 20, B6 30). Filter by band, search by name; 25 rows at a time.
     """
     bands = ["B1", "B2", "B3", "B4", "B5", "B6"]
@@ -6155,21 +6155,21 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
     palette = ["#7c3aed", "#2563eb", "#10b981", "#f59e0b", "#dc2626", "#0891b2"]
 
     def cats(r: Dict[str, Any]) -> str:
-        """The metric: total stars against the band's target, then one line per criteria with the stars gained from it and its share of the target."""
+        """The metric: total points against the band's target, then one line per criteria with the points gained from it and its share of the target."""
         target = int(targets.get(r["band"], 0) or 0)
         got = {x["criteria"]: int(x["points"]) for x in r["categories"]}
         total = sum(got.values())
         shown_total, extra = (min(total, target), max(0, total - target)) if target else (total, 0)
         more = f'<i class="sm-over">+{extra} extra</i>' if extra else ""
         pct_pill = f'<em class="cc-crit-pct">{min(100, round(total * 100 / target))}%</em>' if target else ""
-        head = (f'<div class="cc-crit-head"><div class="cc-crit-total"><b>{shown_total}</b><span>/ {target} stars</span>{more}</div>{pct_pill}</div>' if target
+        head = (f'<div class="cc-crit-head"><div class="cc-crit-total"><b>{shown_total}</b><span>/ {target} points</span>{more}</div>{pct_pill}</div>' if target
                 else f'<div class="cc-crit-head"><div class="cc-crit-total"><b>{total}</b><span>points</span></div></div>')
         chosen = {x["criteria"]: x for x in r.get("selected", [])}
         order = [c for c in criteria if c in chosen] + [c for c in chosen if c not in criteria]
         lines = "".join(
             f'<div class="cc-cr"><span class="cc-cr-dot" style="background:{palette[criteria.index(c) % len(palette)] if c in criteria else palette[0]}"></span>'
             f'<span class="cc-cr-nm" title="{escape(c)}">{escape(c)}</span>'
-            f'<span class="cc-cr-val"><b>{chosen[c]["completed_points"]}</b><span>/ {chosen[c]["selected_points"]} stars</span></span></div>' for c in order)
+            f'<span class="cc-cr-val"><b>{chosen[c]["completed_points"]}</b><span>/ {chosen[c]["selected_points"]} points</span></span></div>' for c in order)
         if not lines:
             lines = '<div class="cc-cr-none">No contribution goals selected</div>'
         return f'<div class="cc-crit">{head}<div class="cc-crit-list">{lines}</div></div>'
@@ -6204,7 +6204,7 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
         </div>
         <div class="cc-table-wrap">
             <table class="cc-table">
-                <thead><tr><th class="cc-num">#</th><th>Band</th><th>Name</th><th class="cc-num">Contributions taken</th><th class="cc-num">Completed</th><th class="cc-num">Points</th><th>Criteria stars</th></tr></thead>
+                <thead><tr><th class="cc-num">#</th><th>Band</th><th>Name</th><th class="cc-num">Contributions taken</th><th class="cc-num">Completed</th><th class="cc-num">Points</th><th>Criteria points</th></tr></thead>
                 <tbody>{body}</tbody>
             </table>
         </div>
@@ -6265,7 +6265,7 @@ def render_contribution_option_modal(opt: Optional[Dict[str, Any]], criteria: Li
             <datalist id="co-criteria-list">{datalist}</datalist>
             <label class="sd-row sd-link" for="co-name"><span class="sd-ico is-dark">{get_icon("target", 22)}</span>
                 <span class="sd-row-txt"><b>Contribution</b><input id="co-name" name="name" class="sd-input" type="text" maxlength="80" required value="{escape(opt['name']) if opt else ''}" placeholder="e.g. Knowledge Sharing" autocomplete="off"></span></label>
-            <label class="sd-row sd-link" for="co-points"><span class="sd-ico is-dark">{get_icon("star", 22)}</span>
+            <label class="sd-row sd-link" for="co-points"><span class="sd-ico is-dark">{get_icon("points", 22)}</span>
                 <span class="sd-row-txt"><b>Points</b><input id="co-points" name="points" class="sd-input" type="number" min="1" max="50" step="1" required value="{opt['points'] if opt else ''}" placeholder="1 to 50"></span></label>
             <label class="cc-modal-check"><input type="checkbox" name="active"{' checked' if (not opt or opt['active']) else ''}><span>Available to cosmonauts</span></label>
             <p class="cc-modal-note">Contributions already picked keep the points they were picked with.</p>

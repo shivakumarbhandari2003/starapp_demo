@@ -7,7 +7,7 @@ from starapp.app import StarAppController
 from starapp.cycles import compute_star_metrics
 from starapp.storage import store
 
-IMAGE_TABLE = {"B1": (65, 30, 5), "B2": (40, 50, 10), "B3": (40, 50, 10), "B4": (10, 70, 20), "B5": (10, 70, 20), "B6": (0, 70, 30)}
+IMAGE_TABLE = {"B1": (65, 30, 5), "B2": (40, 40, 20), "B3": (40, 40, 20), "B4": (10, 70, 20), "B5": (10, 70, 20), "B6": (0, 70, 30)}   # the owner's table (database.KRA_SEED)
 
 
 def _login(uid):
@@ -76,7 +76,7 @@ class TestStarCalculation(StarCase):
     def test_contribution_for_a_later_band_is_a_share_of_its_own_target(self):
         _accept_goals("m_b2_1", "contribution", 1, points=4)
         m = self.metrics("B2", uid="m_b2_1")["contribution"]
-        self.assertEqual((m["actual"], m["target"], m["pct"]), (4, 10, 40))
+        self.assertEqual((m["actual"], m["target"], m["pct"]), (4, 20, 20))
 
     def test_everything_starts_at_zero_and_extra_stars_too(self):
         r = self.metrics("B1", badges=2)
@@ -106,15 +106,15 @@ class TestCandidateTableAndMetricsDialog(StarCase):
 
     def test_table_shows_only_name_and_the_star_metrics(self):
         h = self.page()
-        for col in (">Candidate<", ">Learning<", ">Earning<", ">Contribution<", ">Extra stars<"):
+        for col in (">Candidate<", ">Learning<", ">Earning<", ">Contribution<", ">Extra points<"):
             self.assertIn(col, h)
         for gone in ("Learner Progress", "Reviewer Activity", "Composite &amp; Tier", ">Total stars<"):
             self.assertNotIn(gone, h)
-        self.assertIn("/ 65 stars", h)                                                   # a B1 candidate's Learning target
+        self.assertIn("/ 65 points", h)                                                   # a B1 candidate's Learning target
         self.assertIn("sm-bar", h)
         self.assertIn("sm-tag", h)                                                       # the glass percentage pill above the bar
         self.assertIn("sm-arrow", h)
-        self.assertIn("/ 5 stars", h)                                                    # a B1 candidate's Contribution target, shown as 0 on the same bar
+        self.assertIn("/ 5 points", h)                                                    # a B1 candidate's Contribution target, shown as 0 on the same bar
 
     def test_metrics_button_sits_beside_the_band_dropdown(self):
         h = self.page()
@@ -126,7 +126,7 @@ class TestCandidateTableAndMetricsDialog(StarCase):
         self.g.handle_event("open_cycle_metrics_modal", "{}")
         self.g.render()
         h = self.g.last_rendered_regions["modalHtml"]
-        for part in ("Metrics", "B2&ndash;B3", "B4&ndash;B5", "65%", "30%", "5%", "40%", "50%", "10%", "70%", "20%", "30 points", "6.5 badges", "1 badge<", "Badge review completed", "Project review, badge earned"):
+        for part in ("Metrics", "B2&ndash;B3", "B4&ndash;B5", "65%", "30%", "5%", "40%", "10%", "70%", "20%", "30 points", "6.5 badges", "1 badge<", "Badge review completed", "Project review, badge earned"):
             self.assertIn(part, h)
         for gone in ("Every cycle is worth", "0% of the target", "mt-legend", "sum to 100% per band"):
             self.assertNotIn(gone, h)                                                        # the dialog is just the table
@@ -149,13 +149,13 @@ class TestCandidatePopupAndOverTarget(StarCase):
     def test_stars_above_the_target_read_as_target_of_target_plus_extra(self):
         from starapp.star_ui import star_cell
         html = star_cell({"actual": 80, "target": 65, "pct": 100, "over": True}, "Learning")
-        self.assertIn("<b>65</b><span>/ 65 stars</span>", html)
+        self.assertIn("<b>65</b><span>/ 65 points</span>", html)
         self.assertIn("+15 extra", html)
         self.assertNotIn("+0 extra", star_cell({"actual": 20, "target": 65, "pct": 31, "over": False}, "Learning"))
 
     def test_popup_shows_only_the_three_metrics_and_the_two_review_sections(self):
         h = self.popup("m_b2_4")
-        for part in ("Learning", "Earning", "Contribution", "Badge review stars", "Project review stars", "/ 40 stars", "/ 50 stars", "/ 10 stars"):
+        for part in ("Learning", "Earning", "Contribution", "Badge review points", "Project review points", "/ 40 points", "/ 20 points"):
             self.assertIn(part, h)
         for gone in ("Appraisal", "Rubric", "As reviewer", "As cosmonaut", "Base salary", "Promotion band", "Scores", "Save appraisal"):
             self.assertNotIn(gone, h)
@@ -166,8 +166,8 @@ class TestCandidatePopupAndOverTarget(StarCase):
         store.db.conn.commit()
         store.sync_star_events()
         h = self.popup("m_b2_4")
-        self.assertIn("5 stars per badge review", h)
-        self.assertIn("3 stars per cosmonaut who earned the badge", h)
+        self.assertIn("5 points per badge review", h)
+        self.assertIn("3 points per cosmonaut who earned the badge", h)
         self.assertIn("asm-elbow", h)                                                    # the connected-dot tree of the goal pages
         self.assertIn("cg-card", h)
         self.assertIn(store.get_badge(badge).title, h)                                   # the badge NAME, not only its code

@@ -12,7 +12,7 @@ Every band has ONE KPI per index (B1 has no RI), each worth a fixed share of the
 * QI - the cosmonaut sends one note / image / document in each of 12 fixed periods of the cycle (late is allowed); the reporting manager rates each 1-10;
   progress = average rating / 10 x the band's QI share. A period nobody submitted or rated is empty (null) and is not in the average.
 * PI - the cosmonaut fills one timesheet per day (several rows: work type, hours as a number, note) - any past day of the cycle, never a future one; the manager only reads it; each month of the cycle the reporting manager gives
-  one rating 1-10 and the AVERAGE of the monthly ratings is the index's stars; progress = rating / 10 x the band's PI share.
+  one rating 1-10 and the AVERAGE of the monthly ratings is the index's points; progress = rating / 10 x the band's PI share.
 
 Everything here works on a sqlite connection, so the controller, the views, the tests and the demo-data script share one set of rules.
 """

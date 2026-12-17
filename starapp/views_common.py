@@ -6,7 +6,7 @@ Reusable UI templates for liquid-glass containers, marksheets, timelines, and na
 
 import html
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from starapp.models import AssessmentMarksheet, BadgeTimeline, Badge, Notification, User, LearningMaterial, DEFAULT_PASS_MARK
 
 
@@ -51,6 +51,9 @@ ICON_SVGS = {
     "medal_1": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><circle cx="12" cy="8" r="6" fill="#FFD700" fill-opacity="0.25"></circle><path d="M12 2l2.5 5 5.5.8-4 3.9.9 5.3-4.9-2.6-4.9 2.6.9-5.3-4-3.9 5.5-.8z" fill="#FFD700"></path><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>',
     "medal_2": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="#8A9BA8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><circle cx="12" cy="8" r="6" fill="#C0C0C0" fill-opacity="0.25"></circle><path d="M12 2l2.5 5 5.5.8-4 3.9.9 5.3-4.9-2.6-4.9 2.6.9-5.3-4-3.9 5.5-.8z" fill="#C0C0C0"></path><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>',
     "medal_3": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="#A97142" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><circle cx="12" cy="8" r="6" fill="#CD7F32" fill-opacity="0.25"></circle><path d="M12 2l2.5 5 5.5.8-4 3.9.9 5.3-4.9-2.6-4.9 2.6.9-5.3-4-3.9 5.5-.8z" fill="#CD7F32"></path><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>',
+    "chat": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>',
+    "upload": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4 4 0 0 1 0 8.5"/><path d="M12 12v8M9 15l3-3 3 3"/></svg>',
+    "points": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><path d="M12 2.5l8.5 4.9v9.2L12 21.5l-8.5-4.9V7.4z"/><path d="M12 7.7l3.8 2.2v4.2L12 16.3l-3.8-2.2V9.9z" fill="currentColor" fill-opacity=".28"/><path d="M12 2.5v5.2M20.5 7.4l-4.7 2.5M20.5 16.6l-4.7-2.5M12 21.5v-5.2M3.5 16.6l4.7-2.5M3.5 7.4l4.7 2.5"/></svg>',
     "star": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
     "flag": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
     "flash": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>',
@@ -782,13 +785,27 @@ def hoist_page_title(main_html: str, max_offset: int = 1600):
     return main_html[:m.start()] + new_tag + main_html[m.end():], text
 
 
-def render_global_back_bar(title: str = "") -> str:
-    """Universal top strip: the page title (when the view provides one) on the left, the Back button on the right."""
+def render_global_back_bar(title: str = "", crumbs: Optional[List[Tuple[str, Optional[Tuple[str, str]]]]] = None) -> str:
+    """Universal top strip: the page title - or, on a page with levels, the breadcrumb trail (`starapp.breadcrumbs`) - on the left, the Back button on the right."""
     pillar = " is-pillar-title" if title.strip() in ("Learning", "Earning", "Contribution") else ""      # the three Guardian pillar pages: a larger title
-    title_html = (
-        f'<div class="app-strip-title{pillar}" aria-hidden="true" title="{html.escape(title, quote=True)}">{html.escape(title)}</div>'
-        if title else ""
-    )
+    if crumbs and len(crumbs) > 1:
+        items = []
+        for i, (label, action) in enumerate(crumbs):
+            last = i == len(crumbs) - 1
+            sep = f'<li class="app-crumb-sep" aria-hidden="true">{get_icon("chevron_right", 24)}</li>' if i else ""
+            if action and not last:
+                node = (f'<button type="button" class="app-crumb is-link" title="{html.escape(label, quote=True)}" '
+                        f"onclick=\"window.StarAppBridge.dispatchAction('{html.escape(action[0], quote=True)}', '{html.escape(action[1], quote=True)}')\">{html.escape(label)}</button>")
+            else:
+                cur = ' aria-current="page"' if last else ""
+                node = f'<span class="app-crumb{" is-current" if last else ""}" title="{html.escape(label, quote=True)}"{cur}>{html.escape(label)}</span>'
+            items.append(f"{sep}<li>{node}</li>")
+        title_html = f'<nav class="app-strip-title app-crumbs" aria-label="Breadcrumb"><ol>{"".join(items)}</ol></nav>'
+    else:
+        title_html = (
+            f'<div class="app-strip-title{pillar}" aria-hidden="true" title="{html.escape(title, quote=True)}">{html.escape(title)}</div>'
+            if title else ""
+        )
     return f"""
     <div class="app-back-strip">
         {title_html}

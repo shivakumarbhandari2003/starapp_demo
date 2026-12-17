@@ -3571,7 +3571,7 @@ def _goal_meta_chips(g: Dict[str, Any]) -> List[str]:
     """A contribution goal shows its criteria and the points it is worth (taken from the Guardian's list when it was picked)."""
     if not g.get("catalog_id"):
         return []
-    return [_goal_chip(g.get("criteria", ""), "", "layers"), _goal_chip(f"{g.get('point_value', 0)} points", "is-points", "star")]
+    return [_goal_chip(g.get("criteria", ""), "", "layers"), _goal_chip(f"{g.get('point_value', 0)} points", "is-points", "points")]
 
 
 def _goal_power_chips(g: Dict[str, Any]) -> List[str]:
@@ -3603,7 +3603,7 @@ _CTB_ICON = {"Outcome Driven Capacity Enablement": "users", "Sales Enablement": 
 
 
 def _goal_tree_parent(title: str, gs: List[Dict[str, Any]], branches: str, to_review: int = 0) -> str:
-    """One section (a contribution criteria) as an accordion card: an icon tile, the section's name, "n of m done  earned / possible stars" with a small progress
+    """One section (a contribution criteria) as an accordion card: an icon tile, the section's name, "n of m done  earned / possible points" with a small progress
     track, and its goals below on the connected-dot tree - one slim line per goal (name, stars, state); the note, who approved, the dates and the file open on click."""
     earned = sum(x.get("points", 0) for x in gs if x["status"] == "accepted")
     possible = sum(x.get("point_value", 0) for x in gs)
@@ -3611,10 +3611,10 @@ def _goal_tree_parent(title: str, gs: List[Dict[str, Any]], branches: str, to_re
     pct = round(done * 100 / len(gs)) if gs else 0
     review = f'<span class="ctb-review" title="{to_review} to review"><b>{to_review}</b> to review</span>' if to_review else ""
     return f"""
-        <details class="ctb-sec cg-parent" open>
+        <details class="ctb-sec cg-parent">
             <summary class="ctb-sh"><span class="lgl-pw">{get_icon(_CTB_ICON.get(title, "layers"), 22)}</span>
                 <span class="ctb-name" role="heading" aria-level="4">{escape(title)}</span>{review}
-                <span class="lgl-prog{" is-all" if gs and done == len(gs) else ""}" title="{done} of {len(gs)} goals done"><b>{done} of {len(gs)} done</b><span class="ctb-sv">{earned} / {possible} stars</span>
+                <span class="lgl-prog{" is-all" if gs and done == len(gs) else ""}" title="{done} of {len(gs)} goals done"><b>{done} of {len(gs)} done</b><span class="ctb-sv">{earned} / {possible} points</span>
                     <span class="lgl-pbar" aria-hidden="true"><i style="width:{pct}%"></i></span></span>
                 <span class="lgl-chev">{get_icon("chevron_down", 16)}</span></summary>
             <div class="ctb-body"><div class="ctb-tree">{branches}</div></div>
@@ -3622,11 +3622,11 @@ def _goal_tree_parent(title: str, gs: List[Dict[str, Any]], branches: str, to_re
 
 
 def _ctb_node(g: Dict[str, Any], time_chip: str, chips: List[str], side: str) -> str:
-    """One goal on the section's connected-dot tree: the line shows the goal, its stars and its state; the details open on click and lose nothing."""
+    """One goal on the section's connected-dot tree: the line shows the goal, its points and its state; the details open on click and lose nothing."""
     st = g["status"]
     earned = st == "accepted"
-    stars = (f'<span class="ctb-stars{" is-earned" if earned else ""}" title="{"Stars earned" if earned else "Stars when approved"}">'
-             f'{"+" if earned else ""}{g.get("points") if earned else g.get("point_value", 0)} stars</span>')
+    stars = (f'<span class="ctb-stars{" is-earned" if earned else ""}" title="{"Points earned" if earned else "Points when approved"}">'
+             f'{"+" if earned else ""}{g.get("points") if earned else g.get("point_value", 0)} points</span>')
     return f"""
             <div class="ctb-node is-{st}">
                 <span class="ctb-elb" aria-hidden="true"></span>
@@ -3670,7 +3670,7 @@ def _manager_goal_acts(g: Dict[str, Any], editable: bool) -> List[str]:
 
 
 def _manager_goal_branch(g: Dict[str, Any], times: Dict[str, Any], editable: bool, mgr_name: str) -> str:
-    """One goal of a reportee on the tree: the line holds its stars and the manager's buttons (or its state); the rest opens on click."""
+    """One goal of a reportee on the tree: the line holds its points and the manager's buttons (or its state); the rest opens on click."""
     chips = _goal_power_chips(g) + _goal_status_chips(g, mgr_name, points_in_chip=False) + _goal_date_chips(g)
     time_chip = ""
     if g.get("catalog_id") and times.get(g["catalog_id"], ({}, 0))[1] > 1:
@@ -3730,7 +3730,7 @@ def _goal_short_status(g: Dict[str, Any], due_txt: str = "", overdue: bool = Fal
     """The one short pill of a goal's line: (text, css class)."""
     st = g["status"]
     if st == "accepted":
-        return f"+{g.get('points', 0)} stars", "is-good"
+        return f"+{g.get('points', 0)} points", "is-good"
     if st == "approved":
         return (f"{'Overdue - ' if overdue else 'Due '}{due_txt}", "is-overdue" if overdue else "is-ok") if due_txt else ("Approved", "is-ok")
     return {"pending": ("Pending approval", "is-wait"), "rejected": ("Rejected", "is-bad"), "completed": ("Not submitted yet", "is-info"),
@@ -3770,7 +3770,7 @@ def _learning_groups(items: List[Dict[str, Any]], mgr_name: str, actions_for: An
         pw_icon = {"Tech": "code", "Domain": "globe", "Leadership": "users"}.get(power, "layers")
         pct = round(done * 100 / len(gs))
         out.append(
-            f'<details class="lgl-group" open><summary class="lgl-gh"><span class="lgl-pw is-{power.lower()}">{get_icon(pw_icon, 22)}</span>'
+            f'<details class="lgl-group"><summary class="lgl-gh"><span class="lgl-pw is-{power.lower()}">{get_icon(pw_icon, 22)}</span>'
             f'<span class="lgl-gn">{power}</span>'
             f'<span class="lgl-prog{" is-all" if done == len(gs) else ""}" title="{done} of {len(gs)} goals done"><b>{done} of {len(gs)} done</b>'
             f'<span class="lgl-pbar" aria-hidden="true"><i style="width:{pct}%"></i></span></span>'
@@ -3810,22 +3810,22 @@ def _goal_tabs(items_by_cat: Dict[str, List[Dict[str, Any]]], active_tab: str, a
 
 
 def _learning_meter(summary: Dict[str, Any], editable: bool) -> str:
-    """Learning tab header: ONLY the points (bold "30 / 40 stars", like the stars of the Earning index page - no colour bar) and, beside it, the Add button
+    """Learning tab header: ONLY the points (bold "30 / 40 points", like the points of the Earning index page - no colour bar) and, beside it, the Add button
     that opens the Add Learning Goal popup. `data-live-sync` makes the page re-ask the server every few seconds, so the bar moves when the manager approves a goal."""
     cat = (summary.get("categories") or {}).get("learning") or {"points": 0, "possible": 0}
     pct = min(100, round(cat["points"] * 100 / cat["possible"])) if cat["possible"] else 0
     add = (f'<button type="button" class="btn-metal lgl-add" onclick="window.StarAppBridge.dispatchAction(\'open_goal_add_modal\', \'{{}}\')">{get_icon("plus", 15)}<span>Add goal</span></button>'
            if editable else "")
-    return (f'<div class="lgl-top" data-live-sync="goals"><div class="lgl-meter" role="status" aria-label="Learning stars {cat["points"]} of {cat["possible"]}" '
-            f'title="Learning stars: {cat["points"]} of {cat["possible"]}"><span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} stars</span></div>{add}</div>')
+    return (f'<div class="lgl-top" data-live-sync="goals"><div class="lgl-meter" role="status" aria-label="Learning points {cat["points"]} of {cat["possible"]}" '
+            f'title="Learning points: {cat["points"]} of {cat["possible"]}"><span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} points</span></div>{add}</div>')
 
 
 def _stars_total(summary: Dict[str, Any], key: str) -> str:
-    """The section header's total at the top right: only the bold "14 / 27 stars" (like Learning and the Earning index pages), no bar."""
+    """The section header's total at the top right: only the bold "14 / 27 points" (like Learning and the Earning index pages), no bar."""
     cat = (summary.get("categories") or {}).get(key) or {"points": 0, "possible": 0}
     label = {"learning": "Learning", "earning": "Earning", "contribution": "Contribution"}.get(key, "")
-    return (f'<div class="lgl-top"><div class="lgl-meter" role="status" aria-label="{label} stars {cat["points"]} of {cat["possible"]}" title="{label} stars: {cat["points"]} of {cat["possible"]}">'
-            f'<span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} stars</span></div></div>')
+    return (f'<div class="lgl-top"><div class="lgl-meter" role="status" aria-label="{label} points {cat["points"]} of {cat["possible"]}" title="{label} points: {cat["points"]} of {cat["possible"]}">'
+            f'<span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} points</span></div></div>')
 
 
 def render_goal_add_modal(manager_name: str) -> str:
@@ -3872,7 +3872,7 @@ def _goal_points_card(summary: Dict[str, Any], key: str = "learning", meter: boo
         return (f'<div class="gl-points{" is-done" if done else ""} gl-pts" role="status" aria-label="{label} points" title="{tip}"><span class="gl-pts-k">{label} points</span>'
                 f'<span class="gl-pts-bar"><i style="width:{pct}%"></i></span><span class="gl-tab-count">{cat["points"]} / {cat["possible"]}</span></div>')
     return (f'<div class="gl-points{" is-done" if done else ""}" role="status" aria-label="{label} points" title="{tip}">'
-            f'<span class="gl-tab-ico">{get_icon("star", 18)}</span><span class="gl-tab-lbl">{label} points</span>'
+            f'<span class="gl-tab-ico">{get_icon("points", 18)}</span><span class="gl-tab-lbl">{label} points</span>'
             f'<span class="gl-tab-count">{cat["points"]} / {cat["possible"]}</span></div>')
 
 
@@ -4141,7 +4141,7 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         idx_page = active_tab == "earning" and 'ei-panel is-detail' in earning_html          # an opened Earning index is a page of its own (like Set Goals)
         if active_tab == "earning" and earning_html:
             content = earning_html
-        else:                                                                                          # the same heading as Set Goals: icon, the section and its bold stars total
+        else:                                                                                          # the same heading as Set Goals: icon, the section and its bold points total
             head = (f'<div class="gl-panel-head ei-head"><span class="gl-panel-ico">{get_icon(icon, 22)}</span>'
                     f'<div class="gl-panel-txt"><div class="gl-panel-title" role="heading" aria-level="3">{escape(label)}</div></div>{_stars_total(summary, active_tab)}</div>')
             ro = "" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>'

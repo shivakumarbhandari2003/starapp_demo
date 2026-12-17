@@ -79,7 +79,7 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
         return
     if action == "qi_select_period":
         try:
-            ctrl.qi_period = max(0, min(ei.QI_PERIODS, int(p.get("value") or 0)))
+            ctrl.qi_period = max(0, min(6, int(p.get("value") or 0)))
         except (TypeError, ValueError):
             ctrl.qi_period = 0
         return
@@ -196,7 +196,6 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
         except ValueError as e:
             return fail(str(e))
         store.mark_dirty()
-        ctrl.qi_period = 0
         ctrl.set_flash("Sent to your reporting manager.", "success")
         mgr = getattr(user, "reporting_manager_id", "") or ""
         if mgr:

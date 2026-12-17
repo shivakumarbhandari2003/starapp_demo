@@ -511,7 +511,7 @@ class TestSetGoalsLayout(Base):
         tabs = h[h.index('<div class="gl-tabs is-seg"'):h.index('class="gl-split')]
         for needle in ("Learning Goals", "Earning Goals", "Contribution Goals"):
             self.assertIn(needle, tabs, needle)
-        self.assertIn("gl-points", h[h.index('class="gl-panel-head"'):])           # the points sit in the panel header
+        self.assertIn("ei-total-val", h[h.index('class="gl-panel-head"'):])         # the bold points total sits in the panel header
         for gone in ("Window open", "1 to 5 for Learning, Earning, Contribution</span>", "bc-rate-note", "Rate this cycle</span>"):
             self.assertNotIn(gone, h, gone)
 
@@ -536,7 +536,7 @@ class TestSetGoalsLayout(Base):
         self.assertLess(h.index('class="gl-panel"'), h.index("gl-split-side"))     # goals on the left, criteria on the right
         self.assertLess(h.index("gl-split-side"), h.index('class="bc-panel"'))
         self.assertIn('aria-pressed="true"', h)
-        self.assertIn("gl-form", h)                                              # the goal form is still there beside the criteria
+        self.assertIn("open_goal_add_modal", h)                                  # the Add goal button is still there beside the criteria
         c.handle_event("toggle_goals_criteria", "{}")
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
@@ -573,14 +573,14 @@ class TestSetGoalsCyclePicker(Base):
         h = _view(c, "c_goals")
         self.assertEqual(c.selected_cycle_id, nxt.id)
         self.assertNotIn("Finish the Signals modules", h)                          # the new cycle starts clean
-        self.assertIn("gl-form", h)
+        self.assertIn("open_goal_add_modal", h)                                    # a goal can be added in the running cycle
         c.handle_event("select_cycle", old)                                        # the dropdown's action
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertEqual(c.selected_cycle_id, old)
         self.assertIn("Finish the Signals modules", h)                             # that cycle's goal is back, in its place
         self.assertIn("view-only", h)
-        self.assertNotIn("gl-form", h)                                             # nothing can be added to an ended cycle
+        self.assertNotIn("open_goal_add_modal", h)                                 # nothing can be added to an ended cycle
         self.assertNotIn("Cycle ended", h)                                         # no chip any more: the dropdown says "(Previous)"
         self.assertIn(f'value="{old}" selected', h)                                              # the cycle dropdown shows the chosen cycle
         self.assertIn("Learning Goals", h)
@@ -588,7 +588,7 @@ class TestSetGoalsCyclePicker(Base):
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertNotIn("Finish the Signals modules", h)
-        self.assertIn("gl-form", h)
+        self.assertIn("open_goal_add_modal", h)
 
     def test_the_points_and_ratings_come_from_the_chosen_cycle(self):
         c = _login(COSMO)

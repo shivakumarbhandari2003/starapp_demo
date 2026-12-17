@@ -60,10 +60,10 @@ class TestPointsPerSection(unittest.TestCase):
             me.render()
             h = me.last_rendered_regions["mainContentHtml"]
             if tab == "learning":                                       # Learning shows the colour bar only
-                self.assertIn(f'title="Learning stars: {text.replace(" / ", " of ")}"', h)
+                self.assertIn(f'title="Learning points: {text.replace(" / ", " of ")}"', h)
                 continue
-            self.assertIn(f'title="{tab.title()} stars: {text.replace(" / ", " of ")}"', h, tab)         # the header total: only the bold "8 / 10 stars"
-            self.assertIn(f'<b>{text.split(" / ")[0]}</b> / {text.split(" / ")[1]} stars', h, tab)
+            self.assertIn(f'title="{tab.title()} points: {text.replace(" / ", " of ")}"', h, tab)         # the header total: only the bold "8 / 10 points"
+            self.assertIn(f'<b>{text.split(" / ")[0]}</b> / {text.split(" / ")[1]} points', h, tab)
         me.handle_event("select_goals_tab", "earning")
         me.render()
         self.assertIn("Earning progress", me.last_rendered_regions["mainContentHtml"])
@@ -75,7 +75,7 @@ class TestPointsPerSection(unittest.TestCase):
         m.handle_event("select_reportee", ME)
         m.handle_event("select_reportee_tab", "contribution")
         m.render()
-        self.assertIn('<b>8</b> / 10 stars', m.last_rendered_regions["mainContentHtml"])
+        self.assertIn('<b>8</b> / 10 points', m.last_rendered_regions["mainContentHtml"])
         m.handle_event("select_reportee_tab", "earning")                                       # Earning: the RI / QI / PI panel, no goal points
         m.render()
         self.assertIn("Earning progress", m.last_rendered_regions["mainContentHtml"])
@@ -116,9 +116,9 @@ class TestGuardianContributionRanking(unittest.TestCase):
         self.assertEqual(order, sorted(order))                                                      # inside a band: most points first
         bands_in_order = re.findall(r'class="cc-band">(B\d)<', body)
         self.assertEqual(bands_in_order, sorted(bands_in_order))                                    # the table runs B1 -> B6
-        for part in ("Criteria stars", "cc-cr", "Sales Enablement", "Cost Deduction", "Outcome Driven Capacity Enablement", 'cc-points">15<', 'cc-rank is-top">1<', 'cc-rank is-top">3<'):
+        for part in ("Criteria points", "cc-cr", "Sales Enablement", "Cost Deduction", "Outcome Driven Capacity Enablement", 'cc-points">15<', 'cc-rank is-top">1<', 'cc-rank is-top">3<'):
             self.assertIn(part, h, part)
-        self.assertIn("/ 5 stars", h)                                                                # a B1's Contribution target
+        self.assertIn("/ 5 points", h)                                                                # a B1's Contribution target
         by_id = {r["id"]: r for r in rows}
         self.assertEqual([x["criteria"] for x in by_id["m_b1_1"]["selected"]], ["Outcome Driven Capacity Enablement"])      # only what Aarav picked
         self.assertEqual(len(by_id["m_b1_2"]["selected"]), 3)
@@ -126,7 +126,7 @@ class TestGuardianContributionRanking(unittest.TestCase):
         self.assertIn("No contribution goals selected", h)
         self.assertNotIn("goals completed", h)                                                       # no per-criteria goal counts, no bars
         self.assertNotIn("cc-cr-bar", h)
-        self.assertIn("/ 8 stars", h)                                                                # completed stars / selected stars
+        self.assertIn("/ 8 points", h)                                                                # completed points / selected points
         self.assertIn("+10 extra", h)                                                                # 15 points against the target of 5 reads 5 / 5 + 10 extra
         g.handle_event("set_contribution_filter", json.dumps({"band": "B1", "q": ""}))
         g.render()

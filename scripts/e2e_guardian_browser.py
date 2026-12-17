@@ -53,6 +53,12 @@ from starapp.app import StarAppController
 from starapp.storage import store
 
 store.reset_to_seed()
+# the script was written for the seeded calendar - cycle_1 (Jul-Dec 2026) running, no rating window yet; pin that whatever cycles the working database holds
+store.db.conn.execute("UPDATE performance_cycles SET status = CASE WHEN id = 'cycle_1' THEN 'active' WHEN end_date < '2026-07-01' THEN 'closed' ELSE 'upcoming' END, "
+                      "closed_at = CASE WHEN id = 'cycle_1' THEN '' ELSE closed_at END, rating_start = CASE WHEN id = 'cycle_1' THEN '' ELSE rating_start END, "
+                      "rating_end = CASE WHEN id = 'cycle_1' THEN '' ELSE rating_end END")
+store.db.conn.commit()
+store.load_from_dict(store.db.export_to_dict(include_blobs=False))
 g = StarAppController()
 g.initialize()
 
@@ -462,36 +468,39 @@ try:
     act("select_demo_account", "m_b1_1")
     click('.sidebar-nav [data-nav-id="c_goals"]')
     check("Set Goals: three section tabs, Learning open first", js("document.querySelectorAll('.gl-tabs .gl-tab').length") == 3 and "Learning Goals" in (js("document.querySelector('.gl-tabs .gl-tab.is-active').innerText") or ""))
+    check("Set Goals: the breadcrumb reads Set Goals > Learning Goals", "Learning Goals" in (js("(document.querySelector('.app-crumbs')||{innerText:''}).innerText") or "") and "Set Goals" in (js("(document.querySelector('.app-crumbs')||{innerText:''}).innerText") or ""))
+    check("Learning goals start collapsed (nothing expanded)", js("document.querySelectorAll('details.lgl-group[open], details.ctb-sec[open]').length") == 0)
     click(".gl-tabs .gl-tab", 1)
-    check("clicking Earning Goals opens that section", "Earning Goals" in (js("document.querySelector('.gl-tab.is-active').innerText") or "") and "No earning goals yet" in body())
-    check("Set Goals: no calendar field, no delete button", not js("!!document.querySelector('.gl-form input[type=date]')") and not js("!!document.querySelector('.gl-del')"))
-    js("(function(){var f=document.querySelector('.gl-form');f.elements['title'].value='Earn B1-SIG-01 with 80%';f.requestSubmit()})()")
-    wait(0.8); settle()
+    check("Earning Goals opens the band's indexes (B1: Quality + Productivity, no Revenue)", "Quality Index" in body() and "Productivity Index" in body() and "Revenue Index" not in body())
+    click(".gl-tabs .gl-tab", 0)
+    click(".lgl-add")
+    check("Add goal opens the dialog with Power + Goal", js("!!document.getElementById('goal-power') && !!document.getElementById('goal-title')"))
+    js("(function(){document.getElementById('goal-power').value='Tech';document.getElementById('goal-title').value='Earn B1-SIG-01 with 80%';window.StarAppBridge.submitGoalAdd()})()")
+    wait(1.0); settle()
     act_cyc = q("SELECT id, end_date FROM performance_cycles WHERE status='active' LIMIT 1")[0]
     g = goal("Earn B1-SIG-01 with 80%")
     check("goal saved as PENDING for the reporting manager, in the active cycle, due at the cycle end",
           g.get("status") == "pending" and g.get("manager_id") == "m_b2_1" and g.get("cycle_id") == act_cyc["id"] and g.get("target_date") == act_cyc["end_date"], g)
-    check("a pending goal shows 'Pending approval' and no Complete button", "Pending approval by" in body() and not js("!!document.querySelector('.gl-complete')"))
+    check("a pending goal shows 'Pending approval' and no Complete button", "Pending approval" in body() and not js("!!document.querySelector('.lgl-btn.is-todo:not(.is-off)')"))
     act("select_demo_account", "m_b2_1")
     check("manager (B2) has a Direct Reports page in the sidebar with a badge", js("!!document.querySelector('.sidebar-nav [data-nav-id=\"c_reportees\"]')") and js("!!document.querySelector('[data-badge-for=\"c_reportees\"]')"))
     click('.sidebar-nav [data-nav-id="c_reportees"]')
-    check("Direct Reports lists the reportees, the first one's window is open", js("document.querySelectorAll('.dr-card').length") >= 1 and js("!!document.querySelector('.dr-window')"))
-    check("Direct Reports: search box, All / Needs attention filter and totals", js("!!document.querySelector('.dr-search input')") and js("document.querySelectorAll('.dr-chip').length") == 2 and "to approve" in (js("document.querySelector('.dr-totals').innerText") or ""))
+    check("Direct Reports opens the first reportee's window with the totals", js("!!document.querySelector('.dr-window')") and "to approve" in body() and "reportees" in body())
+    click(".dr-switch-btn")
+    check("the reportee switcher lists the reportees, with a search box and the All / Needs attention filter", js("document.querySelectorAll('.dr-card').length") >= 1 and js("!!document.querySelector('.dr-search input')") and js("document.querySelectorAll('.dr-chip').length") == 2)
     js("(function(){var f=document.querySelector('.dr-search');f.elements['q'].value='Aarav';f.requestSubmit()})()")
     wait(0.7); settle()
     check("searching narrows the list to the matching reportee and keeps the window", js("document.querySelectorAll('.dr-card').length") == 1 and "Aarav" in (js("document.querySelector('.dr-card').innerText") or ""))
     js("(function(){var f=document.querySelector('.dr-search');f.elements['q'].value='';f.requestSubmit()})()")
     wait(0.7); settle()
     click_text(".dr-card", "Aarav Sharma")
-    click(".gl-tabs .gl-tab", 1)
     check("manager sees the pending goal with Approve / Reject", "Earn B1-SIG-01 with 80%" in body() and "Approve" in body() and "Reject" in body())
     click_text(".gl-actions button", "Approve")
     check("approve saved (approved, by the manager)", goal("Earn B1-SIG-01 with 80%").get("status") == "approved")
     act("select_demo_account", "m_b1_1")
     click('.sidebar-nav [data-nav-id="c_goals"]')
-    click(".gl-tabs .gl-tab", 1)
-    check("the cosmonaut sees 'Approved by' and a Complete button", "Approved by" in body() and js("!!document.querySelector('.gl-complete')"))
-    click(".gl-complete")
+    check("the cosmonaut sees 'Approved by' and a Complete button", "Approved by" in body() and js("!!document.querySelector('.lgl-btn.is-todo:not(.is-off)')"))
+    click(".lgl-btn.is-todo:not(.is-off)")
     check("Complete opens the dialog with Upload file or image + Note", js("!!document.getElementById('goal-complete-form')") and "Upload file or image" in modal() and js("!!document.getElementById('goal-note')"))
     js("document.getElementById('goal-complete-form').requestSubmit()")
     wait(0.5)
@@ -505,7 +514,6 @@ try:
     act("select_demo_account", "m_b2_1")
     click('.sidebar-nav [data-nav-id="c_reportees"]')
     click_text(".dr-card", "Aarav Sharma")
-    click(".gl-tabs .gl-tab", 1)
     check("manager sees the submission with the file and a Review submission button", "Review submission" in body() and "proof.png" in body())
     click_text(".gl-actions button", "Review submission")
     check("verify dialog shows the note, the file and Approve (+10 points) / Return", "Reached 82%" in modal() and "Approve (+10 points)" in modal() and "Return" in modal() and "proof.png" in modal())
@@ -514,17 +522,18 @@ try:
     check("approved: 10 points stored and the goal is completed", g.get("status") == "accepted" and g.get("points") == 10 and not modal().strip(), g)
     act("select_demo_account", "m_b1_1")
     click('.sidebar-nav [data-nav-id="c_goals"]')
-    check("Set Goals page: Completed goal and the Points card 10 / 10", "Completed - approved by" in body() and "gl-points" in body() and js("document.querySelector('.gl-points .gl-tab-count').innerText.replace(/\s+/g,'')") == "10/10")
+    check("Set Goals page: the Completed goal and the Learning points total 10 / ...", "Completed - approved by" in body() and (js("document.querySelector('.lgl-meter .ei-total-val').innerText.replace(/\\s+/g,'')") or "").startswith("10/"))
     # a PDF is viewable inline while the manager reviews it
-    js("(function(){var f=document.querySelector('.gl-form');f.elements['title'].value='Read the DSP handbook';f.requestSubmit()})()")
-    wait(0.8); settle()
+    click(".lgl-add")
+    js("(function(){document.getElementById('goal-power').value='Domain';document.getElementById('goal-title').value='Read the DSP handbook';window.StarAppBridge.submitGoalAdd()})()")
+    wait(1.0); settle()
     act("select_demo_account", "m_b2_1")
     click('.sidebar-nav [data-nav-id="c_reportees"]')
     click_text(".dr-card", "Aarav Sharma")
     click_text(".gl-actions button", "Approve")
     act("select_demo_account", "m_b1_1")
     click('.sidebar-nav [data-nav-id="c_goals"]')
-    click(".gl-complete")
+    click(".lgl-btn.is-todo:not(.is-off)")
     js("(function(){var dt=new DataTransfer();dt.items.add(new File(['%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF'],'handbook.pdf',{type:'application/pdf'}));document.getElementById('goal-proof-file').files=dt.files;document.getElementById('goal-note').value='Read it all'})()")
     js("document.getElementById('goal-complete-form').requestSubmit()")
     wait(1.0); settle()
@@ -572,7 +581,7 @@ try:
     wait(1.0); settle()
     rows = q("SELECT title, point_value, status, detail FROM cosmonaut_goals WHERE cosmonaut_id='m_b1_1' AND category='contribution' ORDER BY title")
     check("two contribution goals saved as pending with the listed points", [(r["title"], r["point_value"], r["status"]) for r in rows] == [("Knowledge Sharing", 2, "pending"), ("Workforce Planning", 8, "pending")], [tuple(r) for r in rows])
-    check("the selected contributions are shown with their points", "Knowledge Sharing" in body() and "8 stars" in body() and "Outcome Driven Capacity Enablement" in body() and js("document.querySelectorAll('.cg-parent').length") == 1 and js("document.querySelectorAll('.cg-tree .asm-tree-cosmo-branch').length") == 2)
+    check("the selected contributions are shown with their points", "Knowledge Sharing" in body() and "8 points" in body() and "Outcome Driven Capacity Enablement" in body() and js("document.querySelectorAll('.cg-parent').length") == 1 and js("document.querySelectorAll('.cg-parent .ctb-node').length") == 2)
     act("select_demo_account", "m_b2_1")
     click('.sidebar-nav [data-nav-id="c_reportees"]')
     click_text(".dr-card", "Aarav Sharma")
@@ -623,11 +632,11 @@ try:
     act("select_demo_account", "guardian_1")
     act("nav_guardian", "g_cycles")
     check("cycles page: the running cycle has no window yet, so it says so and offers Edit Cycle",
-          "No rating window set" in body() and "Edit Cycle" in body() and "Closes automatically after 31 Dec 2026" in body())
+          "No rating window set" in body() and "Edit Cycle" in body() and "Closes automatically after this date" in body() and "31 Dec 2026" in body())
     shot("cycles_before_edit")
     click_text(".cycle-actions-bar button", "Edit Cycle")
     check("Edit Cycle opens a dialog with the end date and the rating window (start date is fixed once started)",
-          bool(js("!!document.getElementById('edit-cycle-end') && !!document.getElementById('edit-cycle-rating')")) and "fixed once the cycle has started" in modal()
+          bool(js("!!document.getElementById('edit-cycle-end') && !!document.getElementById('edit-cycle-rating')")) and "ixed once the cycle has started" in modal()
           and not js("!!document.querySelector('.gd-btn[data-gd-input=\"edit-cycle-start\"]')"))
     click('.gd-btn[data-gd-input="edit-cycle-rating"]')
     check("the window's calendar opens on the cycle's last week and only offers days that keep 7 days inside the cycle",
@@ -660,48 +669,15 @@ try:
           len(cyc_row) == 1 and (cyc_row[0]["end_date"], cyc_row[0]["rating_start"], cyc_row[0]["rating_end"]) == ("2027-01-15", "2026-12-20", "2026-12-26") and not modal().strip(),
           [tuple(r) for r in cyc_row])
     check("the cycles page now shows the window and the automatic close date",
-          "Rating window" in body() and "Dec 20" in body() and "Closes automatically after 15 Jan 2027" in body() and "No rating window set" not in body())
+          "Closes automatically after this date" in body() and "15 Jan 2027" in body() and "No rating window set" not in body())
     shot("cycles_after_edit")
 
     click_text(".cycle-actions-bar button", "New Cycle")
-    check("New Cycle dialog: name, id, start, end AND the rating window (three glass calendars)",
-          js("document.querySelectorAll('.cy-new .gd-btn').length") == 3 and bool(js("!!document.getElementById('new-cycle-rating')")) and "Rating window (7 days)" in modal())
-    s_iso, e_iso, w_iso = val("new-cycle-start"), val("new-cycle-end"), val("new-cycle-rating")
-    want_w = max(_dtm.date.fromisoformat(s_iso), _dtm.date.fromisoformat(e_iso) - _dtm.timedelta(days=6)).isoformat()
-    check("the window is pre-filled with the last 7 days of the new cycle", w_iso == want_w and txt("new-cycle-rating-range").strip() != "", [s_iso, e_iso, w_iso])
-    click('.gd-btn[data-gd-input="new-cycle-rating"]')
-    last_ok = (_dtm.date.fromisoformat(e_iso) - _dtm.timedelta(days=6)).isoformat()
-    after_last = (_dtm.date.fromisoformat(last_ok) + _dtm.timedelta(days=1)).isoformat()
-    check("its calendar disables the days after (end - 6) and before the start",
-          day_state(last_ok) == "enabled" and day_state(after_last) in ("disabled", "missing"), [last_ok, day_state(last_ok), day_state(after_last)])
+    check("New Cycle opens the Performance Year dialog with its year picker", bool(js("!!document.getElementById('new-cycle-year')")), modal()[:200])
     js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
-    js("document.getElementById('new-cycle-name').value = 'Browser Cycle'")
-    js("document.getElementById('new-cycle-code').value = 'BR-NEXT'")
-    shot("new_cycle_dialog")
-    call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
-    wait(0.6)
-    check("phone (390 px): the New Cycle dialog fits - nothing overflows sideways, all three calendars are reachable",
-          bool(js("(function(){var d=document.querySelector('.modal-dialog');return !!d && d.scrollWidth<=d.clientWidth+1})()")) and (overflow() or 0) <= 1
-          and js("document.querySelectorAll('.cy-new .gd-btn').length") == 3, [overflow()])
-    click('.gd-btn[data-gd-input="new-cycle-rating"]')
-    check("phone (390 px): the window calendar stays inside the screen",
-          bool(js("(function(){var p=document.querySelector('.gd-pop');if(!p)return false;var r=p.getBoundingClientRect();return r.left>=0 && r.right<=window.innerWidth+1})()")))
-    shot("new_cycle_dialog_phone")
-    js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))")
-    call("Emulation.setDeviceMetricsOverride", width=1440, height=900, deviceScaleFactor=1, mobile=False)
-    wait(0.6)
-    js("document.querySelector('.cy-new').requestSubmit()")
-    wait(0.8); settle()
-    new_row = q("SELECT status, start_date, end_date, rating_start, rating_end FROM performance_cycles WHERE code = 'BR-NEXT'")
-    check("Save cycle: stored as upcoming WITH its 7-day window inside the cycle, dialog closed",
-          len(new_row) == 1 and new_row[0]["status"] == "upcoming" and new_row[0]["rating_start"] == w_iso
-          and new_row[0]["rating_end"] == (_dtm.date.fromisoformat(w_iso) + _dtm.timedelta(days=6)).isoformat()
-          and new_row[0]["start_date"] <= new_row[0]["rating_start"] and new_row[0]["rating_end"] <= new_row[0]["end_date"] and not modal().strip(),
-          [tuple(r) for r in new_row])
-    check("the saved cycle's card has Edit and Start cycle", js("(function(){var c=document.querySelector('.cycle-item[data-cycle-status=\"upcoming\"]');return !!c && /Edit/.test(c.innerText) && /Start cycle/.test(c.innerText)})()"))
-    click('.cycle-item[data-cycle-status="upcoming"] .cycle-item-foot .btn-secondary')
-    check("Edit on the saved cycle offers its start date too", bool(js("!!document.querySelector('.gd-btn[data-gd-input=\"edit-cycle-start\"]')")) and "Edit Cycle" in modal())
-    click_text(".cy-new-foot button", "Cancel")
+    wait(0.4); settle()
+    if modal().strip():
+        click(".modal-close-btn")
     check("cycles page: no horizontal overflow", (overflow() or 0) <= 1, overflow())
     act("select_demo_account", "m_b1_1")
     click('.sidebar-nav [data-nav-id="c_goals"]')
@@ -720,7 +696,7 @@ try:
     click(".bc-toggle")
     check("opening it shows the B1 criteria beside the form: 12 mandatory badges, weightage chips, the goal-writing pattern",
           bool(js("!!document.querySelector('.bc-panel')")) and js("document.querySelectorAll('.bc-slot').length") == 12 and "Trainee" in body()
-          and "65%" in body() and "Goal = Action" in body() and bool(js("!!document.querySelector('.gl-form, .gl-addbar')")))
+          and "65%" in body() and "Goal = Action" in body() and bool(js("!!document.querySelector('.lgl-add')")))
     shot("criteria_learning")
     ratio = js("(function(){var m=document.querySelector('.gl-split-main'),s=document.querySelector('.gl-split-side');if(!m||!s)return 0;var a=m.getBoundingClientRect().width,b=s.getBoundingClientRect().width;return a/(a+b)})()")
     check("the criteria open in a SIDE column: goals about 60 % on the left, criteria about 40 % on the right",
@@ -737,12 +713,15 @@ try:
     check("Set Goals with the panel open: no horizontal overflow", (overflow() or 0) <= 1, overflow())
     click(".bc-toggle")
     check("the toggle closes the panel again and the page is back to normal width", not js("!!document.querySelector('.bc-panel')") and not js("!!document.querySelector('.gl-split.is-split')"))
-    check("the picker offers the performance year with Current cycle and Previous cycle", js("document.querySelectorAll('.cyp-sel option').length") >= 1 and "Current cycle" in body() and "Previous cycle" in body())
-    click_text(".cyp-btn", "Previous cycle")
-    check("choosing the previous cycle shows that cycle read-only (no add forms) ", "view-only" in body() and "Cycle ended" not in body() and not js("!!document.querySelector('.gl-form, .gl-addbar')"))
+    check("the picker offers the performance year and the cycle as two dropdowns", js("document.querySelectorAll('.cyp-sel').length") >= 2 and "Performance year" in body())
+    prev_id = q("SELECT id FROM performance_cycles WHERE status = 'closed' ORDER BY end_date DESC LIMIT 1")[0][0]
+    act("select_cycle", prev_id)
+    check("choosing a previous cycle shows it read-only (no Add goal)", "view-only" in body() and not js("!!document.querySelector('.lgl-add')"))
     shot("previous_cycle")
-    click_text(".cyp-btn", "Current cycle")
-    check("choosing the active cycle again brings the editable page back", bool(js("!!document.querySelector('.gl-form, .gl-addbar')")))
+    act("select_cycle", q("SELECT id FROM performance_cycles WHERE status = 'active' LIMIT 1")[0][0])
+    wait(0.8); settle()
+    click(".gl-tabs .gl-tab", 0)                                                     # the session may still be on another section
+    check("choosing the active cycle again brings the editable page back", bool(js("!!document.querySelector('.lgl-add')")))
 
     check("before the window opens the Rating button is disabled and says when it opens",
           bool(js("(function(){var b=document.querySelector('.bc-rate-btn');return !!b && b.disabled})()")) and "opens on 20 Dec 2026" in body())
@@ -789,7 +768,7 @@ try:
 
     act("select_demo_account", "guardian_1")
     act("nav_guardian", "g_cycles")
-    check("the Guardian's cycle page shows who has rated (self 1, manager 1)", "Ratings: self 1 of" in body() and "manager 1 of" in body())
+    check("the Guardian's cycle page shows who has rated (self 1, manager 1)", "self ratings 1 of" in (js("document.body.innerText").replace("\n", " ").lower()) and "manager ratings 1 of" in (js("document.body.innerText").replace("\n", " ").lower()))
     check("the candidate table has the Band progress column with a Promote button per person (not for B6)",
           bool(js("!!document.querySelector('.cycle-perf-table.has-promote')")) and js("document.querySelectorAll('.bc-promote').length") >= 20
           and not js("Array.from(document.querySelectorAll('.cycle-perf-table tbody tr')).some(function(r){return /B6/.test(r.innerText) && !!r.querySelector('.bc-promote')})"))
@@ -810,14 +789,11 @@ try:
     check("the row now says it is waiting and offers Cancel", "Waiting: B2 at next cycle" in body() and bool(js("!!document.querySelector('.bc-linkbtn')")))
     act("select_demo_account", "m_b1_1")
     click('.sidebar-nav [data-nav-id="c_submission"]')
-    check("the cosmonaut's landing page shows the global band progress card (same colour gauge) and the pending move",
-          bool(js("!!document.querySelector('.bc-progress .sm-gauge')")) and "Band progress" in body() and "when the next cycle starts" in body())
+    check("the cosmonaut's landing page shows the cycle progress gauge", bool(js("!!document.querySelector('.sm-gauge')")) and "Cycle progress" in body())
     shot("band_progress_landing")
-    check("the progress card shows the three Powers with their minimums (B1: 5 / 5 / 2)",
-          js("document.querySelectorAll('.bc-pw').length") == 3 and "/ 5" in body() and "/ 2" in body())
     check("the landing page has no horizontal overflow", (overflow() or 0) <= 1, overflow())
     click('.sidebar-nav [data-nav-id="c_insights"]')
-    check("the Dashboard shows the same progress card", bool(js("!!document.querySelector('.bc-progress')")))
+    check("the Dashboard shows the cycle progress gauge", bool(js("!!document.querySelector('.sm-gauge')")) and "Cycle progress" in body())
     act("select_demo_account", "guardian_1")
     act("cancel_promotion", {"user_id": "m_b1_1"})
     check("the Guardian can cancel a waiting promotion", q("SELECT status FROM band_moves")[0][0] == "cancelled")

@@ -144,8 +144,8 @@ class TestLedgerAndViews(StarCase):
         g.handle_event("nav_guardian", "g_cycles")
         g.render()
         h = g.last_rendered_regions["mainContentHtml"]
-        self.assertIn(">Extra stars<", h)
-        self.assertIn("<b>13</b><span>stars</span>", h)                                 # 2 x 5 + 1 x 3
+        self.assertIn(">Extra points<", h)
+        self.assertIn("<b>13</b><span>points</span>", h)                                 # 2 x 5 + 1 x 3
         self.assertIn("<b>2</b><span>badge reviews</span><em>+10</em>", h)
         self.assertIn("<b>1</b><span>project</span><em>+3</em>", h)
 
@@ -157,12 +157,12 @@ class TestLedgerAndViews(StarCase):
         c.handle_event("nav_cosmonaut", "c_insights")
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
-        for part in ("Cycle stars", "Learning", "Earning", "Contribution", "Extra stars", "sm-gauge", "sm-arrow", "sm-tag", "<b>8</b><span>stars</span>"):
+        for part in ("Cycle points", "Learning", "Earning", "Contribution", "Extra points", "sm-gauge", "sm-arrow", "sm-tag", "<b>8</b><span>points</span>"):
             self.assertIn(part, h)
         for gone in ("Latest extra stars", "db-ev-chip", "share of the cycle", "Reviewed B1"):                         # no events strip, no explanation line
             self.assertNotIn(gone, h)
-        self.assertIn("/ 40 stars", h)                                                  # a B2's Learning target
-        self.assertIn("/ 50 stars", h)                                                  # and Earning target
+        self.assertIn("/ 40 points", h)                                                  # a B2's Learning target
+        self.assertIn("/ 20 points", h)                                                  # and Contribution target
 
 
 if __name__ == "__main__":

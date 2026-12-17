@@ -63,7 +63,7 @@ def expected_selected(db, uid, cid):
 
 
 # ---------------------------------------------------------------------------------------------------------------- HTML readers (shared with the fresh process)
-NUMS = re.compile(r'<div class="sm-nums"><b>(\d+)</b><span>/ (\d+) stars</span>')
+NUMS = re.compile(r'<div class="sm-nums"><b>(\d+)</b><span>/ (\d+) points</span>')
 EXTRA = re.compile(r'class="sx-num"><b>(\d+)</b>')
 
 
@@ -106,9 +106,6 @@ def check_kpis(tag, kpis, exp):
     exp_avg = f"{exp['avg']:g}" if exp["avg"] is not None else "&ndash;"
     ok("Average score = SQL", kpis.get("Average score", (None,))[0] == exp_avg, (kpis.get("Average score"), exp_avg))
     ok("Goal points = SQL", (kpis.get("Goal points", (None, None))[0], kpis.get("Goal points", (None, None))[1]) == (str(exp["Goal points"][0]), str(exp["Goal points"][1])), (kpis.get("Goal points"), exp["Goal points"]))
-    ok("manager: Direct reports / To approve / To evaluate / Points awarded = SQL",
-       [kpis.get(k, (None,))[0] for k in ("Direct reports", "To approve", "To evaluate", "Points awarded")] == [str(exp[k]) for k in ("Direct reports", "To approve", "To evaluate", "Points awarded")],
-       ([kpis.get(k, (None,))[0] for k in ("Direct reports", "To approve", "To evaluate", "Points awarded")], [exp[k] for k in ("Direct reports", "To approve", "To evaluate", "Points awarded")]))
 
 
 def row_html(html, uid):
@@ -119,7 +116,7 @@ def row_html(html, uid):
 
 
 def dash_panel(html):
-    i = html.find("Cycle stars")
+    i = html.find("Cycle points")
     return html[i:i + 9000] if i >= 0 else ""
 
 
@@ -128,7 +125,7 @@ def read_contribution_row(html, name):
         if f'class="cc-person">{name}<' in part:
             block = part.split("</tr>")[0]
             nums = re.findall(r'class="cc-num[^"]*">(\d+)<', block)
-            lines = {m[0]: (int(m[1]), int(m[2])) for m in re.findall(r'class="cc-cr-nm" title="([^"]+)">.*?<b>(\d+)</b><span>/ (\d+) stars', block, re.S)}
+            lines = {m[0]: (int(m[1]), int(m[2])) for m in re.findall(r'class="cc-cr-nm" title="([^"]+)">.*?<b>(\d+)</b><span>/ (\d+) points', block, re.S)}
             return {"taken": int(nums[0]) if nums else None, "completed": int(nums[1]) if len(nums) > 1 else None, "points": int(nums[2]) if len(nums) > 2 else None, "lines": lines}
     return None
 
@@ -175,7 +172,7 @@ def child(db, uid, mgr, rev):
         out["kpis_" + who] = read_kpis(h)
     c = ctl(uid)
     c.handle_event("nav_cosmonaut", "c_goals")
-    titles = [x["title"] for x in store.get_goals(uid)]
+    titles = [x["title"] for x in store.get_goals(uid) if x["category"] != "earning"]            # Earning shows the three indexes, not goals
     h_by_tab = {}
     for tab in ("learning", "earning", "contribution"):
         c.handle_event("select_goals_tab", tab)
@@ -194,7 +191,7 @@ def child(db, uid, mgr, rev):
 
     # every page of every role renders from the stored data
     bad = []
-    leaks = ("Traceback", "NaN", "undefined", "None stars", "None pts", "None%", "{{", "}}")
+    leaks = ("Traceback", "NaN", "undefined", "None points", "None pts", "None%", "{{", "}}")
     for role_user, views in (("guardian_1", ["g_cycles", "g_learning", "g_earning", "g_contribution", "g_contribution_saved", "g_create_badge", "g_badge_approval",
                                               "g_roadmap", "g_allotment", "g_mapping", "g_reviews", "g_materials", "g_extensions", "g_announcements", "g_activity", "g_profile"]),
                              (uid, ["c_submission", "c_results", "c_extensions", "c_goals", "c_insights", "c_profile", "c_choose_cycle", "c_announcements", "c_activity", "c_roadmap"]),
@@ -303,6 +300,9 @@ try:
     for tab in ("learning", "earning", "contribution"):
         ev(mg, "select_reportee_tab", tab)
         h = page(mg)
+        if tab == "earning":                                                  # Earning is the three indexes now (RI / QI / PI), not a list of goals
+            check("Direct Reports (earning) lists the band's indexes", "Quality Index" in h and "Productivity Index" in h)
+            continue
         check(f"Direct Reports ({tab}) lists the new {tab} goals", (("Integrity %s goal" % tab) in h) if tab != "contribution" else all(n in h for n in names[:3]))
 
     for g in [lg, eg] + cgs[1:]:

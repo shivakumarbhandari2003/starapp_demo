@@ -223,14 +223,14 @@ class TestSubmitEvaluatePoints(GoalCase):
         me.handle_event("select_goals_tab", "learning")
         me.render()
         h = me.last_rendered_regions["mainContentHtml"]
-        self.assertIn('title="Learning stars: 10 of 10"', h)                                       # the Learning header is the colour bar only (no text pill)
+        self.assertIn('title="Learning points: 10 of 10"', h)                                       # the Learning header is the colour bar only (no text pill)
         self.assertNotIn('<span class="gl-tab-count">10 / 10</span>', h)
         me.handle_event("select_goals_tab", "earning")
         me.render()
         self.assertIn("Earning progress", me.last_rendered_regions["mainContentHtml"])      # the Earning tab shows the RI / QI / PI KPIs, no goal points
         self.assertEqual(store.goal_summary(ME)["points"], 20)
         self.assertIn("Completed - approved by Rohan Deshmukh - +10 points", h)
-        self.assertIn('<b>10</b> / 10 stars', h)                                                 # all Learning goals verified: the stars read 10 / 10 (no colour bar)
+        self.assertIn('<b>10</b> / 10 points', h)                                                 # all Learning goals verified: the points read 10 / 10 (no colour bar)
         self.assertNotIn("Submit all", h)
 
     def test_returned_goal_is_redone_and_goes_straight_back_to_the_manager(self):
@@ -269,14 +269,14 @@ class TestSubmitEvaluatePoints(GoalCase):
             self.assertNotIn(gone, h, gone)
         self.assertIn("lgl-meter", h)                                            # Learning: the points only (no colour bar), with the Add button beside it
         self.assertNotIn("sm-gauge", h[h.index('class="gl-panel-head"'):h.index('class="gl-panel-head"') + 1500])
-        self.assertIn('title="Learning stars: 0 of 30"', h)                    # 3 goals x 10 points
+        self.assertIn('title="Learning points: 0 of 30"', h)                    # 3 goals x 10 points
         self.assertIn('data-live-sync="goals"', h)                              # real time: the page re-asks the server every few seconds
         self.assertNotIn("gl-plan", h)                                          # the "set N badges this cycle" banner is gone
         self.assertNotIn('class="gl-form', h)                                   # no inline add form: the Add button opens a popup
         _approve(m, a)
         _complete(me, a, "done")
         m.handle_event("accept_cosmonaut_goal", a)
-        self.assertIn('title="Learning stars: 10 of 30"', _page(me, "c_goals"))
+        self.assertIn('title="Learning points: 10 of 30"', _page(me, "c_goals"))
 
     def test_add_goal_popup_has_power_title_and_description(self):
         me = _login(ME)
@@ -400,8 +400,8 @@ class TestDirectReportsPage(GoalCase):
         self.assertNotIn("cyp-sel", h)                                              # no year / cycle dropdowns for the manager: only the current cycle
         self.assertIn('class="dr-cyc"', head)                                       # the current cycle as plain text under the name
         self.assertIn('class="dr-rate"', head)                                      # the rating button and its note sit at the top right
-        self.assertIn('<b>10</b> / 20 stars', h)                                    # the section heading with the bold stars total, as on the Set Goals page
-        self.assertNotIn("Learning points", h)                                      # no separate points pill any more
+        self.assertIn('<b>10</b> / 20 points', h)                                    # the section heading with the bold points total, as on the Set Goals page
+        self.assertNotIn("Learning points", head)                                      # no separate points pill any more
         for gone in ("In progress", "goals completed", "Solutions Designer &middot;", "due 31 Dec", "gl-summary"):
             self.assertNotIn(gone, h.split('class="gl-tabs is-seg"')[0].split('dr-window-head')[-1], gone)
 

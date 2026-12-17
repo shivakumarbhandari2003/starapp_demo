@@ -3746,7 +3746,7 @@
   border-top: 1px solid rgba(157, 183, 213, 0.4);
 }
 
-@media (max-width: 520px) {
+@media (max-width: 520px) { .qi-rated { grid-template-columns: minmax(0, 1fr); }
   .bi-hero { padding: 16px; }
   .bi-title { font-size: 1.25rem; }
   .bi-status { margin-left: 0; }
@@ -9962,7 +9962,7 @@ textarea,
 }
 
 /* ---- Set Goals approval flow + Direct Reports (manager) ---- */
-.gl-chip.is-points { color: #92400e; background: #fef3c7; border-color: #fcd34d; }
+.gl-chip.is-points { color: #17345c; background: #eaf4ff; border-color: #9db7d5; }
 .gl-chip.is-good { color: #065f46; background: #d1fae5; border-color: #6ee7b7; }
 .gl-chip.is-ok { color: #075985; background: #e0f2fe; border-color: #7dd3fc; }
 .gl-chip.is-wait { color: #92400e; background: #fffbeb; border-color: #fcd34d; }
@@ -10084,7 +10084,7 @@ textarea,
 .cp-opt input[type=checkbox] { width: 18px; height: 18px; flex-shrink: 0; accent-color: #17345c; cursor: pointer; }
 .cp-opt-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cp-opt-times { padding: 1px 8px; border-radius: 999px; font-size: 0.6875rem; font-weight: 800; color: #3730a3; background: #e0e7ff; }
-.cp-opt-pts { font-family: var(--font-family-mono); font-size: 0.8125rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; white-space: nowrap; }
+.cp-opt-pts { font-family: var(--font-family-mono); font-size: 0.8125rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; color: #17345c; background: #eaf4ff; border: 1px solid #9db7d5; white-space: nowrap; }
 .cp-footer { position: sticky; bottom: -1px; background: #eaf4ff; justify-content: space-between; z-index: 2; }
 .cp-summary { font-size: 0.9375rem; font-weight: 700; }
 #cp-submit[disabled] { opacity: 0.5; cursor: not-allowed; }
@@ -10106,7 +10106,7 @@ textarea,
 .cc-check { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; min-width: 0; }
 .cc-check input { width: 18px; height: 18px; accent-color: #17345c; cursor: pointer; }
 .cc-name { font-size: 0.9375rem; font-weight: 700; overflow-wrap: anywhere; }
-.cc-pts { font-family: var(--font-family-mono); font-size: 1rem; font-weight: 800; padding: 2px 10px; border-radius: 999px; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; white-space: nowrap; }
+.cc-pts { font-family: var(--font-family-mono); font-size: 1rem; font-weight: 800; padding: 2px 10px; border-radius: 999px; color: #17345c; background: #eaf4ff; border: 1px solid #9db7d5; white-space: nowrap; }
 .cc-pts small { font-size: 0.6875rem; font-weight: 700; }
 @media (max-width: 900px) { .cc-add { grid-template-columns: minmax(0, 1fr) 110px; } .cc-add .cc-add-title { grid-column: 1 / -1; } .cc-add input[name=criteria] { grid-column: 1 / -1; } .cc-add-btn { grid-column: 1 / -1; } }
 @media (max-width: 700px) { .cp-opts { grid-template-columns: minmax(0, 1fr); } }
@@ -10162,7 +10162,7 @@ textarea,
 .cg-tree .asm-tree-cosmo-branch.is-rejected::after, .cg-tree .asm-tree-cosmo-branch.is-returned::after { background: #dc2626; box-shadow: 0 0 0 2px #fca5a5; }
 .cg-tree .asm-tree-cosmo-branch.is-pending::after, .cg-tree .asm-tree-cosmo-branch.is-in_review::after { background: #f59e0b; box-shadow: 0 0 0 2px #fcd34d; }
 .cg-side { display: flex; align-items: center; gap: 12px; flex-shrink: 0; align-self: center; }
-.cg-pts { min-width: 62px; text-align: center; padding: 4px 12px; border-radius: 999px; font-family: var(--font-family-mono); font-size: 1rem; font-weight: 800; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; white-space: nowrap; }
+.cg-pts { min-width: 62px; text-align: center; padding: 4px 12px; border-radius: 999px; font-family: var(--font-family-mono); font-size: 1rem; font-weight: 800; color: #17345c; background: #eaf4ff; border: 1px solid #9db7d5; white-space: nowrap; }
 .cg-pts small { font-size: 0.6875rem; font-weight: 700; }
 .cg-pts.is-earned { color: #065f46; background: #d1fae5; border-color: #6ee7b7; }
 @media (max-width: 640px) { .cg-card { flex-wrap: wrap; } .cg-side { width: 100%; justify-content: space-between; } }
@@ -10455,7 +10455,7 @@ textarea,
 /* Extra stars card: a compact glass tile (as wide as its content) with a gold star chip, the total and one chip per source */
 .sm-cell.sx { min-width: 0; width: fit-content; max-width: 100%; gap: 6px; padding: 6px 10px 7px; border-radius: 12px; background: rgba(246, 250, 255, 0.86); box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.55), inset 0 1px 0 rgba(255, 255, 255, 1); }
 .sx-top { display: flex; align-items: center; gap: 8px; }
-.sx-ico { width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; color: #ffffff; background: linear-gradient(145deg, #fcd34d, #f59e0b); }
+.sx-ico { width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; color: #ffffff; background: linear-gradient(145deg, #2c5a96, #17345c); }
 .sx-num { display: flex; align-items: baseline; gap: 5px; color: #000000; }
 .sx-num b { font-family: var(--font-family-mono); font-size: 1.5rem; line-height: 1; letter-spacing: -0.02em; }
 .sx-num span { font-size: 1rem; font-weight: 700; }
@@ -10535,7 +10535,7 @@ textarea,
 
 /* Badge / Project review stars: a gold star chip with the total, a glass count pill, and the reviews on the connected-dot tree used by the goal pages */
 .cd-rs-top { display: flex; align-items: center; gap: 12px; }
-.cd-rs-ico { width: 44px; height: 44px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; color: #ffffff; background: linear-gradient(145deg, #fcd34d, #f59e0b); }
+.cd-rs-ico { width: 44px; height: 44px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; color: #ffffff; background: linear-gradient(145deg, #2c5a96, #17345c); }
 .cd-rs-num { display: flex; align-items: baseline; gap: 6px; color: #000000; }
 .cd-rs-num b { font-family: var(--font-family-mono); font-size: 2.25rem; line-height: 1; letter-spacing: -0.02em; }
 .cd-rs-num span { font-size: 1.125rem; font-weight: 700; }
@@ -11406,50 +11406,161 @@ details[open] > .ctb-sh > .lgl-chev { transform: rotate(180deg); }
 .ctb-r .lgl-act { display: inline-flex; align-items: center; gap: 8px; }
 .ctb-r .lgl-st { white-space: nowrap; }
 
-/* Quality Index page: three levels of connected dots - the six months, the two entries of each month, the Note / Document / Send leaves of each entry */
-.qi-page { display: grid; gap: 14px; }
-.qi-page .ei-facts, .qi-page .ei-fact, .qi-page .ei-note { color: #000000; }
-.qi-root.ctb-tree { --gap: 34px; --g: 16px; --c: 32px; --top: 10px; --line: #91a2b9; margin-left: 16px; }   /* --top: the first line starts at the first elbow, nothing above it */
-.qi-root > .ctb-node::after { background: #17345c; }
-.qi-month { background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.65); border-radius: 16px; box-shadow: 0 6px 18px rgba(7, 22, 41, 0.05); min-width: 0; }
-.qi-mh { display: flex; align-items: center; gap: 14px; height: 64px; box-sizing: border-box; padding: 0 18px; cursor: pointer; list-style: none; }
-.qi-mh::-webkit-details-marker { display: none; }
-.qi-mh .lgl-pw { width: 38px; height: 38px; }
-.qi-mh .lgl-prog { margin-left: auto; }
-.qi-mh .lgl-prog b { font-size: 0.9375rem; font-weight: 800; color: #000000; white-space: nowrap; }
-.qi-mh .lgl-chev { margin-left: 0; }
-.qi-month[open] > .qi-mh { border-bottom: 1px solid rgba(157, 183, 213, 0.4); }
-.qi-month[open] > .qi-mh > .lgl-chev { transform: rotate(180deg); }
-.qi-month .ctb-body { padding: 16px 18px 18px; }
+/* Quality Index page: the six months as one row of pills (same pills as Badges / Capabilities / Tree); the chosen month shows its two entries side by side as cards of
+   the SAME size in every state: a header, a full-height timeline (four equal sections) beside the Note / Document / Rating field groups, and a footer bar with the action */
+.qi-page { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 14px; height: var(--qi-fit, auto); min-height: 0; }   /* --qi-fit: the height left on the screen (bridge.js fitQi), so the page never scrolls */
+.qi-months { gap: 12px; }
+.qi-months .gl-tab-lbl { white-space: nowrap; }
+.qi-months .gl-tab { flex: 1 1 0; min-width: 0; justify-content: center; padding: 8px 10px 8px 8px; gap: 8px; font-size: 0.875rem; }
+.qi-months .gl-tab-ico { width: 28px; height: 28px; flex-shrink: 0; }
+.qi-entries { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 18px; align-items: stretch; min-height: 0; }
+.qi-page [hidden] { display: none !important; }
+.qi-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: rgba(255, 255, 255, 0.96); border: 1.5px solid rgba(157, 183, 213, 0.65); border-radius: 18px; box-shadow: 0 10px 28px rgba(7, 22, 41, 0.07); }
+.qi-ch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 11px 18px; }
+.qi-ct { margin: 0; font-size: 1.125rem; font-weight: 800; color: #071629; }
 .qi-span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; color: #000000; background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.75); white-space: nowrap; }
-.qi-det { padding: 12px 16px 16px; }
-.qi-text { margin: 0; font-size: 0.9375rem; font-weight: 600; color: #000000; }
-.qi-send { height: 36px; }
-@media (max-width: 720px) { .qi-root.ctb-tree { --gap: 24px; margin-left: 16px; } .qi-mh { padding: 0 12px; gap: 10px; } .qi-mh .lgl-pbar { display: none; } }
-
-
-/* Quality Index entry: ONE form row - the Note across half the width, a single document button, and Send at the right (Note / Document / Rating for the manager) */
-.qi-form { display: flex; align-items: stretch; gap: 20px; flex-wrap: nowrap; }
-.qi-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.qi-fnote { flex: 0 0 calc(50% - 10px); }
-.qi-fdoc { flex: 1 1 0; }
-.qi-fsend { flex: 0 0 auto; align-items: stretch; min-width: 130px; }
-.qi-fsend.is-rating { flex: 0 1 auto; max-width: 45%; }
-.qi-fsend.is-rating .ei-rates { flex-wrap: wrap; }
-.qi-fl { font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #000000; min-height: 1em; }
-.qi-fsend .qi-fl { text-transform: none; letter-spacing: 0; font-size: 0.8125rem; font-weight: 700; }
-.qi-fnote textarea { width: 100%; box-sizing: border-box; height: 76px; resize: vertical; font-size: 0.9375rem; }
-.qi-up { position: relative; margin-top: auto; display: flex; align-items: center; gap: 12px; min-width: 0; cursor: pointer; }
-.qi-up input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.qi-upbtn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; flex-shrink: 0; border-radius: 12px; border: 1.5px solid #17345c; background: #ffffff; color: #17345c; font-size: 0.875rem; font-weight: 800; white-space: nowrap; transition: background 0.15s ease; }
-.qi-up:hover .qi-upbtn { background: #eaf4ff; }
-.qi-up input[type="file"]:focus-visible + .qi-upbtn { outline: 3px solid rgba(23, 52, 92, 0.3); outline-offset: 2px; }
-.qi-fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; font-weight: 600; color: #000000; }
-.qi-fdoc .gl-file { align-self: flex-start; }
-.qi-send { height: 40px; margin-top: auto; width: 100%; justify-content: center; }
-.qi-text { margin: 0; font-size: 0.9375rem; font-weight: 600; color: #000000; overflow-wrap: anywhere; }
-.qi-form .ei-err { flex-basis: 100%; margin: 0; }
-@media (max-width: 900px) { .qi-form { flex-wrap: wrap; } .qi-fnote { flex: 1 1 100%; } .qi-fdoc { flex: 1 1 200px; } .qi-fsend.is-rating { max-width: 100%; flex: 1 1 100%; } }
+.qi-cp { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.qi-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 158px minmax(0, 1fr); border-top: 1px solid rgba(157, 183, 213, 0.55); }
+/* the timeline: four equal sections over the full height; each dot sits in the middle of its section and the line runs through all of them */
+.qi-rail { list-style: none; margin: 0; padding: 0; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); min-height: 0; background: #f4f9ff; border-right: 1px solid rgba(157, 183, 213, 0.55); }
+/* each step is a block of fixed width (dot 30 + gap 10 + text 66) centred in the rail, so the dot column is the same on every row and the line (left = the dot's centre) runs exactly through the dots */
+.qi-st { position: relative; display: grid; grid-template-columns: 30px 66px; gap: 10px; justify-content: center; align-items: center; padding: 0; }
+.qi-st::before, .qi-st::after { content: ""; position: absolute; left: calc(50% - 38px); width: 3px; margin-left: -1.5px; background: #dbe3ee; }
+.qi-st::before { top: calc(50% + 15px); bottom: -1px; }
+.qi-st:last-child::before { display: none; }
+.qi-st::after { top: -1px; height: calc(50% - 14px); }
+.qi-st:first-child::after { display: none; }
+.qi-st.is-done::before, .qi-st.is-done + .qi-st::after { background: #17345c; }   /* the line between two steps is navy exactly when the upper step is done */
+.qi-dot { position: relative; z-index: 1; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-family: var(--font-family-mono); font-size: 0.75rem; font-weight: 800; color: #94a3b8; background: #ffffff; border: 2px solid #cbd5e1; }
+.qi-st.is-done .qi-dot { color: #ffffff; background: #17345c; border-color: #17345c; }
+.qi-st.is-cur .qi-dot { color: #17345c; border-color: #17345c; box-shadow: 0 0 0 4px rgba(23, 52, 92, 0.12); }
+.qi-st b { display: block; font-size: 0.84375rem; font-weight: 800; color: #071629; }
+.qi-st small { display: block; font-size: 0.75rem; font-weight: 600; color: #3b4f6b; }
+.qi-st.is-todo b { color: #94a3b8; }
+.qi-cb { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: hidden; padding: 12px 14px; }
+.qi-cb > .qi-fg { flex: 1 1 auto; min-height: 84px; }   /* the spare height is shared by all the blocks (on top of their own size); a block shrinks when the card is short and then scrolls inside itself */
+.qi-cb > .qi-fg:has(.qi-file) { min-height: 124px; }
+.qi-cb > .qi-fg:has(.qi-wait) { min-height: 130px; }   /* "Not rated yet / Waiting for rating" keeps the room its message needs */
+.qi-fb:has(> .qi-wait) { overflow: hidden; align-content: stretch; }
+.qi-cb > .qi-fg:nth-child(-n+2).is-grow:has(~ .qi-fg.is-grow), .qi-cb > .qi-fg.is-grow + .qi-fg.is-grow { flex: 1 1 0; }
+.qi-cb > .qi-fg.is-grow ~ .qi-fg:not(.is-grow) { flex: 0.55 1 0; }   /* in an open entry the Rating block gets a smaller share than the Note box and the upload zone */   /* an open entry: the Note box and the upload zone share the spare height equally */   /* the document block keeps its size; the note and the rating are the ones that give way and scroll */
+.qi-fg { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.7); border-radius: 14px; }
+.qi-fh { flex-shrink: 0; display: flex; align-items: center; gap: 9px; padding: 7px 14px; font-size: 0.9375rem; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; color: #0b2447; background: #eaf4ff; border-bottom: 1px solid rgba(157, 183, 213, 0.55); }
+.qi-fh > svg { width: 18px; height: 18px; stroke-width: 2.6; }
+.qi-fr { margin-left: auto; font-size: 0.8125rem; font-weight: 700; letter-spacing: 0; text-transform: none; color: #3b4f6b; }
+.qi-fb { flex: 1 1 auto; display: grid; align-content: center; gap: 8px; padding: 10px 14px; min-height: 0; overflow-y: auto; }
+.qi-fg.is-grow > .qi-fb { display: flex; flex-direction: column; }
+.qi-fb textarea { width: 100%; box-sizing: border-box; flex: 1 1 auto; min-height: 52px; resize: none; font-size: 0.9375rem; }
+.qi-hint { font-size: 0.6875rem; font-weight: 700; color: #3b4f6b; }
+.qi-lbl { font-size: 0.71875rem; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: #17345c; }
+.qi-text { margin: 0; font-size: 0.9375rem; font-weight: 600; line-height: 1.5; color: #000000; overflow-wrap: anywhere; }
+.qi-fb .ei-err { margin: 0; }
+/* the document: a file card (View) and a dashed drop zone (Browse) */
+.qi-file { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 8px 10px; border-radius: 12px; background: #f9fcff; border: 1.5px solid rgba(157, 183, 213, 0.6); }
+.qi-ft { width: 40px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; color: #ffffff; background: linear-gradient(145deg, #2c5a96, #17345c); }
+.qi-fi { min-width: 0; display: grid; }
+.qi-fi b { font-size: 0.84375rem; font-weight: 800; color: #071629; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi-fi span { font-size: 0.75rem; font-weight: 600; color: #3b4f6b; }
+.qi-view { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 9px; border: 1.5px solid #17345c; color: #17345c; background: #ffffff; font-size: 0.78125rem; font-weight: 800; cursor: pointer; transition: background-color 150ms ease; }
+.qi-view:hover { background: #eaf4ff; }
+.qi-dz { position: relative; display: flex; flex-wrap: nowrap; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; cursor: pointer; border: 2px dashed #9db7d5; background: #f4f9ff; transition: background-color 150ms ease, border-color 150ms ease; }
+.qi-dz:hover, .qi-dz.is-over { background: #eaf4ff; border-color: #17345c; }
+.qi-dz input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.qi-dz:focus-within { outline: 3px solid rgba(23, 52, 92, 0.3); outline-offset: 2px; }
+.qi-dzi { width: 42px; height: 42px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; color: #17345c; background: #ffffff; border: 1.5px solid #9db7d5; }
+.qi-dzt { flex: 1 1 0; min-width: 0; display: grid; }
+.qi-dzt b { font-size: 0.84375rem; font-weight: 800; color: #17345c; }
+.qi-dzn { font-size: 0.75rem; font-weight: 600; color: #3b4f6b; overflow-wrap: anywhere; }
+.qi-fg.is-grow > .qi-fb > .qi-dz { flex: 1 1 auto; align-content: center; }
+.qi-dzb { flex-shrink: 0; display: inline-flex; padding: 0 14px; align-items: center; justify-content: center; gap: 6px; height: 34px; border-radius: 9px; border: 1.5px solid #17345c; color: #17345c; background: #ffffff; font-size: 0.78125rem; font-weight: 800; }
+/* the rating: a ring, a 10-segment meter, who gave it and the justification; or the waiting / not-yet state */
+.qi-rated { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 12px; align-items: stretch; min-height: 0; height: 100%; }
+.qi-fb:has(> .qi-rated) { overflow: hidden; }
+.qi-rscore { display: grid; justify-items: center; align-content: center; gap: 6px; min-width: 0; }
+.qi-rscore .qi-meter { width: 100%; }
+.qi-rscore b { max-width: 100%; font-size: 0.875rem; font-weight: 800; color: #071629; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qi-ring { flex-shrink: 0; }
+.qi-meter { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+.qi-meter i { height: 9px; border-radius: 4px; background: #dbe7f5; }
+.qi-meter i.is-on { background: linear-gradient(90deg, #2c5a96, #17345c); }
+.qi-rnote { min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 3px; padding: 7px 12px; border-radius: 10px; background: #f9fcff; border: 1.5px solid rgba(157, 183, 213, 0.6); }
+.qi-rnl { display: inline-flex; align-items: center; gap: 9px; font-size: 0.9375rem; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; color: #0b2447; }
+.qi-rnl > svg { width: 18px; height: 18px; stroke-width: 2.6; }
+.qi-rnote p { margin: 0; font-size: 0.9375rem; font-weight: 600; line-height: 1.45; color: #000000; overflow-wrap: anywhere; }
+.qi-wait { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; color: #92400e; background: #fffbeb; border: 1.5px dashed #fcd34d; }
+.qi-wait > svg { flex-shrink: 0; }
+.qi-wait > div { display: grid; gap: 2px; min-width: 0; }
+.qi-wait b { font-size: 0.875rem; font-weight: 800; }
+.qi-wait span { font-size: 0.75rem; font-weight: 600; }
+.qi-fg.is-grow > .qi-fb > .qi-wait { margin-block: auto; }   /* a short rating sits in the middle of the spare height */
+.qi-wait.is-idle { color: #3b4f6b; background: #f6faff; border-color: rgba(157, 183, 213, 0.8); }
+.qi-rform { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+/* the open rating form (scale + justification) is never squeezed into a scroll bar: its block keeps the room the form needs and takes the larger share of the spare height; the other blocks give way first */
+.qi-cb > .qi-fg:has(.qi-rform:not([hidden])) { min-height: 186px; flex: 1.5 1 0; }
+.qi-fb:has(> .qi-rform) { overflow: hidden; align-content: stretch; }
+.qi-rform textarea { flex: 1 1 auto; min-height: 52px; resize: none; }
+.qi-rates { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 5px; }
+.qi-rates .ei-rate { width: auto; min-width: 0; height: 34px; }
+/* the footer bar: always there, same height, the action at the right */
+.qi-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; box-sizing: border-box; padding: 8px 18px; background: #f4f9ff; border-top: 1px solid rgba(157, 183, 213, 0.55); }
+.qi-bl { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.8125rem; font-weight: 600; color: #3b4f6b; }
+.qi-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 42px; padding: 0 20px; border-radius: 12px; font-size: 0.875rem; font-weight: 800; white-space: nowrap; cursor: pointer; }
+.qi-btn.is-out { height: 38px; color: #17345c; background: #ffffff; border: 1.5px solid #17345c; transition: background-color 150ms ease; }
+.qi-btn.is-out:hover { background: #eaf4ff; }
+.qi-tag { flex-shrink: 0; padding: 3px 12px; border-radius: 999px; font-size: 0.75rem; font-weight: 800; color: #17345c; background: #eaf4ff; border: 1.5px solid #9db7d5; white-space: nowrap; }
+/* short screens (laptops): the same layout, tighter, so both cards still fit without scrolling */
+@media (max-height: 820px) {
+  .qi-ch { padding: 9px 16px; }
+  .qi-fh, .qi-rnl { font-size: 0.875rem; }
+  .qi-fh { padding: 6px 12px; }
+  .qi-fb { padding: 10px 12px; gap: 8px; }
+  .qi-cb { padding: 10px 12px; gap: 10px; }
+  .qi-hint { display: none; }
+  .qi-bar { min-height: 54px; padding: 8px 16px; }
+  .qi-btn { height: 38px; }
+  .qi-ring { width: 56px; height: 56px; }
+  .qi-dz { padding: 8px 10px; }
+  .qi-dzi { width: 36px; height: 36px; }
+  .qi-wait { padding: 9px 12px; }
+}
+/* short screens (laptops): the timeline stays vertical but slimmer, so the content column keeps its width; blocks that run out of room scroll inside themselves */
+@media (max-height: 800px) and (min-width: 901px) {
+  .qi-months .gl-tab { padding-top: 5px; padding-bottom: 5px; }
+  .qi-main { grid-template-columns: 136px minmax(0, 1fr); }
+  .qi-st b { font-size: 0.8125rem; }
+}
+/* the shortest screens (a laptop browser window of ~650 px): every part gives up a few pixels so nothing needs to scroll when the entries are normal */
+@media (max-height: 700px) and (min-width: 901px) {
+  .qi-ch { padding: 6px 14px; }
+  .qi-ct { font-size: 1rem; }
+  .qi-bar { min-height: 46px; padding: 6px 14px; }
+  .qi-btn { height: 34px; }
+  .qi-fh, .qi-rnl { font-size: 0.8125rem; }
+  .qi-fh { padding: 5px 10px; }
+  .qi-fh > svg, .qi-rnl > svg { width: 16px; height: 16px; }
+  .qi-fb { padding: 8px 10px; gap: 6px; }
+  .qi-cb { padding: 8px 10px; gap: 8px; }
+  .qi-wait { padding: 7px 10px; }
+  .qi-wait span, .qi-dzn { display: none; }
+  .qi-cb > .qi-fg:has(.qi-wait) { min-height: 96px; }
+  .qi-ring { width: 48px; height: 48px; }
+  .qi-rnote p, .qi-text { font-size: 0.875rem; line-height: 1.4; }
+  .qi-dz { flex-wrap: nowrap; padding: 6px 8px; gap: 8px; }
+  .qi-dzb { flex-basis: auto; padding: 0 10px; }
+  .qi-dzi { width: 32px; height: 32px; }
+  .qi-rates .ei-rate { height: 28px; }
+  .qi-rform { gap: 6px; } .qi-rform .qi-lbl { display: none; } .qi-rform textarea { min-height: 40px; }
+  .qi-cb > .qi-fg:has(.qi-rform:not([hidden])) { min-height: 140px; }
+  .qi-view { height: 28px; }
+}
+/* tall screens: the upload zone stands up (icon, text, Browse in a column) so it fills its half as the Note box does */
+@media (min-height: 1000px) and (min-width: 901px) {
+  .qi-fg.is-grow > .qi-fb > .qi-dz { flex-direction: column; justify-content: center; text-align: center; gap: 8px; }
+  .qi-fg.is-grow > .qi-fb > .qi-dz .qi-dzt { flex: 0 0 auto; }
+  .qi-fg.is-grow > .qi-fb > .qi-dz .qi-dzb { flex-basis: auto; padding: 0 22px; }
+}
+@media (max-width: 900px) { .qi-page { height: auto; } .qi-card { height: auto; } .qi-entries { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } .qi-months { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; } .qi-months .gl-tab { flex: 0 0 auto; } }
+@media (max-width: 520px) { .qi-main { grid-template-columns: 112px minmax(0, 1fr); } .qi-st { grid-template-columns: 26px 62px; gap: 8px; } .qi-st::before, .qi-st::after { left: calc(50% - 35px); } .qi-dot { width: 26px; height: 26px; } }
 
 /* Direct Reports: the same frame as Set Goals - the year / cycle dropdowns at the right of the person's head, the segmented tabs, and the section heading with the bold stars total */
 .dr-window-head .dr-pick { margin-left: auto; min-width: 0; }
@@ -11714,3 +11825,18 @@ button.pi-cc:hover { transform: translateY(-1px); box-shadow: 0 8px 16px rgba(11
 .pir-dirty { font-size: 0.8125rem; font-weight: 700; }
 .pir-save { height: 42px; display: inline-flex; align-items: center; gap: 8px; }
 .pir-save[disabled] { opacity: 0.5; cursor: not-allowed; }
+
+/* Breadcrumbs of the top strip (starapp/breadcrumbs.py): "Set Goals > Earning Goals > Quality Index"; the levels above the current one are links */
+.app-crumbs { pointer-events: auto; }
+.app-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; flex-wrap: nowrap; gap: 2px 4px; min-width: 0; }
+.app-crumbs li { display: inline-flex; align-items: center; min-width: 0; }
+.app-crumb { font-family: inherit; font-size: clamp(1.0625rem, 1.5vw, 1.5rem); font-weight: 800; line-height: 1.2; letter-spacing: -0.2px; color: #3b4f6b; background: none; border: 0; padding: 4px 6px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34ch; }
+.app-crumb.is-link { cursor: pointer; transition: color 150ms ease, background-color 150ms ease; }
+.app-crumb.is-link:hover { color: #071629; background: rgba(23, 52, 92, 0.08); }
+.app-crumb.is-link:focus-visible { outline: 3px solid rgba(23, 52, 92, 0.3); outline-offset: 1px; }
+.app-crumb.is-current { color: #071629; }
+.app-crumb-sep { color: #17345c; flex-shrink: 0; display: inline-flex; }
+.app-crumb-sep svg { width: 24px; height: 24px; stroke-width: 3.4; }
+.app-crumbs li:last-child .app-crumb { max-width: 46ch; }
+.ei-top.is-slim { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.ei-sr-title { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }   /* kept for screen readers; the visible name is the last breadcrumb */

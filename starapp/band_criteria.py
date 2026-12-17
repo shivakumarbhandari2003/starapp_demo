@@ -37,7 +37,7 @@ MIN_BADGES: Dict[str, Dict[str, int]] = {
 }
 
 BAND_LADDER: List[str] = ["B1", "B2", "B3", "B4", "B5", "B6"]
-STARS_PER_BADGE = 10      # the same value as cycles.STARS_PER_BADGE: 1 earned badge = 10 stars
+STARS_PER_BADGE = 10      # the same value as cycles.STARS_PER_BADGE: 1 earned badge = 10 points
 
 
 def min_badges(band: str) -> Dict[str, int]:

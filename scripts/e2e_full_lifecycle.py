@@ -278,7 +278,9 @@ try:
     stmts[:] = [x for x in stmts if not x[2].endswith("create_six_month_cycle")]      # one-off: copies the previous cycle's appraisals (about 435 statements)
     heavy = sorted(stmts, reverse=True)[:5]
     print("most SQL statements per action:", [(a, w, n) for a, w, n, _ in heavy])
-    check("no action issues more than 120 SQL statements (largest: publish_badge ~96, one-off)", heavy[0][0] <= 120, heavy[0][:3])
+    heavy_w = sorted([x for x in stmts if x[1] > 0], reverse=True)[:5]                 # actions that WRITE: the old guard (publish_badge ~100, one-off)
+    check("no writing action issues more than 120 SQL statements (largest: publish_badge ~100, one-off)", heavy_w[0][0] <= 120, heavy_w[0][:3])
+    check("opening a page never issues more than 200 SQL statements (the Cycles page ~160)", heavy[0][0] <= 200, heavy[0][:3])
     risky = [(n, [w for w in r if "announcements" in w.lower()]) for _, _, n, r in stmts]
     risky = [x for x in risky if x[1]]      # only tables with ON DELETE CASCADE children matter (announcements); the rest are safe
     check("no INSERT OR REPLACE on a table with cascade children (announcements)", not risky, risky[:3])

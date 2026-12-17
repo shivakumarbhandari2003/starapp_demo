@@ -2975,6 +2975,67 @@ Return ONLY valid JSON matching this exact schema:
       if (!text && !file) { show("Add a note, an image or a document."); return; }
       window.StarAppBridge.dispatchAction("qi_submit", JSON.stringify({ period: period, note: text, file_name: file ? file.name : "", file_payload: file ? file.dataUrl : "" }));
     },
+    // Quality Index, cosmonaut: live character count, and the file picked by the Browse button or dropped on the zone
+    qiCount(el, k) { const c = document.getElementById("qi-cnt-" + k); if (c) c.textContent = String(el.value.length); window.StarAppBridge.qiSync(el.closest(".qi-card")); },
+    qiPick(inp) {
+      const n = inp.closest(".qi-dz").querySelector(".qi-dzn");
+      n.textContent = inp.files && inp.files.length ? inp.files[0].name : n.dataset.empty;
+      window.StarAppBridge.qiSync(inp.closest(".qi-card"));
+    },
+    // Quality Index: the timeline of an entry follows what is typed / picked, before anything is sent (cosmonaut: Note, Document; manager: Rate, Note, Share)
+    qiSync(card) {
+      if (!card || !card.dataset.live) return;
+      const k = card.dataset.k, live = card.dataset.live, lis = card.querySelectorAll(".qi-rail > .qi-st");
+      const CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M20 6L9 17l-5-5"/></svg>';
+      let done, drafts = null;                              // which steps are done; the FIRST step that is not done is the current one (only one is ever current)
+      if (live === "self") {
+        const note = document.getElementById("qi-note-" + k), file = document.getElementById("qi-file-" + k);
+        const noteOn = !!(note && note.value.trim()), docOn = !!(file && file.files && file.files.length) || card.dataset.file === "1";
+        const sent = card.dataset.sent === "1";
+        done = [noteOn, docOn, sent, false];
+        if (!sent) drafts = [noteOn ? "Draft" : "", docOn ? "Draft" : "", noteOn || docOn ? "Ready" : "", ""];
+      } else {
+        const box = document.getElementById("qi-rates-" + k), note = document.getElementById("qi-rnote-" + k);
+        done = [true, !!(box && parseInt(box.dataset.value || "0", 10) > 0), !!(note && note.value.trim()), false];
+      }
+      const cur = done.indexOf(false);
+      const states = done.map((d, i) => (d ? "done" : (i === cur ? "cur" : "todo")));
+      lis.forEach((li, i) => {
+        li.className = "qi-st is-" + states[i];
+        li.querySelector(".qi-dot").innerHTML = states[i] === "done" ? CHECK : String(i + 1);
+        if (drafts) {
+          let cap = li.querySelector("small");
+          if (!drafts[i]) { if (cap) cap.remove(); } else { if (!cap) { cap = document.createElement("small"); li.querySelector("div").appendChild(cap); } cap.textContent = drafts[i]; }
+        }
+      });
+    },
+    qiDrop(ev, k) {
+      ev.preventDefault();
+      ev.currentTarget.classList.remove("is-over");
+      const inp = document.getElementById("qi-file-" + k);
+      if (inp && ev.dataTransfer && ev.dataTransfer.files.length) { inp.files = ev.dataTransfer.files; window.StarAppBridge.qiPick(inp); }
+    },
+    // Quality Index, reporting manager: Edit rating swaps the read-only score for the form and the button for Update rating
+    editQiRating(k) {
+      const view = document.querySelector("#qi-rform-" + k).parentNode.querySelector(".qi-rated");
+      if (view) view.hidden = true;
+      document.getElementById("qi-rform-" + k).hidden = false;
+      document.getElementById("qi-edit-" + k).hidden = true;
+      document.getElementById("qi-upd-" + k).hidden = false;
+    },
+    // Quality Index, reporting manager: picking a number only marks it; the rating and its note are saved together by the Save button
+    pickQiRating(btn, n) {
+      const box = btn.parentNode;
+      box.dataset.value = String(n);
+      box.querySelectorAll(".ei-rate").forEach((b) => { const on = b === btn; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
+      window.StarAppBridge.qiSync(btn.closest(".qi-card"));
+    },
+    rateQi(submissionId, k) {
+      const box = document.getElementById("qi-rates-" + k), note = document.getElementById("qi-rnote-" + k), err = document.getElementById("qi-error-" + k);
+      const rating = box ? parseInt(box.dataset.value || "0", 10) : 0;
+      if (!rating) { if (err) { err.textContent = "Pick a rating from 1 to 10."; err.hidden = false; } return; }
+      window.StarAppBridge.dispatchAction("qi_rate", JSON.stringify({ submission_id: submissionId, rating: rating, note: note ? note.value.trim() : "" }));
+    },
     // Set Goals > Learning > Add goal popup
     submitGoalAdd() {
       const $ = (id) => document.getElementById(id);
@@ -3499,4 +3560,39 @@ Return ONLY valid JSON matching this exact schema:
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { root.classList.remove("ui-resizing"); }, 200);
   }, { passive: true });
+})();
+
+// Quality Index: the page is sized to the height left on the screen (--qi-fit), so both entry cards fit without any scrolling
+(function () {
+  const MIN_FIT = 400, PHONE_MAX = 900;
+  let frame = 0;
+  const fit = () => {
+    frame = 0;
+    const page = document.querySelector(".qi-page"), view = document.querySelector(".app-main");
+    if (!page || !view) return;
+    if (window.innerWidth <= PHONE_MAX) { page.style.removeProperty("--qi-fit"); return; }
+    let below = 0;                                          // padding / borders of everything the page sits in
+    for (let el = page.parentElement; el && el !== view; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      below += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.marginBottom) || 0);
+    }
+    const top = page.getBoundingClientRect().top + view.scrollTop;
+    let fitPx = Math.max(MIN_FIT, Math.floor(view.clientHeight - top - below));
+    page.style.setProperty("--qi-fit", fitPx + "px");
+    // correction from what is really on screen: whatever room is still free under (or missing from) the page slot is added to (taken from) the page
+    const slot = document.getElementById("starapp-page-slot");
+    if (slot) {
+      for (let pass = 0; pass < 2; pass++) {
+        const free = Math.floor(view.clientHeight - (slot.getBoundingClientRect().bottom - view.getBoundingClientRect().top + view.scrollTop));
+        if (Math.abs(free) < 2) break;
+        fitPx = Math.max(MIN_FIT, fitPx + free);
+        page.style.setProperty("--qi-fit", fitPx + "px");
+      }
+    }
+    if (!page.dataset.fitted) { page.dataset.fitted = "1"; setTimeout(schedule, 400); }   // once more when fonts / images have settled
+  };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(fit); };
+  window.addEventListener("resize", schedule);
+  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });   // bridge.js loads in <head>: there is no <body> yet
+  schedule();
 })();

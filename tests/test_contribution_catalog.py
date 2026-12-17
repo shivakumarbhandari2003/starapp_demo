@@ -225,9 +225,9 @@ class TestContributionCatalog(unittest.TestCase):
         self.assertIn("cg-parent", h)                                                    # the connected-dot tree: a parent per criteria
         self.assertIn("ctb-node", h)                                                     # one node per goal on the section's tree
         self.assertIn("ctb-elb", h)
-        self.assertIn('8 stars', h)
-        self.assertIn('<span class="ctb-sv">0 / 10 stars</span>', h)                    # the group's stars
-        self.assertIn('<b>0</b> / 10 stars', h)                                          # the header total: possible = 2 + 8
+        self.assertIn('8 points', h)
+        self.assertIn('<span class="ctb-sv">0 / 10 points</span>', h)                    # the group's points
+        self.assertIn('<b>0</b> / 10 points', h)                                          # the header total: possible = 2 + 8
 
     def test_approved_completed_and_paid_the_listed_points_again_and_again(self):
         me, m = _login(ME), _login(MGR)
