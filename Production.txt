@@ -1,0 +1,573 @@
+=====================================================================================
+STARAPP - PRODUCTION GUIDE
+Rebuilding, hosting and speeding up StarApp for a real, online deployment
+Written 2026-12-17.  Based on the code in this folder as it is today.
+=====================================================================================
+
+HOW TO READ THIS FILE
+  Section 0  What StarApp is today (the facts every answer below is based on)
+  Section 1  Next.js: should you use it, and is it better than today's design?
+  Section 2  FastAPI with Python for the backend
+  Section 3  PostgreSQL and pgAdmin4 for the data
+  Section 4  How to host it
+  Section 5  The CI/CD pipeline to build
+  Section 6  Suggestions, a comparison of the options, and a recommended roadmap
+  Section 7  Production checklist (things to fix BEFORE going live)
+
+Where a number is an estimate, it is marked "estimate". Prices and version numbers
+change, so check the provider's pricing page before you commit.
+
+
+=====================================================================================
+SECTION 0.  WHAT STARAPP IS TODAY  (measured on this project)
+=====================================================================================
+
+Architecture
+  - Backend: FastAPI (backend/app) with routers for auth, users, bands, badges,
+    reviews, allotments, submissions, evaluations, audit and cycles, plus
+    one UI endpoint, POST /api/v1/dispatch.
+  - The screens are built on the SERVER.  The Python engine (starapp/*.py) is about
+    39,000 lines in 44 modules.  Every click sends an "action" to /api/v1/dispatch,
+    the server changes state, renders HTML strings, and the browser swaps the new
+    HTML into the page (mainContentHtml / modalHtml).
+  - Browser code is plain JavaScript and CSS, with no framework and no build step:
+    js/bridge.js (175 KB) and css/*.css (components.css alone is 464 KB), about
+    17,900 lines in all.  Assets are cache-busted by hand with "?v=NNN".
+  - Database: ONE SQLite file, data/starapp.db (54 tables, 42 demo users, 6,903
+    timesheet rows).  The file is committed to git.
+  - Each browser tab gets a "controller" object held IN MEMORY on the server (an LRU
+    of up to 1,500).  The server is therefore STATEFUL.
+  - There is also an offline demo: js/starapp_bundle.js (about 19.9 MB) runs the whole
+    Python engine in the browser (Pyodide) and embeds the database.
+  - Tests: 59 test files (about 714 tests), run with "python tests/run_tests.py".
+    13 of them fail today (old weightage tests, three layout tests, two reviewer
+    schedule tests and flaky goal-order tests).  They must be made green before CI
+    can gate merges (see Section 5).
+
+What this means for production (important, it drives every answer below)
+  1. The business rules live in Python and are enforced by the server.  That is the
+     most valuable part of the project.  Keep it.
+  2. The app is behind a login.  Search engines cannot see logged-in pages, so SEO
+     only matters for PUBLIC pages (landing page, login page, product/help pages).
+  3. Because state is held in server memory, you cannot simply run several copies
+     behind a load balancer.  A request that lands on another copy would find no
+     controller.  That has to be solved before you scale out (Section 6).
+  4. The defaults are demo defaults and are unsafe online (Section 7): DEBUG is True,
+     STARAPP_DEMO_MODE is true (passwordless quick-login), SECRET_KEY has a built-in
+     value, uploads are saved INSIDE the database as base64 text.
+
+
+=====================================================================================
+SECTION 1.  CAN I USE NEXT.JS?  IS IT BETTER THAN THE CURRENT DESIGN?
+=====================================================================================
+
+SHORT ANSWER
+  Yes, you can.  It is excellent for public pages and for a modern, typed frontend.
+  But "rewrite everything in Next.js" is NOT the best first move for this project.
+  Next.js fixes SEO and first-load speed for PUBLIC pages.  Most of StarApp is a
+  logged-in application, where SEO does not apply and where Next.js would mostly
+  replace ~39,000 lines of working server-side screen code with React code.
+
+WHAT NEXT.JS GIVES YOU
+  + Server-side rendering and static generation: search engines and users get full
+    HTML at once (good SEO, good Largest Contentful Paint).
+  + Automatic code splitting, image/font optimisation, streaming, caching and a CDN
+    friendly output.  Pages load only the JavaScript they use.
+  + A mature component ecosystem (React, Tailwind CSS, shadcn/ui, TanStack Query,
+    Zod) and a large pool of developers to hire.
+  + TypeScript end to end, so the compiler catches many mistakes your tests catch
+    today.
+  + Built-in metadata API, sitemap.xml and robots.txt support, Open Graph tags.
+  + Content-hashed file names, so the manual "?v=" bump rule goes away.
+
+WHAT IT COSTS YOU
+  - A rewrite.  The screens (starapp/views_*.py, about 39k lines with the engine) would
+    become React components plus JSON APIs.  Estimate: several months of work, with a
+    high risk of re-introducing bugs the 700 tests already guard against.
+  - Two runtimes to run and secure (Node.js for Next.js and Python for FastAPI), two
+    dependency trees, two sets of build tools.
+  - Business rules must NOT be copied into the frontend.  They must stay on the
+    server, so the frontend becomes thin and every screen needs an API.
+  - The nicest part of today's design (one place enforces rules, tiny JavaScript, no
+    build) is lost.
+
+IS IT "VERY GOOD COMPARED TO THE CURRENT ARCHITECTURE"?
+  Honest comparison:
+
+  Question                    Today (server-rendered)        Next.js + FastAPI
+  --------------------------  -----------------------------  ---------------------------
+  SEO of public pages         Weak (one HTML shell, JS draws  Strong (SSR / static pages)
+                              the page)
+  SEO of logged-in pages      Not needed                     Not needed
+  First load speed            Medium: 464 KB CSS + 175 KB    Good: split per page, small
+                              JS, no minify, no bundling     bundles, CDN
+  Speed of each click         Medium: server re-renders a    Good: JSON + React updates
+                              whole region of HTML           only changed parts
+  Rule safety                 Very good (server enforces)    Good if you keep rules in
+                                                             FastAPI only
+  Effort to get there         None                           High (months)
+  Hiring / community          Harder (custom engine)         Easy (React/Next is common)
+  Operational simplicity      Simple (one Python service)    More moving parts
+
+  Verdict: Next.js is better for SEO, public pages, ecosystem and long-term hiring.
+  It is NOT automatically faster for a logged-in app.  Much of today's slowness can be
+  fixed cheaply WITHOUT a rewrite (Section 6, Option A).
+
+MY RECOMMENDATION
+  - Use Next.js for the PUBLIC side first: landing, login, help/docs.  That is where
+    SEO and speed pay off, and it is small.
+  - Migrate the logged-in screens to Next.js one feature at a time (Earning, then
+    Learning, then Contribution ...) only if you want a modern frontend and a bigger
+    team.  Keep the Python rules engine as the single source of truth.
+  - If the team is small and Python-focused, keep the server-rendered engine and
+    harden/optimise it (Option A / Option C in Section 6).
+
+IF YOU DO CHOOSE NEXT.JS - WHAT TO USE
+  Next.js (App Router) + React + TypeScript, Tailwind CSS + shadcn/ui,
+  TanStack Query for data fetching, Zod for validating API data, Playwright for
+  end-to-end tests.  Deploy on Vercel, or in a container next to the API.
+  Alternatives worth knowing: SvelteKit (smaller bundles), Astro (best for a purely
+  static marketing site), HTMX + Jinja2 (keep everything in Python, no Node).
+
+
+=====================================================================================
+SECTION 2.  CAN I USE FASTAPI WITH PYTHON FOR THE BACKEND?
+=====================================================================================
+
+SHORT ANSWER
+  Yes.  You already use it, and it is a very good choice for this project.
+
+WHY IT FITS
+  + Your rules, tests and scripts are all Python.  Keeping Python means no rewrite of
+    the part that matters most.
+  + FastAPI gives automatic request validation (Pydantic), OpenAPI documentation at
+    /docs, dependency injection for auth, and good performance.
+  + A Next.js (or any) frontend can call it later without changing the rules.
+
+WHAT TO CHANGE FOR PRODUCTION
+  1. Run it properly:  gunicorn with uvicorn workers (or uvicorn --workers), never
+     "reload=True".  Example:
+         gunicorn backend.app.main:app -k uvicorn.workers.UvicornWorker \
+                  -w 4 -b 0.0.0.0:8000 --timeout 60
+  2. Remove the in-memory session state (see "State" below) so more than one worker
+     or server can run.
+  3. Use a real database layer: SQLAlchemy 2.0 (or psycopg 3) with a connection pool,
+     and Alembic for migrations, against PostgreSQL (Section 3).
+  4. Authentication: today a passwordless "demo mode" exists.  For production use real
+     accounts: password hashing with bcrypt (already in requirements), or better SSO
+     through your company identity provider (Microsoft Entra ID / Google), secure
+     httpOnly cookies or short-lived JWTs, and rate limiting on login.
+  5. Background work (emails, notifications, report generation): a job queue such as
+     Celery / RQ / ARQ with Redis, so slow work never blocks a page.
+  6. Structured logging, error tracking (Sentry), health checks (you already have
+     /api/health), and metrics.
+  7. Uploads (Quality Index documents) must move out of the database to object
+     storage (S3 / Cloudflare R2 / Azure Blob), keeping only the file key in the
+     database.  Today they are saved as base64 text in qi_submissions.file_payload,
+     which makes the database big and slow to back up.
+
+STATE - THE ONE BIG BACKEND CHANGE
+  Today each tab's controller lives in memory (backend/app/main.py,
+  _session_controllers).  Choose one of:
+   (a) Quick and safe: run ONE worker process, or sticky sessions at the load
+       balancer.  Fine for a few hundred users.  Simple, but a restart drops tab state.
+   (b) Proper: keep only what is needed per tab (current view, open modal, selected
+       cycle, selected date ...) in Redis (or a signed cookie) and rebuild the
+       controller on each request.  Then any worker can serve any request and
+       restarts lose nothing.
+  Start with (a) to ship, plan (b) when you need more than one server.
+
+BLOCKING CODE
+  The engine is synchronous.  Declare such endpoints with "def" (FastAPI runs them
+  in a thread pool) and do NOT put heavy synchronous work inside "async def" ones.
+
+
+=====================================================================================
+SECTION 3.  CAN I USE PGADMIN4 TO STORE EVERYTHING IN THE DATABASE?
+=====================================================================================
+
+A NEEDED CORRECTION
+  pgAdmin4 does not store data.  It is a desktop/web ADMIN TOOL for looking at and
+  managing a PostgreSQL database.  The database is PostgreSQL.  So:
+      Store everything in  -> PostgreSQL
+      Look at it / manage it with -> pgAdmin4 (or DBeaver, TablePlus, psql)
+
+  Yes, PostgreSQL + pgAdmin4 is a good combination, and PostgreSQL is a much better
+  production database than a single SQLite file.
+
+WHY POSTGRESQL FOR PRODUCTION
+  + Many users can write at the same time.  SQLite allows one writer at a time.
+  + Proper backups, point-in-time recovery, replicas, roles and permissions.
+  + Managed hosting is everywhere (Neon, Supabase, AWS RDS, Azure Database for
+    PostgreSQL, Google Cloud SQL, DigitalOcean).
+  + Real types (timestamptz, boolean, jsonb), strong constraints, powerful indexes
+    and built-in full-text search.
+  + The database stops living in git.
+
+HOW TO USE PGADMIN4 SAFELY
+  - Use it to browse tables, run queries, check indexes, and take dumps.
+  - Never expose pgAdmin or the database port to the public internet.  Reach it
+    through a VPN, an SSH tunnel or a private network.
+  - Create separate roles: an application role (only the rights the app needs), a
+    read-only role for people who just look, and an admin role used rarely.
+  - Do not change production data by hand in pgAdmin.  Change schema with Alembic
+    migrations so every change is reviewed and repeatable.
+
+HOW BIG IS THE MIGRATION?  (honest assessment)
+  The data is small: 54 tables, tens of thousands of rows.  The work is in the CODE,
+  not the data.  The engine uses SQLite directly in about 150 places.  Known items:
+   - Placeholders: SQLite "?"  ->  PostgreSQL "%s" (psycopg) or named parameters.
+   - PRAGMA statements, WAL mode and "PRAGMA data_version" (the app uses it to notice
+     that another process changed the file) have no PostgreSQL equivalent.  Replace
+     with normal transactions; add a cache-version column or Redis pub/sub if the
+     app needs change notification.
+   - "INSERT OR REPLACE / INSERT OR IGNORE" become "INSERT ... ON CONFLICT ...".
+     The project rule already requires ON CONFLICT DO UPDATE for tables with
+     children, so most code is already compatible.
+   - Dates are stored as ISO text.  Move them to timestamptz / date columns.
+   - Auto IDs: text ids work as they are; use identity/uuid for new tables.
+   - Add indexes on the columns you filter by (cosmonaut_id, cycle_id, work_date ...).
+   - Move base64 file payloads to object storage (Section 2).
+  Suggested way: introduce a small data-access layer, run the existing 700 tests
+  against PostgreSQL in CI (a service container), fix failures table by table, then
+  load the real data with pgloader or a one-off script and verify row counts.
+  Estimate: 2-4 weeks for one developer who knows the code.
+
+BACKUPS
+  Turn on automated daily backups plus point-in-time recovery, store backups in a
+  different place from the database, and TEST a restore every quarter.
+
+
+=====================================================================================
+SECTION 4.  HOW DO I HOST IT?
+=====================================================================================
+
+TARGET ARCHITECTURE (works for every option below)
+
+   Users
+     |
+   Cloudflare (DNS + CDN + free TLS + basic WAF/DDoS)
+     |
+   Reverse proxy / load balancer (Caddy, Nginx, or the platform's own)
+     |
+     +--> Next.js app  (only if you build it)  --\
+     |                                             +--> FastAPI containers (2+)
+     +--> Static assets on the CDN  ---------------/         |
+                                                              +--> PostgreSQL (managed)
+                                                              +--> Redis (sessions, jobs)
+                                                              +--> Object storage (uploads)
+
+THREE REALISTIC HOSTING OPTIONS
+
+  Option H1 - One VPS with Docker Compose  (cheapest, simplest, you do the upkeep)
+    Where: Hetzner, DigitalOcean, Linode, AWS Lightsail, an Azure/GCP VM.
+    What:  Docker Compose runs FastAPI + PostgreSQL + Redis, Caddy gives automatic
+           HTTPS.  Nightly backups to object storage.
+    Good for: a pilot, an internal tool, up to a few hundred users.
+    Weakness: you patch the server, one machine is a single point of failure.
+
+  Option H2 - A platform (PaaS)  (easiest to run, automatic deploys)
+    Where: Render, Railway, Fly.io, DigitalOcean App Platform (and Vercel for Next.js).
+    What:  Connect the git repository, it builds the container and deploys on every
+           merge.  Managed PostgreSQL and Redis are one click.
+    Good for: small teams who want no server administration.
+    Weakness: costs more as you grow, less control over networking.
+
+  Option H3 - A cloud container platform  (scales, most setup)
+    Where: AWS (ECS Fargate or App Runner + RDS + ElastiCache + S3), Azure
+           (Container Apps + PostgreSQL Flexible Server), Google Cloud Run + Cloud SQL.
+    What:  Containers in a managed service, a managed database, private networking,
+           autoscaling, infrastructure written as code (Terraform).
+    Good for: a company that needs audit trails, compliance, SSO, many users.
+    Weakness: more to learn and more to configure.
+
+  My suggestion: start with H2 (or H1 if you want the lowest cost), keep every part in
+  containers so you can move to H3 later without changing the application.
+
+HOSTING STEPS (any option)
+  1. Put the code in a private GitHub/GitLab repository and remove data/starapp.db
+     from it (add it to .gitignore).  Keep seed scripts for demo data.
+     NOTE: tests/run_tests.py works on an isolated COPY of data/starapp.db.  Once the
+     file leaves git, add a CI step that builds a fresh test database (schema +
+     seed scripts) before the tests run, or keep a small test-only fixture database.
+  2. Write a Dockerfile (example below) and a docker-compose.yml for local use.
+  3. Create PostgreSQL, Redis and object storage; put their addresses and passwords
+     in environment variables or a secret manager, never in code.
+  4. Set production settings:  DEBUG=false  STARAPP_DEMO_MODE=false  a long random
+     SECRET_KEY  CORS origins = your real domain only.
+  5. Run migrations (Alembic) before the new version starts.
+  6. Point your domain (DNS) at the host, turn on HTTPS, set HSTS.
+  7. Create a STAGING copy of everything.  Deploy there first, test, then promote.
+  8. Add monitoring (Section 7) and alerts before real users arrive.
+
+EXAMPLE DOCKERFILE (backend)
+      FROM python:3.12-slim
+      ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+      WORKDIR /app
+      COPY requirements.txt .
+      RUN pip install --no-cache-dir -r requirements.txt gunicorn
+      COPY . .
+      RUN useradd -m app && chown -R app /app
+      USER app
+      EXPOSE 8000
+      HEALTHCHECK CMD python -c "import urllib.request as u;u.urlopen('http://127.0.0.1:8000/api/health')"
+      CMD ["gunicorn","backend.app.main:app","-k","uvicorn.workers.UvicornWorker",\
+           "-w","2","-b","0.0.0.0:8000","--timeout","60"]
+
+EXAMPLE CADDYFILE (automatic HTTPS on a VPS)
+      app.yourdomain.com {
+          encode zstd gzip
+          reverse_proxy api:8000
+      }
+
+DO NOT SERVE js/starapp_bundle.js (about 19.9 MB, contains a copy of the database) to
+normal users.  It is only for the offline demo.  Exclude it from the production image.
+
+
+=====================================================================================
+SECTION 5.  WHICH CI/CD SHOULD I BUILD?
+=====================================================================================
+
+GOAL
+  Every change is tested automatically, built the same way every time, deployed to a
+  staging copy first, and promoted to production with one approval.  Rolling back must
+  take minutes.
+
+PREREQUISITES
+  - Git repository on GitHub (the examples use GitHub Actions; GitLab CI is similar).
+  - Fix the 13 failing tests first.  A pipeline that is always red gets ignored.
+  - Branch rules: protected "main", pull requests only, at least one review, all
+    checks must pass before merge.
+
+PIPELINE 1 - ON EVERY PULL REQUEST ("CI")
+  1. Lint and format:  ruff (Python); eslint + tsc if there is a Next.js app.
+  2. Tests:  python tests/run_tests.py   (the project rule: never run unittest or
+     pytest directly, because the suites wipe the database they point at).
+     Also run them against a PostgreSQL service container once you move to Postgres.
+  3. Front-end tests: build the Next.js app; Playwright end-to-end tests on a few key
+     flows (login, goal approval, timesheet save, rating save).
+  4. Security scans:  pip-audit and npm audit (known vulnerable packages), gitleaks
+     (secrets in code), CodeQL (code flaws), Trivy (container image).
+  5. Build the Docker image to prove it builds.  Do not deploy yet.
+
+PIPELINE 2 - ON MERGE TO MAIN ("CD to staging")
+  1. Build the image, tag it with the git commit hash, push to a registry (GHCR,
+     ECR, ACR).
+  2. Run database migrations on staging (Alembic upgrade).
+  3. Deploy to staging, wait for /api/health, run smoke tests (a few API calls and
+     one browser test).
+
+PIPELINE 3 - PRODUCTION
+  1. A manual approval step (GitHub "environment" with required reviewers).
+  2. Back up / snapshot the database.
+  3. Run migrations, then deploy the SAME image that passed staging (never rebuild).
+  4. Rolling or blue/green deploy; check /api/health; if it fails, roll back to the
+     previous image tag automatically.
+  5. Notify the team (Slack/Teams/email) and record the version.
+
+MIGRATIONS WITHOUT DOWNTIME ("expand and contract")
+  Add new columns/tables first (old code still works), deploy the new code, and only
+  later remove the old columns.  That makes every deploy safely reversible.
+
+EXAMPLE: .github/workflows/ci.yml
+      name: CI
+      on: [pull_request]
+      jobs:
+        test:
+          runs-on: ubuntu-latest
+          services:
+            postgres:
+              image: postgres:16
+              env: { POSTGRES_PASSWORD: test, POSTGRES_DB: starapp_test }
+              ports: ["5432:5432"]
+              options: >-
+                --health-cmd "pg_isready -U postgres" --health-interval 5s
+                --health-timeout 5s --health-retries 10
+          steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-python@v5
+              with: { python-version: "3.12", cache: pip }
+            - run: pip install -r requirements.txt ruff pip-audit
+            - run: ruff check .
+            - run: pip-audit -r requirements.txt
+            - run: python tests/run_tests.py
+        image:
+          needs: test
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - run: docker build -t starapp:${{ github.sha }} .
+
+EXAMPLE: .github/workflows/deploy.yml (shape only; adapt to your host)
+      name: Deploy
+      on:
+        push: { branches: [main] }
+      jobs:
+        staging:
+          runs-on: ubuntu-latest
+          environment: staging
+          steps:
+            - uses: actions/checkout@v4
+            - uses: docker/login-action@v3
+              with: { registry: ghcr.io, username: ${{ github.actor }},
+                      password: ${{ secrets.GITHUB_TOKEN }} }
+            - run: |
+                docker build -t ghcr.io/OWNER/starapp:${{ github.sha }} .
+                docker push ghcr.io/OWNER/starapp:${{ github.sha }}
+            # run migrations, deploy to staging, smoke test (host specific)
+        production:
+          needs: staging
+          runs-on: ubuntu-latest
+          environment: production        # required reviewers = manual approval
+          steps:
+            # deploy the SAME image tag, then check /api/health
+
+EXTRAS THAT PAY OFF
+  - Dependabot or Renovate: automatic pull requests for dependency updates.
+  - Preview environments for pull requests (a temporary URL per PR).
+  - Infrastructure as code (Terraform) once you use a cloud (H3).
+  - Replace the manual "?v=NNN" cache rule with hashed file names from a bundler.
+  - Release notes generated from commit messages (Conventional Commits).
+
+
+=====================================================================================
+SECTION 6.  SUGGESTIONS TO MAKE IT FAST, EFFICIENT AND BEST  (and the comparison)
+=====================================================================================
+
+A. QUICK WINS ON THE CURRENT DESIGN  (days, no rewrite, real effect)
+  Speed of first load
+   1. Minify and bundle CSS/JS (esbuild or Vite, minutes to set up).  components.css
+      is 464 KB and bridge.js 175 KB unminified.  Expect a large drop.
+   2. Split CSS per area and remove dead rules (several old rules are unused).
+   3. Brotli/gzip compression at the proxy or CDN (gzip already exists in FastAPI),
+      long-lived caching for hashed files, a CDN in front for all static files.
+   4. Content-hashed file names instead of "?v=".
+   5. Keep the 19.9 MB offline bundle out of production.
+  Speed of each click
+   6. Cache heavy computed values per request (for example earning_breakdown is
+      recalculated on every render), and avoid re-rendering regions that did not
+      change.
+   7. Add database indexes and check slow queries; use connection pooling.
+   8. Run several workers once state is externalised (Section 2).
+  Safety and reliability
+   9. Everything in Section 7.
+  SEO (public pages only)
+  10. A static, server-rendered landing/login/help page with title, description,
+      canonical link, Open Graph tags, structured data, sitemap.xml, robots.txt.
+      Mark logged-in pages "noindex".  Aim for good Core Web Vitals (LCP under 2.5 s,
+      low layout shift, fast interaction).
+
+B. TECH STACK SUGGESTIONS (what I would pick for a rebuild)
+  Backend ......... FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, PostgreSQL 16
+  Sessions/jobs ... Redis + a job queue (ARQ or Celery)
+  Auth ............ SSO with the company identity provider (OIDC), secure cookies,
+                    role checks on the server (you already have good rule checks)
+  Files ........... S3 or Cloudflare R2, with signed upload/download links
+  Frontend ........ Next.js + TypeScript + Tailwind + shadcn/ui + TanStack Query
+  Charts .......... Your hand-drawn SVG donut is fine; for many chart types use
+                    Recharts or Apache ECharts
+  Icons ........... One consistent set (for example Lucide)
+  Email ........... Amazon SES, SendGrid or Postmark
+  Monitoring ...... Sentry (errors), Prometheus + Grafana or a managed service
+                    (metrics), uptime checks, centralised logs
+  Hosting ......... H2 to start, H3 when you grow
+  CI/CD ........... GitHub Actions, as in Section 5
+
+C. DESIGN SUGGESTIONS
+  - Keep your design tokens (css/design_tokens.css) as the single source of colour,
+    spacing and type.  In a rebuild, map them to Tailwind theme values.
+  - Build a small component library: Button, Select, DatePicker, Modal, Table,
+    Tree (the connected-dot tree you designed), Gauge/Donut, Tabs, Chip.  Document each
+    once, reuse everywhere.  This removes the "clutter" problem permanently.
+  - Accessibility (WCAG AA): contrast (you already moved text to black), keyboard
+    navigation for dropdowns and modals, visible focus, aria labels, reduced motion.
+  - Responsive and mobile-first; test on a phone.
+  - Loading states: skeleton screens instead of blank space; show saved/unsaved state
+    clearly (you did this for the Rating window and the timesheet).
+  - Set a performance budget: for example under 200 KB of JavaScript (compressed) on the
+    first screen and every click answered in under 200 ms.
+  - Add i18n if you will have users in more than one language; dark mode is optional.
+
+D. COMPARISON OF THE OPTIONS
+
+  Option A - Harden and optimise what you have (server-rendered engine kept)
+  Option B - Full rebuild: Next.js + FastAPI + PostgreSQL (+ Redis, S3)
+  Option C - Hybrid (RECOMMENDED): keep the Python rules engine, move to PostgreSQL,
+             add Next.js for public pages first and migrate logged-in screens later
+
+  Criterion                  A: Harden current    B: Full rebuild        C: Hybrid
+  -------------------------  -------------------  ---------------------  ------------------
+  Time to go live            2-4 weeks (estimate) 4-8 months (estimate)  6-10 weeks (est.)
+  Risk of new bugs           Low                  High                   Low-medium
+  SEO of public pages        Medium (with static  Excellent              Excellent
+                             landing page)
+  First-load speed           Good after minify    Excellent              Good, improving
+  Click speed                Good                 Excellent              Good, improving
+  Scales to many servers     After externalising  Yes, by design         Yes
+                             state
+  Database                   SQLite or PostgreSQL PostgreSQL             PostgreSQL
+  Rule safety                Excellent            Good (if disciplined)  Excellent
+  Developer hiring           Harder               Easy                   Easier over time
+  Cost to run                Lowest               Higher                 Medium
+  Cost to build              Lowest               Highest                Medium
+  Long-term maintainability  Medium               Best                   Good
+
+  Recommendation: Option C, in phases, so you can go online early and improve
+  steadily without throwing away the 700 tests and the business rules.
+
+E. ROADMAP (estimates for a small team; adjust to your team)
+  Phase 0  (week 1)       Put the project in git properly; remove the DB file from the
+                          repo; fix the 13 failing tests; add Dockerfile; set
+                          DEBUG=false, DEMO_MODE=false, real SECRET_KEY.
+  Phase 1  (weeks 2-4)    Real authentication (SSO or hashed passwords + rate limits),
+                          minify/bundle assets, CDN, HTTPS, staging + production
+                          environments, CI pipeline, monitoring and backups.
+                          GO LIVE for a pilot (still single worker).
+  Phase 2  (weeks 4-8)    PostgreSQL migration with Alembic; move uploads to object
+                          storage; Redis for per-tab state and jobs; run 2+ workers.
+  Phase 3  (weeks 8-12)   Next.js public site (landing, login, help) with proper SEO.
+  Phase 4  (ongoing)      Migrate logged-in screens to Next.js one feature at a
+                          time behind JSON APIs, only where it brings value; add
+                          Playwright tests per migrated screen; retire old screens.
+
+
+=====================================================================================
+SECTION 7.  PRODUCTION CHECKLIST  (fix these BEFORE real users arrive)
+=====================================================================================
+
+SECURITY
+  [ ] DEBUG=false, STARAPP_DEMO_MODE=false (no passwordless login), HOT_RELOAD off.
+  [ ] A long random SECRET_KEY from a secret manager.  The current default value is
+      in the code, so it is public knowledge.
+  [ ] Real login: SSO, or bcrypt-hashed passwords with lockout and rate limiting.
+  [ ] CORS limited to your real domain only; HTTPS everywhere; HSTS.
+  [ ] Security headers: Content-Security-Policy, X-Content-Type-Options,
+      Referrer-Policy, frame protection.
+  [ ] CSRF protection if you use cookie sessions.
+  [ ] Keep the rule "the server enforces every rule", and keep tests for denials.
+  [ ] Validate uploads: type, size limit, virus scan; store outside the database.
+  [ ] Remove demo data and "reset_demo_data" from production.
+  [ ] Dependency scanning in CI; update packages regularly.
+
+DATA
+  [ ] PostgreSQL with automated backups, point-in-time recovery, and a tested restore.
+  [ ] Least-privilege database roles; the database is not reachable from the internet.
+  [ ] Audit trail kept (you already have audit tables) and protected from edits.
+  [ ] A data-retention and privacy policy (names, emails, ratings are personal data).
+
+RELIABILITY
+  [ ] At least a staging and a production environment.
+  [ ] /api/health checked by the platform; automatic restart on failure.
+  [ ] A rollback plan that you have tried once.
+  [ ] Alerts: errors, slow responses, high CPU/memory, failed jobs, disk space,
+      certificate expiry.
+  [ ] Load test before launch (k6 or Locust) with a realistic number of users.
+
+QUALITY
+  [ ] All tests green in CI before any deploy.
+  [ ] A short runbook: how to deploy, roll back, restore, rotate secrets.
+  [ ] Documentation kept up to date (memory/ folder is already a good start).
+
+=====================================================================================
+END OF FILE
+=====================================================================================

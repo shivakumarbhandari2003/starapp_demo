@@ -31,7 +31,6 @@ from backend.app.features.submissions.router import router as submissions_router
 from backend.app.features.evaluations.router import router as evaluations_router
 from backend.app.features.audit.router import router as audit_router
 from backend.app.features.cycles.router import router as cycles_router
-from backend.app.integrations.gemini.router import router as gemini_router
 from pydantic import BaseModel
 from typing import Any, Optional, Dict, Union
 import json
@@ -151,6 +150,10 @@ _SESSION_ATTRS = (
     "create_badge_skill",
     "create_badge_reviewer_id",
     "create_badge_outcome_sentence",
+    "create_badge_json_text",
+    "create_badge_json_error",
+    "create_badge_json_warnings",
+    "create_badge_json_mismatch",
     "create_badge_skill_search",
     "created_badge_data",
     "is_editing_badge",
@@ -381,7 +384,6 @@ app.include_router(submissions_router, prefix=api_v1_prefix)
 app.include_router(evaluations_router, prefix=api_v1_prefix)
 app.include_router(audit_router, prefix=api_v1_prefix)
 app.include_router(cycles_router, prefix=api_v1_prefix)
-app.include_router(gemini_router, prefix=api_v1_prefix)
 
 
 # Live-sync polls (a page / popup that carries `data-live-sync` asks every few seconds). When nothing but a ticking countdown changed since the

@@ -81,7 +81,7 @@ Snapshot of the committed `data/starapp.db` (git `HEAD` = `ccc3156`; it drifts a
 | `backend/app/core/` | `config.py` (env), `security.py`, `permissions.py` (band/rubric rules), `dependencies.py` (auth/RBAC), `exceptions.py` |
 | `backend/app/database/` | `connection.py` (PRAGMAs, health), `migrations.py` |
 | `backend/app/features/<name>/` | REST modules `router / service / repository / schemas`: auth, users, bands, badges, reviews, allotments, submissions, evaluations, audit, cycles |
-| `backend/app/integrations/gemini/` | server-side Gemini proxy (badge content generation) |
+| `starapp/badge_json.py` | **Create Badge from JSON**: validates the pasted / uploaded badge JSON, maps it to power / capability / skill / topics / outcome and builds the structured badge (no outside service) |
 | `starapp/app.py` | **`StarAppController`** — all UI actions, state, rendering orchestration (~6,000 lines) |
 | `starapp/storage.py` | **`DataStore`** — in-memory cache + indexes over SQLite, memoisation |
 | `starapp/database.py` | SQLite layer: DDL, `export_to_dict`, performance indexes, badge approval authorisation |

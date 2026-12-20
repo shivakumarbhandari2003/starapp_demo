@@ -7,7 +7,7 @@ Tests:
   - Badge creation, reviewer assignment eligibility (Reviewer_Band > Badge_Band), and approval.
   - Guardian publication.
   - Per-badge independent mapping and dedicated timeline scheduling.
-  - Gemini AI / fallback project generation and Reviewer editing.
+  - Reviewer project generation and Reviewer editing.
   - 1:N Reviewer-to-Cadet delivery isolation (Reviewer 1 -> Cadets 1 & 2; Reviewer 2 -> Cadets 3 & 4).
   - Cosmonaut multi-deliverable submission (Code, PDF, GitHub URL).
   - Reviewer assessment queue isolation (Reviewer 2 cannot see or assess Reviewer 1's cadets).

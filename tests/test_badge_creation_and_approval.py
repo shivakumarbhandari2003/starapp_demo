@@ -24,6 +24,22 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         # Login as guardian
         self.ctrl.handle_event("select_demo_account", "guardian_1")
 
+    def _preview_json(self, band, power, cap, skill, name=None, topics=None, outcome=None, outcomes=None):
+        """Paste a badge JSON for this selection into the Create Badge page and preview it (what the Guardian does)."""
+        from starapp.badge_json import build_badge_json
+        from starapp.badge_generator import CAPABILITIES_LIST
+        self.ctrl.handle_event("select_create_badge_band", band) if self.ctrl.create_badge_band != band else None
+        self.ctrl.handle_event("change_badge_power", power)
+        self.ctrl.handle_event("change_badge_capability", cap)
+        self.ctrl.handle_event("change_badge_skill", skill)
+        text = build_badge_json(power, cap, skill, CAPABILITIES_LIST, name=name or "", topics=topics, outcome=outcome or "Describe the main parts of the system.")
+        if outcomes:
+            doc = json.loads(text)
+            doc["badge"]["outcome"] = outcomes
+            text = json.dumps(doc)
+        self.ctrl.handle_event("preview_badge_json", {"text": text})
+        self.assertIsNotNone(self.ctrl.created_badge_data, self.ctrl.create_badge_json_error)
+
     def test_sidebar_navigation_order(self):
         """Verify Guardian opens on 4-pillar sidebar (Choose Cycle, Learning, Earning, Contribution) and Learning shows exact ordered sidebar."""
         # 1. Initial landing view is Choose Cycle (g_cycles) with 4 pillars
@@ -305,8 +321,8 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         guardian_notifs = store.get_notifications("guardian_1")
         self.assertTrue(any("approved" in n.title.lower() or "approved" in n.message.lower() for n in guardian_notifs))
 
-    def test_cascading_dropdowns_and_outcome_sentence(self):
-        """Verify 3 cascading dropdowns (Power, Capability, Skill) and default outcome sentence for Band 1."""
+    def test_cascading_dropdowns_and_badge_json_box(self):
+        """Verify the 3 cascading dropdowns (Power, Capability, Skill) and the Badge JSON box for Band 1."""
         self.ctrl.handle_event("select_create_badge_band", "B1")
         html = self.ctrl.render()
 
@@ -314,11 +330,12 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertIn('id="badge-power-select"', html)
         self.assertIn('id="badge-capability-select"', html)
         self.assertIn('id="badge-skill-select"', html)
-        self.assertIn('id="badge-outcome-sentence-input"', html)
-        self.assertIn('id="create-badge-gemini-btn"', html)
-
-        # Verify Band 1 default outcome sentence
-        self.assertIn("Identify CPU, memory, storage, and GPU components in a given system spec and describe their basic roles", html)
+        # The JSON box (paste / upload / sample / clear, then preview) replaced the generator button and the outcome statement
+        self.assertIn('id="badge-json-input"', html)
+        self.assertIn('id="preview-badge-json-btn"', html)
+        self.assertIn('id="badge-json-file"', html)
+        for gone in ('id="create-badge-gemini-btn"', 'id="badge-outcome-sentence-input"', "Gemini", "API Key"):
+            self.assertNotIn(gone, html)
 
         # Switch capability to 'Reasoning' -> skills should filter to Reasoning skills
         self.ctrl.handle_event("change_badge_capability", "Reasoning")
@@ -329,23 +346,10 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.ctrl.handle_event("change_badge_power", "Leadership")
         self.assertEqual(self.ctrl.create_badge_power, "Leadership")
 
-    def test_gemini_badge_generation_and_location_hierarchy(self):
-        """Verify badge generation format and location string 'badge name under skill, under capability, under power, under band'."""
+    def test_json_badge_preview_and_location_hierarchy(self):
+        """Verify the previewed badge and its location string 'badge name under skill, under capability, under power, under band'."""
         self.ctrl.handle_event("select_create_badge_band", "B1")
-        self.ctrl.handle_event("change_badge_power", "Tech")
-        self.ctrl.handle_event("change_badge_capability", "Data & Machine")
-        self.ctrl.handle_event("change_badge_skill", "Hardware")
-
-        # Simulate generated badge
-        from starapp.badge_generator import generate_badge_data
-        badge_data = generate_badge_data(
-            band="B1",
-            power="Tech",
-            capability="Data & Machine",
-            skill="Hardware",
-            outcome_sentence="Identify CPU, memory, storage, and GPU components in a given system spec and describe their basic roles"
-        )
-        self.ctrl.handle_event("on_badge_generated", {"badge_data": badge_data})
+        self._preview_json("B1", "Tech", "Data & Machine", "Hardware")
         html = self.ctrl.render()
 
         # Verify location hierarchy string: Badge name -> skill name -> capability name -> power name -> Band number
@@ -363,16 +367,17 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         """Verify all 6 accordion cards matching screenshots: Outcomes, Earn the Badge, Practice Project, Learning Topics, Learning Resources, Related."""
         self.ctrl.handle_event("select_create_badge_band", "B1")
 
-        # Simulate the Gemini badge generation (triggered client-side via JS in browser)
-        from starapp.badge_generator import generate_badge_data
-        badge_data = generate_badge_data(
-            band="B1",
-            power="Tech",
-            capability="Data & Machine",
-            skill="Hardware",
-            outcome_sentence="Identify CPU, memory, storage, and GPU components in a given system spec and describe their basic roles"
+        # The Guardian pastes the badge JSON (four outcomes) and previews it
+        self._preview_json(
+            "B1", "Tech", "Data & Machine", "Hardware",
+            topics=["CPU & processor architecture", "Memory hierarchy", "Storage systems", "GPU basics"],
+            outcomes=[
+                "Can identify CPU, memory, storage, and GPU components in a given system spec and describe their basic roles.",
+                "Can compare memory tiers by speed and size.",
+                "Can explain how storage is attached to a system.",
+                "Can describe what a GPU adds to a workload.",
+            ],
         )
-        self.ctrl.handle_event("on_badge_generated", {"badge_data": badge_data})
         html = self.ctrl.render()
 
         # Section 1: Outcomes (4)
@@ -408,6 +413,7 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
     def test_save_badge_to_saved_badges_catalog(self):
         """Verify Guardian can save generated badge and see it listed under Saved Badges."""
         self.ctrl.handle_event("select_create_badge_band", "B1")
+        self._preview_json("B1", "Tech", "Data & Machine", "Hardware")
         self.ctrl.handle_event("save_generated_badge", {})
         self.assertEqual(self.ctrl.flash_type, "success")
 
@@ -436,9 +442,7 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertNotIn('skeleton-shimmer', html)
 
         # 2. After generation: badge structure displays
-        from starapp.badge_generator import generate_badge_data
-        b_data = generate_badge_data("B2", "Tech", "Data & Machine", "Hardware", "Learn system hardware")
-        self.ctrl.handle_event("on_badge_generated", {"badge_data": b_data})
+        self._preview_json("B2", "Tech", "Data & Machine", "Hardware", outcome="Learn system hardware")
         html_gen = self.ctrl.render()
         self.assertIn('id="created-badge-display-area"', html_gen)
         self.assertNotIn('id="badge-empty-guidance-card"', html_gen)
@@ -453,18 +457,16 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
 
     def test_deduplication_enforcement_in_same_band(self):
         """Verify deduplication prevents saving 2 identical badges in the same band."""
-        from starapp.badge_generator import generate_badge_data
         self.ctrl.handle_event("select_create_badge_band", "B3")
-        b1 = generate_badge_data("B3", "Tech", "Data & Machine", "AI-OS", "Master AI-OS fundamentals")
-        b1["id"] = "test_dup_badge_1"
-        self.ctrl.handle_event("on_badge_generated", {"badge_data": b1})
+        self._preview_json("B3", "Tech", "Data & Machine", "AI-OS", name="AI-OS Architecture", outcome="Master AI-OS fundamentals")
+        self.ctrl.created_badge_data["id"] = "test_dup_badge_1"
         self.ctrl.handle_event("save_generated_badge", {})
         self.assertEqual(self.ctrl.flash_type, "success")
 
-        # Attempt to save a second badge with the same skill in the same band
-        b2 = generate_badge_data("B3", "Tech", "Data & Machine", "AI-OS", "Master AI-OS advanced")
-        b2["id"] = "test_dup_badge_2"
-        self.ctrl.handle_event("on_badge_generated", {"badge_data": b2})
+        # Attempt to save a second badge with the same skill in the same band: the preview warns, the save is refused
+        self._preview_json("B3", "Tech", "Data & Machine", "AI-OS", name="AI-OS Advanced", outcome="Master AI-OS advanced")
+        self.assertTrue(any("already exists" in w for w in self.ctrl.create_badge_json_warnings))
+        self.ctrl.created_badge_data["id"] = "test_dup_badge_2"
         self.ctrl.handle_event("save_generated_badge", {})
         self.assertEqual(self.ctrl.flash_type, "error")
         self.assertIn("Duplicate badges are not allowed", self.ctrl.last_flash_message)
@@ -485,10 +487,11 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertIn("Quantum Systems", html)
         self.assertIn("Qubits &amp; Gates", html)
 
-    def test_gemini_fallback_badge_learning_resources_and_practice_project_content(self):
-        """Verify Gemini fallback badge generates rich practice project and learning resource content."""
-        from backend.app.integrations.gemini.router import generate_fallback_badge
-        badge = generate_fallback_badge("B2", "Tech", "Data & Machine", "Hardware", "Can optimize memory bus and cache timings.")
+    def test_json_badge_has_rich_practice_project_and_learning_resources_prompts(self):
+        """Verify a previewed JSON badge carries a rich practice project and learning-resources prompt built from its topics and outcome."""
+        self.ctrl.handle_event("select_create_badge_band", "B2")
+        self._preview_json("B2", "Tech", "Data & Machine", "Hardware", topics=["Memory bus timing", "Cache behaviour"], outcome="Can optimize memory bus and cache timings.")
+        badge = self.ctrl.created_badge_data
 
         # Check practice project
         self.assertIn("practice_project", badge)
@@ -504,9 +507,9 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertIn("free, current, high-quality learning resources", badge["learning_resources"]["prompt"])
         self.assertIn("resources_prompt", badge)
 
+        self.assertIn("Memory bus timing", badge["practice_project"]["prompt"])
+
         # Verify preview render in Guardian UI displays non-empty practice project and learning resources
-        self.ctrl.handle_event("select_create_badge_band", "B2")
-        self.ctrl.handle_event("on_badge_generated", {"badge_data": badge})
         html = self.ctrl.render()
 
         self.assertIn('id="practice-prompt-text"', html)
@@ -558,18 +561,10 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertIn('id="cb-crumb-power"', main_html)
         self.assertIn('id="cb-crumb-cap"', main_html)
         self.assertIn('id="cb-crumb-skill"', main_html)
-        self.assertIn("auto-grow-textarea", main_html)
+        self.assertIn("cb-json-input", main_html)
 
-        # Generate badge -> structured Liquid-Glass result without emojis
-        from starapp.badge_generator import generate_badge_data
-        badge_data = generate_badge_data(
-            band="B1",
-            power="Tech",
-            capability="Data & Machine",
-            skill="Hardware",
-            outcome_sentence="Design telemetry circuits."
-        )
-        self.ctrl.handle_event("on_badge_generated", {"badge_data": badge_data})
+        # Preview the badge JSON -> structured Liquid-Glass result without emojis
+        self._preview_json("B1", "Tech", "Data & Machine", "Hardware", outcome="Design telemetry circuits.")
         self.ctrl.render()
         res_html = self.ctrl.last_rendered_regions["mainContentHtml"]
         self.assertIn("cb-result-hero", res_html)

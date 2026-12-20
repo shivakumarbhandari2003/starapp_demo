@@ -109,7 +109,7 @@ composite      = ((cosmo × cw) + (reviewer × rw)) / (cw + rw)   with cw = 0.55
 | Demo shortcuts (passwordless pills, `?role=`, header identity, offline bundle, placeholder deliverables) **only if `STARAPP_DEMO_MODE=true`** | `config.py`, `main.py`, `app.py::_demo_mode_enabled` |
 | Session snapshots are HMAC-signed with `SECRET_KEY`, expire, and session ids must match a strict regex | `main.py` |
 | Constant-time secret comparisons | `core/security.py` |
-| Never put real API keys in git (`GEMINI_API_KEY` lives in `.env`, which is gitignored) | `.gitignore`, `.env.example` |
+| Never put real API keys in git (secrets live in `.env`, which is gitignored) | `.gitignore`, `.env.example` |
 
 **Before real users:** `STARAPP_DEMO_MODE=false`, a new `SECRET_KEY`, `STARAPP_COOKIE_SECURE=true` behind HTTPS, `DEBUG=False`, restricted `STARAPP_CORS_ORIGINS`, hashed passwords (backlog).
 

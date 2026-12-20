@@ -6009,7 +6009,7 @@ def render_reviewer_assessment_detail(
 
 
 # ==============================================================================
-# 6.13 REVIEWER MODALS: TIMELINE & GEMINI AI PROJECT CREATOR
+# 6.13 REVIEWER MODALS: TIMELINE & PROJECT CREATOR
 # ==============================================================================
 
 def _render_milestone_steps(dt: Dict[str, Any], review_days: List[str], published_at: str, project_step: Dict[str, Any],

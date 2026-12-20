@@ -24,7 +24,7 @@ class TestSaveBadgeVerification(unittest.TestCase):
         self.ctrl.handle_event("select_create_badge_band", "B2")
         self.assertEqual(self.ctrl.create_badge_band, "B2")
 
-        # 2. Simulate generated badge payload from Gemini
+        # 2. A direct save payload (no previewed JSON)
         badge_payload = {
             "band": "B2",
             "badge_data": {

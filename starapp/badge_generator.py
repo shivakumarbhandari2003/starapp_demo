@@ -1,8 +1,8 @@
 """
 STARAPP BADGE GENERATOR ENGINE
-Generates rich, structured engineering badges based on Power, Capability, Skill, Band,
-and Outcome Sentence. Adheres to the exact layout and content specification from
-StarApp curriculum architecture and Gemini API integration.
+Taxonomy lists (Power / Capability / Skill), the text templates for the practice-project and learning-resources prompts, the
+structured-badge helpers shared by the Guardian and Reviewer portals, and a deterministic sample-badge synthesizer used by the seed
+data. Guardians author real badges from a JSON document (see starapp/badge_json.py); no outside service is called.
 """
 
 import json
@@ -619,7 +619,8 @@ def apply_badge_edits(data: Dict[str, Any], payload: Dict[str, Any]) -> Dict[str
         set_resources_prompt(data, str(payload.get("resources_prompt") or ""))
     topics = payload.get("topics")
     if isinstance(topics, list):
-        data["learning_topics"] = [t for t in topics if isinstance(t, dict)]
+        from starapp.badge_json import keep_master_fields
+        data["learning_topics"] = keep_master_fields(data.get("learning_topics"), topics)       # the form does not carry a topic's master-data fields
     return data
 
 

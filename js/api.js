@@ -168,20 +168,6 @@
         request("/api/v1/evaluations/leaderboard"),
     },
 
-    // External Integrations & Gemini AI
-    gemini: {
-      generateBadge: (band, power, capability, skill, outcome_sentence) =>
-        request("/api/v1/integrations/gemini/generate-badge", {
-          method: "POST",
-          body: { band, power, capability, skill, outcome_sentence }
-        }),
-      mentorChat: (message, badge_title, context) =>
-        request("/api/v1/integrations/gemini/mentor-chat", {
-          method: "POST",
-          body: { message, badge_title, context }
-        }),
-    },
-
     // System Health & Diagnostics
     system: {
       health: () => request("/api/health"),

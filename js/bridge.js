@@ -1256,7 +1256,7 @@
     },
 
     // ------------------------------------------------------------------------
-    // CASCADING DROPDOWNS & GEMINI BADGE GENERATOR
+    // CASCADING DROPDOWNS (Power -> Capability -> Skill) & BADGE JSON
     // ------------------------------------------------------------------------
     getCapabilitySkillsMap() {
       return {
@@ -1342,279 +1342,45 @@
       window.StarAppBridge.dispatchAction("change_badge_skill", skill);
     },
 
-    async triggerCreateBadgeGemini() {
-      const powerEl = document.getElementById("badge-power-select");
-      const capEl = document.getElementById("badge-capability-select");
-      const skillEl = document.getElementById("badge-skill-select");
-      const outcomeEl = document.getElementById("badge-outcome-sentence-input");
-      const btn = document.getElementById("create-badge-gemini-btn");
-      const spinner = document.getElementById("gemini-loading-indicator");
-
-      const power = powerEl?.value || "Tech";
-      const capability = capEl?.value || "Data & Machine";
-      const skill = skillEl?.value || "Hardware";
-      const outcomeSentence = outcomeEl?.value?.trim() || "";
-
-      const bandEl = document.getElementById("current-badge-band");
-      let band = (bandEl && bandEl.value) ? bandEl.value.trim() : "";
-      if (!band) {
-        band = sessionStorage.getItem("starapp_active_band") || "";
-      }
-      if (!band && window.starAppController && window.starAppController.create_badge_band) {
-        band = window.starAppController.create_badge_band;
-      }
-      if (!band) band = "B1";
-
-      if (btn) {
-        btn.disabled = true;
-        btn.style.opacity = "0.6";
-        btn.style.cursor = "not-allowed";
-      }
-      if (spinner) spinner.style.display = "flex";
-
-      // Animated progress steps
-      const loadingSteps = [
-        `✦ Analysing ${skill} under ${capability}…`,
-        `✦ Crafting learning outcomes…`,
-        `✦ Building practice project prompt…`,
-        `✦ Generating learning topics…`,
-        `✦ Writing learning resources prompt…`,
-        `✦ Finalising badge structure…`
-      ];
-      let stepIdx = 0;
-      const loadingTextEl = document.getElementById("gemini-loading-text");
-      const stepInterval = setInterval(() => {
-        if (loadingTextEl && stepIdx < loadingSteps.length) {
-          loadingTextEl.textContent = loadingSteps[stepIdx++];
-        }
-      }, 900);
-
-      const apiKey = (window.__STARAPP_CONFIG__ && window.__STARAPP_CONFIG__.GEMINI_API_KEY)
-        || localStorage.getItem("starapp_gemini_api_key")
-        || localStorage.getItem("GEMINI_API_KEY")
-        || (window.atob ? window.atob("QVEuQWI4Uk42TFJMWVJpcm9JSjRPRm5DdGd3UjZySzNNVlo3V2JZekdZU0l5S0Vqci10VVE=") : "");
-
-      const promptInstruction = `You are an expert curriculum architect for engineering badges.
-Create a detailed, high-quality badge for:
-- Band: ${band}
-- Power: ${power}
-- Capability: ${capability}
-- Skill: ${skill}
-- Outcome Sentence: "${outcomeSentence}"
-
-Return ONLY valid JSON matching this exact schema:
-{
-  "title": "${skill} Foundations",
-  "description": "Foundational badge covering core ${skill.toLowerCase()} concepts...",
-  "outcomes": [
-    "Can identify ...",
-    "Can analyze ...",
-    "Can design ...",
-    "Can implement ..."
-  ],
-  "learning_topics": [
-    {"title": "Topic 1", "description": "..."},
-    {"title": "Topic 2", "description": "..."},
-    {"title": "Topic 3", "description": "..."},
-    {"title": "Topic 4", "description": "..."},
-    {"title": "Topic 5", "description": "..."},
-    {"title": "Topic 6", "description": "..."}
-  ],
-  "practice_prompt": "I'm working toward the \\"${skill} Foundations\\" badge (${skill} / ${capability} / ${power})...",
-  "resources_prompt": "I'm working toward the \\"${skill} Foundations\\" badge (${skill} / ${capability} / ${power})..."
-}`;
-
-      let parsedBadge = null;
-
-      // Prefer secure Backend Gemini Proxy
-      if (window.StarAppAPI && window.StarAppAPI.gemini) {
-        try {
-          const apiRes = await window.StarAppAPI.gemini.generateBadge(band, power, capability, skill, outcomeSentence);
-          if (apiRes && apiRes.badge) {
-            const rawObj = apiRes.badge;
-            const locationStr = `${rawObj.title} -> ${skill} -> ${capability} -> ${power} -> Band ${band}`;
-            const formattedOutcomes = (rawObj.outcomes || []).map(o => {
-              let s = String(o).trim();
-              if (!s.startsWith("Can ")) {
-                s = "Can " + s.charAt(0).toLowerCase() + s.slice(1);
-              }
-              if (!s.endsWith(".")) s += ".";
-              return s;
-            });
-
-            const outcomesList = formattedOutcomes.length > 0 ? formattedOutcomes : [outcomeSentence];
-
-            const topics = (rawObj.learning_topics || []).map((t, idx) => ({
-              title: t.title || `Topic ${idx + 1}`,
-              description: t.description || "",
-              status: t.status || "In Progress",
-              completed: !!t.completed
-            }));
-
-            const topicsBullets = topics.map(t => `- ${t.title}: ${t.description}`).join("\n");
-            const outcomesSemicolon = outcomesList.join("; ");
-
-            const defaultPracticePrompt = `I'm working toward the "${rawObj.title}" badge (${skill} / ${capability} / ${power}) in Band ${band}.\nI want to practice the following topics for this badge:\n${topicsBullets}\n\nBy the end I need to be able to: ${outcomesSemicolon}\n\nDesign one small, hands-on practice project that lets me demonstrate all of the topics and outcomes above together. Include a clear task description, any starting constraints or inputs I should assume, and what a finished/successful result looks like.`;
-
-            const defaultResourcesPrompt = `I'm working toward the "${rawObj.title}" badge (${skill} / ${capability} / ${power}) in Band ${band}.\nI need free, current, high-quality learning resources (official docs, free courses, tutorials, videos) that help me learn:\n${topicsBullets}\n\nBy the end I need to be able to: ${outcomesSemicolon}\n\nPlease suggest specific free resources for each topic above (prefer official docs, free interactive tutorials, and reputable free video/blog content over paid courses), and suggest one small hands-on project that lets me demonstrate all of the topics together.`;
-
-            const practicePrompt = (rawObj.practice_project && rawObj.practice_project.prompt)
-              || rawObj.practice_prompt
-              || defaultPracticePrompt;
-
-            const resourcesPrompt = (rawObj.learning_resources && rawObj.learning_resources.prompt)
-              || rawObj.resources_prompt
-              || defaultResourcesPrompt;
-
-            parsedBadge = {
-              id: `badge_${band.toLowerCase()}_${skill.toLowerCase().replace(/[^a-z0-9]/g, "_")}`,
-              code: `${band}-${skill.substring(0,3).toUpperCase()}-01`,
-              title: rawObj.title,
-              description: rawObj.description || `Foundational badge covering core ${skill.toLowerCase()} concepts.`,
-              target_band: band,
-              power: power,
-              capability: capability,
-              skill: skill,
-              location: locationStr,
-              outcomes: outcomesList,
-              learning_topics: topics,
-              practice_prompt: practicePrompt,
-              resources_prompt: resourcesPrompt,
-              practice_project: {
-                intro: (rawObj.practice_project && rawObj.practice_project.intro) || "Want some hands-on practice? Use this prompt to generate a practice project.",
-                prompt: practicePrompt,
-                footnote: (rawObj.practice_project && rawObj.practice_project.footnote) || "This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to generate a practice project for this badge."
-              },
-              learning_resources: {
-                intro: (rawObj.learning_resources && rawObj.learning_resources.intro) || "Not sure where to start learning? Use this prompt to find free resources tailored to this badge.",
-                prompt: resourcesPrompt,
-                footnote: (rawObj.learning_resources && rawObj.learning_resources.footnote) || "This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to get relevant learning resources."
-              },
-              earn_badge_status: "Pending Review",
-              earn_badge_text: "Great job submitting your project — your guardian is reviewing it now.",
-              related: {
-                skill: skill,
-                capability: capability,
-                power: power
-              }
-            };
-          }
-        } catch (e) {
-          console.warn("[StarApp] Backend Gemini API call failed, falling back to deterministic generation:", e);
-        }
-      }
-
-      // Fallback if not generated
-      if (!parsedBadge) {
-        parsedBadge = this.generateDeterministicBadgeData(band, power, capability, skill, outcomeSentence);
-      }
-
-      clearInterval(stepInterval);
-      if (btn) {
-        btn.disabled = false;
-        btn.style.opacity = "";
-        btn.style.cursor = "";
-      }
-      if (spinner) spinner.style.display = "none";
-      if (loadingTextEl) loadingTextEl.textContent = "Generating badge with Gemini AI...";
-
-      if (parsedBadge) {
-        window.StarAppBridge._lastGeneratedBadge = parsedBadge;
-        try {
-          sessionStorage.setItem("starapp_last_generated_badge", JSON.stringify(parsedBadge));
-        } catch (e) {}
-      }
-
-      window.StarAppBridge.dispatchAction("on_badge_generated", JSON.stringify({
-        band,
-        power,
-        capability,
-        skill,
-        outcome_sentence: outcomeSentence,
-        badge_data: parsedBadge
-      }));
+    // ------------------------------------------------------------------------
+    // BADGE JSON: paste or upload the badge JSON, preview it (the server checks it and maps every field to its category)
+    // ------------------------------------------------------------------------
+    previewBadgeJson(adopt) {
+      const el = document.getElementById("badge-json-input");
+      const text = el ? el.value : "";
+      window.StarAppBridge.dispatchAction("preview_badge_json", JSON.stringify({ text, adopt: !!adopt }));
     },
 
-    generateDeterministicBadgeData(band, power, capability, skill, outcomeSentence) {
-      const suffix = (band === "B1" || band === "B2") ? "Foundations" : ((band === "B3" || band === "B4") ? "Architecture" : "Mastery");
-      const title = `${skill} ${suffix}`;
-      const location = `${title} -> ${skill} -> ${capability} -> ${power} -> Band ${band}`;
-      let outcome = outcomeSentence?.trim() || `Identify core ${skill.toLowerCase()} components and evaluate their primary system roles`;
-      if (!outcome.startsWith("Can ")) {
-        outcome = "Can " + outcome.charAt(0).toLowerCase() + outcome.slice(1);
+    onBadgeJsonPaste() {
+      // the pasted text is in the box a moment after the paste event: preview it straight away
+      setTimeout(() => window.StarAppBridge.previewBadgeJson(false), 0);
+    },
+
+    pickBadgeJsonFile() {
+      const input = document.getElementById("badge-json-file");
+      if (input) input.click();
+    },
+
+    loadBadgeJsonFile(input) {
+      const file = input && input.files && input.files[0];
+      if (!file) return;
+      const MAX_BYTES = 200000;
+      if (file.size > MAX_BYTES) {
+        input.value = "";
+        window.StarAppBridge.dispatchAction("preview_badge_json", JSON.stringify({ text: "", file_error: "That file is larger than 200 KB. A badge JSON should be much smaller." }));
+        return;
       }
-      if (!outcome.endsWith(".")) outcome += ".";
-
-      const outcomes = [
-        outcome,
-        `Can explain how ${skill.toLowerCase()} architectures impact performance, throughput, and operational resilience.`,
-        `Can analyze and select appropriate ${skill.toLowerCase()} specifications for diverse engineering workloads in Band ${band}.`,
-        `Can implement automated telemetry and quality verification for ${skill.toLowerCase()} components.`
-      ];
-
-      const topics = [
-        { title: `${skill} architecture & fundamentals`, status: "In Progress", completed: false, description: `Understanding core ${skill.toLowerCase()} primitives, execution layers, and operational boundaries.` },
-        { title: `${skill} interface contracts & modeling`, status: "In Progress", completed: false, description: `Designing robust ${skill.toLowerCase()} interfaces, data formats, and error handling protocols.` },
-        { title: `${skill} subsystem integration`, status: "In Progress", completed: false, description: `Integrating ${skill.toLowerCase()} components across distributed cloud and on-premise infrastructure.` },
-        { title: `${skill} telemetry & health monitoring`, status: "In Progress", completed: false, description: `Monitoring latency, throughput benchmarks, and resource utilization for ${skill.toLowerCase()}.` },
-        { title: `${skill} optimization & failure modes`, status: "In Progress", completed: false, description: `Identifying performance bottlenecks, thermal/memory limits, and recovery strategies for ${skill.toLowerCase()}.` },
-        { title: `${skill} governance & best practices`, status: "In Progress", completed: false, description: `Enforcing operational governance, security controls, and verification standards for ${skill.toLowerCase()}.` }
-      ];
-
-      const topicsBullets = topics.map(t => `- ${t.title}: ${t.description}`).join("\n");
-      const outcomesSemicolon = outcomes.join("; ");
-
-      const practicePrompt = `I'm working toward the "${title}" badge (${skill} / ${capability} / ${power}) in Band ${band}.\nI want to practice the following topics for this badge:\n${topicsBullets}\n\nBy the end I need to be able to: ${outcomesSemicolon}\n\nDesign one small, hands-on practice project that lets me demonstrate all of the topics and outcomes above together. Include a clear task description, any starting constraints or inputs I should assume, and what a finished/successful result looks like.`;
-
-      const resourcesPrompt = `I'm working toward the "${title}" badge (${skill} / ${capability} / ${power}) in Band ${band}.\nI need free, current, high-quality learning resources (official docs, free courses, tutorials, videos) that help me learn:\n${topicsBullets}\n\nBy the end I need to be able to: ${outcomesSemicolon}\n\nPlease suggest specific free resources for each topic above (prefer official docs, free interactive tutorials, and reputable free video/blog content over paid courses), and suggest one small hands-on project that lets me demonstrate all of the topics together.`;
-
-      return {
-        id: `badge_${band.toLowerCase()}_${skill.toLowerCase().replace(/[^a-z0-9]/g, "_")}`,
-        code: `${band}-${skill.substring(0,3).toUpperCase()}-01`,
-        title: title,
-        description: `${band} badge specializing in ${skill} under the ${capability} capability (${power} domain). ${outcomeSentence || ""}`.trim(),
-        target_band: band,
-        power: power,
-        capability: capability,
-        skill: skill,
-        location: location,
-        outcomes: outcomes,
-        earn_badge_status: "Pending Review",
-        earn_badge_text: "Great job submitting your project — your guardian is reviewing it now.",
-        practice_prompt: practicePrompt,
-        resources_prompt: resourcesPrompt,
-        practice_project: {
-          intro: "Want some hands-on practice? Use this prompt to generate a practice project.",
-          prompt: practicePrompt,
-          footnote: "This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to generate a practice project for this badge."
-        },
-        learning_topics: topics,
-        learning_resources: {
-          intro: "Not sure where to start learning? Use this prompt to find free resources tailored to this badge.",
-          prompt: resourcesPrompt,
-          footnote: "This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to get relevant learning resources."
-        },
-        related: {
-          skill: skill,
-          capability: capability,
-          power: power
-        }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const el = document.getElementById("badge-json-input");
+        if (el) el.value = String(reader.result || "");
+        window.StarAppBridge.dispatchAction("preview_badge_json", JSON.stringify({ text: String(reader.result || ""), adopt: false }));
       };
-    },
-
-    promptSetApiKey() {
-      const current = localStorage.getItem("starapp_gemini_api_key") || "";
-      const masked = current ? current.substring(0, 6) + "..." + current.substring(current.length - 4) : "(none)";
-      const input = window.prompt(`Enter your Gemini API key (current: ${masked}). Leave blank to use instant offline generator:`, current);
-      if (input !== null) {
-        if (input.trim()) {
-          localStorage.setItem("starapp_gemini_api_key", input.trim());
-          alert("Gemini API key saved in browser storage.");
-        } else {
-          localStorage.removeItem("starapp_gemini_api_key");
-          alert("Gemini API key cleared. StarApp will use instant offline template generator.");
-        }
-      }
+      reader.onerror = () => {
+        window.StarAppBridge.dispatchAction("preview_badge_json", JSON.stringify({ text: "", file_error: "That file could not be read." }));
+      };
+      reader.readAsText(file);
+      input.value = "";
     },
 
     _setSectionChevronState(chevron, isOpen) {
@@ -1882,14 +1648,7 @@ Return ONLY valid JSON matching this exact schema:
         if (topics.length > 0) payload.topics = topics;
       }
 
-      if (window.StarAppBridge._lastGeneratedBadge) {
-        payload.badge_data = window.StarAppBridge._lastGeneratedBadge;
-      } else {
-        try {
-          const cached = sessionStorage.getItem("starapp_last_generated_badge");
-          if (cached) payload.badge_data = JSON.parse(cached);
-        } catch (e) {}
-      }
+      // the previewed badge lives on the server: only the edit-form fields (when editing) travel with Save
 
       window.StarAppBridge.dispatchAction("save_generated_badge", JSON.stringify(payload));
     },

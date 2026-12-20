@@ -3618,6 +3618,37 @@ PREDEFINED_SKILLS = [
 ]
 
 
+def _render_json_mapping_card(d: Dict[str, Any]) -> str:
+    """The 'How the JSON was read' summary: every field of the pasted JSON next to the category it landed in."""
+    topics = [t for t in (d.get("learning_topics") or []) if isinstance(t, dict)]
+    cap_id = str(d.get("capability_id") or "")
+    cap_html = escape(d.get("capability", "")) + (f' <span class="cb-map-id">{escape(cap_id)}</span>' if cap_id else "")
+    topic_items = "".join(
+        f'<li><span class="cb-map-topic">{escape(str(t.get("title", "")))}</span>'
+        f'<span class="cb-map-master">Master topic: {escape(str(t.get("master_topic") or t.get("title", "")))}</span></li>'
+        for t in topics
+    )
+    outcome_items = "".join(f"<li>{escape(str(o))}</li>" for o in (d.get("outcomes") or []))
+
+    def row(label: str, value_html: str, wide: bool = False) -> str:
+        return f'<div class="cb-map-row{" is-wide" if wide else ""}"><span class="cb-map-k">{label}</span><div class="cb-map-v">{value_html}</div></div>'
+
+    return f"""
+        <div class="cb-map-card" id="badge-json-mapping">
+            <div class="cb-map-head">{get_icon("check", 15)} How your JSON was read</div>
+            <div class="cb-map-grid">
+                {row("Badge name", escape(d.get("title", "")))}
+                {row("Band", escape(d.get("target_band", "")))}
+                {row("Power", escape(d.get("power", "")))}
+                {row("Capability", cap_html)}
+                {row("Skill", escape(d.get("skill", "")))}
+                {row(f"Learning topics ({len(topics)})", f'<ol class="cb-map-list">{topic_items}</ol>', True)}
+                {row("Outcome", f'<ul class="cb-map-list is-plain">{outcome_items}</ul>', True)}
+            </div>
+        </div>
+    """
+
+
 def render_guardian_create_badge(
     selected_band: Optional[str],
     power: str,
@@ -3631,7 +3662,9 @@ def render_guardian_create_badge(
     eligible_reviewers: List[Dict[str, Any]],
     json_error: Optional[str] = None,
     skill_search: str = "",
-    outcome_sentence: str = "",
+    json_text: str = "",
+    json_warnings: Optional[List[str]] = None,
+    json_mismatch: Optional[Dict[str, str]] = None,
     created_badge_data: Optional[Dict[str, Any]] = None,
     is_editing_badge: bool = False,
     saved_badges: Optional[List[Dict[str, Any]]] = None,
@@ -3742,7 +3775,6 @@ def render_guardian_create_badge(
         valid_skills = [f"{active_cap} Core"]
 
     active_skill = skill if skill in valid_skills else valid_skills[0]
-    active_outcome_sentence = outcome_sentence or BAND_DEFAULT_OUTCOME_SENTENCES.get(selected_band, "Identify CPU, memory, storage, and GPU components in a given system spec and describe their basic roles")
 
     # badge_data is None until "Create Badge" is clicked — template shows empty state initially
     badge_data = created_badge_data  # may be None
@@ -3894,6 +3926,55 @@ def render_guardian_create_badge(
             </div>
             """)
 
+    # ── Badge JSON box (replaces the old generator): paste / upload -> preview -> save
+    json_placeholder = '{ "badge": { "name": "...", "masterData": { "power": {...}, "capability": {...}, "skill": {...} }, "learningTopics": [ ... ], "outcome": "..." } }'
+    error_lines = [ln.strip() for ln in (json_error or "").splitlines() if ln.strip()]
+    error_html = ""
+    if error_lines:
+        use_btn = (
+            '<button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.previewBadgeJson(true)">Use the JSON\'s selection</button>'
+            if json_mismatch else ""
+        )
+        error_html = (
+            '<div class="cb-json-note is-error" role="alert"><strong>Please fix this, then preview again</strong><ul>'
+            + "".join(f"<li>{escape(ln)}</li>" for ln in error_lines) + f'</ul>{use_btn}</div>'
+        )
+    warn_html = ""
+    if json_warnings:
+        warn_html = (
+            '<div class="cb-json-note is-warn"><strong>Notes</strong><ul>'
+            + "".join(f"<li>{escape(w)}</li>" for w in json_warnings) + '</ul></div>'
+        )
+    json_block_html = f"""
+            <div class="cb-json-block">
+                <div class="cb-json-head">
+                    <div class="cb-json-title">
+                        <label for="badge-json-input" class="cb-field-label" style="margin-bottom:2px;">Badge JSON &mdash; Band {selected_band}</label>
+                        <span class="cb-json-hint">Paste the badge JSON or upload a .json file. It is checked and shown as a preview below.</span>
+                    </div>
+                    <div class="cb-json-tools">
+                        <button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.pickBadgeJsonFile()">{get_icon("upload", 14)} Upload .json</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.dispatchAction('load_badge_json_sample')">Sample</button>
+                        <button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.dispatchAction('clear_badge_json')">Clear</button>
+                        <input type="file" id="badge-json-file" accept=".json,application/json" style="display:none" onchange="window.StarAppBridge.loadBadgeJsonFile(this)">
+                    </div>
+                </div>
+                <textarea id="badge-json-input" class="cb-json-input" rows="13" spellcheck="false" autocomplete="off"
+                    placeholder="{escape(json_placeholder)}"
+                    onpaste="window.StarAppBridge.onBadgeJsonPaste()">{escape(json_text)}</textarea>
+                {error_html}
+                {warn_html}
+                <div class="cb-json-actions">
+                    <button type="button" id="preview-badge-json-btn" class="btn-metal" onclick="window.StarAppBridge.previewBadgeJson()">
+                        {get_icon("eye", 16)} Preview Badge
+                    </button>
+                    <span class="cb-json-hint">Nothing is saved until you press Save Badge.</span>
+                </div>
+            </div>
+    """
+
+    mapping_card_html = _render_json_mapping_card(badge_data) if (has_badge and isinstance(badge_data, dict) and badge_data.get("source") == "json") else ""
+
     crumb_sep_svg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--frost-navy)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><polyline points="9 18 15 12 9 6"/></svg>'
 
     if has_badge:
@@ -3927,7 +4008,7 @@ def render_guardian_create_badge(
             </div>
             <h3 style="font-size:1.15rem; font-weight:800; color:var(--frost-navy); margin:0 0 8px 0;">Curriculum Badge Builder</h3>
             <p style="font-size:0.90625rem; font-weight:500; color:var(--frost-navy); max-width:560px; margin:0 auto 16px auto; line-height:1.55;">
-                Select your <strong>Power</strong>, <strong>Capability</strong>, and <strong>Skill</strong> above, then click <strong>Create Badge with Gemini</strong> to generate structured learning outcomes, a hands-on practice project, and curriculum modules.
+                Select your <strong>Power</strong>, <strong>Capability</strong> and <strong>Skill</strong> above, paste the badge JSON (or upload a .json file) and click <strong>Preview Badge</strong>. The preview shows every part of the badge in its own section; nothing is saved until you press <strong>Save Badge</strong>.
             </p>
             <div style="display:inline-flex; align-items:center; gap:8px; font-size:0.8125rem; color:var(--frost-navy); background:rgba(255,255,255,0.92); padding:7px 16px; border-radius:20px;corner-shape:var(--corner-shape); border:1.5px solid var(--icy-steel); font-weight:700;">
                 <span>Band {selected_band}</span>
@@ -4020,58 +4101,14 @@ def render_guardian_create_badge(
                 </div>
             </div>
 
-            <!-- Outcome Sentence (Non-resizable, auto-growing) -->
-            <div style="margin-bottom:20px;">
-                <div style="display:flex; justify-content:space-between; align-items:baseline; margin-bottom:7px; flex-wrap:wrap; gap:6px;">
-                    <label for="badge-outcome-sentence-input" class="cb-field-label" style="margin-bottom:0;">
-                        Target Outcome Statement &mdash; Band {selected_band}
-                    </label>
-                    <span style="font-size:0.78125rem; font-weight:600; color:var(--frost-navy);">Seed prompt sent to Gemini AI</span>
-                </div>
-                <textarea id="badge-outcome-sentence-input"
-                    class="cb-outcome-input auto-grow-textarea"
-                    rows="2"
-                    placeholder="Describe what a learner should be able to do after earning this badge..."
-                    oninput="window.StarAppBridge.autoResizeTextarea(this); window.StarAppBridge.dispatchAction('change_badge_outcome_sentence', this.value)">{escape(active_outcome_sentence)}</textarea>
-            </div>
-
-            <!-- Create Badge CTA row -->
-            <div style="display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:12px; padding-top:16px; border-top:1px solid var(--icy-steel-40);">
-
-                <!-- Create Badge button -->
-                <button type="button" id="create-badge-gemini-btn" class="btn-metal"
-                    style="font-size:0.90625rem; font-weight:800; padding:11px 26px; display:inline-flex; align-items:center; gap:9px; cursor:pointer; border-radius:var(--radius-md);"
-                    onclick="window.StarAppBridge.triggerCreateBadgeGemini()">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                        <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
-                    </svg>
-                    Create Badge with Gemini
-                </button>
-
-                <!-- API Key button -->
-                <button type="button" class="btn-secondary btn-sm"
-                    style="font-size:0.8125rem; font-weight:700; padding:10px 16px; display:inline-flex; align-items:center; gap:7px; cursor:pointer; border-radius:var(--radius-md);"
-                    onclick="window.StarAppBridge.promptSetApiKey()"
-                    title="Configure Gemini API Key">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
-                    </svg>
-                    API Key
-                </button>
-
-                <!-- Spinner / progress text -->
-                <div id="gemini-loading-indicator" style="display:none; align-items:center; gap:10px;">
-                    <span style="width:18px; height:18px; border:2.5px solid var(--icy-steel); border-top-color:var(--deep-frozen-midnight); border-radius:50%; animation:spin 0.75s linear infinite; display:inline-block; flex-shrink:0;"></span>
-                    <span id="gemini-loading-text" style="font-size:0.84375rem; font-weight:700; color:var(--frost-navy);">Generating badge with Gemini AI...</span>
-                </div>
-
-            </div>
+            {json_block_html}
 
         </div>
 
         <!-- ==================================================================
              GENERATED BADGE FORMAT DISPLAY / EMPTY GUIDANCE
              ================================================================== -->
+        {mapping_card_html}
         {badge_result_area_html}
 
         <!-- ==================================================================

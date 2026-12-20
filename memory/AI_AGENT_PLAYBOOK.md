@@ -27,7 +27,7 @@
 * No `INSERT OR REPLACE` on cascade parents; use `ON CONFLICT DO UPDATE`.
 * Server enforces every rule; a hidden button is not security. New org-wide action ⇒ `_GUARDIAN_ONLY_ACTIONS`.
 * Reviewer_Band > Badge_Band; 50-mark rubric; pass = badge `passing_percentage` (default 70); attempts append, never overwrite; finalised attempts are immutable.
-* Never leak or commit secrets (`.env`, API keys). `GEMINI_API_KEY` stays server-side.
+* Never leak or commit secrets (`.env`, API keys).
 * Don't hand-edit `js/starapp_bundle.js`; rebuild via `scripts/pack_py.py`.
 * **Asset cache-bust:** any change under `css/` or `js/` ⇒ bump `?v=N` in `index.html` + `sw.js` (plus the SW cache name and the asserts in `tests/test_backend_fullstack.py` + `tests/test_ui_remediation.py`; now `v=222` / `starapp-runtime-cache-v177`). The server caches versioned assets for 24 h.
 * **Type scale:** font sizes are rem tokens (`--type-page-title 2` (was 1.75 until 2026-11-28), `--type-section-title 1.25`, `--type-subtitle 1`, `--type-body .875`, `--type-small .8125`, `--type-caption .75`); no `px` font sizes; `h1–h4` inside `.app-main` are pinned to the scale with `!important` (for a custom size use `<div role="heading" aria-level="N">`, not a real `h*`).

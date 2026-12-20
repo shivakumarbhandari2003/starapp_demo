@@ -535,7 +535,7 @@ sequenceDiagram
     participant Store as Store / SQLite
     actor BR as Badge Reviewer
 
-    G->>App: create_badge / save_generated_badge (Gemini can draft outcomes, topics, project prompt)
+    G->>App: create_badge / save_generated_badge (the Guardian pastes / uploads the badge JSON, previews it with preview_badge_json, then saves)
     App->>Store: badges (workflow_status = pending_review, published 0, allocated 0)
     G->>App: send_badge_review_request
     App->>Store: badge_reviewer_assignments (pending, review_due_at = now + 48 h) + badge_review_events

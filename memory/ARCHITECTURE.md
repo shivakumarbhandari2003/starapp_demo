@@ -52,7 +52,7 @@ against `user_role_assignments`, and sets `current_user`. Navigation actions (`n
 
 ## 3. REST path (`/api/v1/*`)
 
-Routers: auth, users, bands, badges, reviews, allotments, submissions, evaluations, audit, cycles, gemini. Dependencies in
+Routers: auth, users, bands, badges, reviews, allotments, submissions, evaluations, audit, cycles. Dependencies in
 `backend/app/core/dependencies.py`:
 
 * `get_current_user` reads the `starapp_session` cookie (HttpOnly, SameSite, optional `Secure`), touches `last_active_at` at most every 5 min.
@@ -144,6 +144,7 @@ modest concurrency; scale-out needs the backlog items (shared session store, upl
 
 ### Structured badge document (shared by the Guardian and the Reviewer)
 * `starapp/views_badge_document.py` — the ONE renderer of the full structured badge (location breadcrumb, outcomes, earn strip, practice project, learning topics, learning resources, related taxonomy) in read-only and edit state: `render_badge_document(...)`, `render_badge_edit_controls`, `render_badge_edit_footer_bar`, `split_badge_document`. The edit inputs keep fixed ids (`edit-badge-title-input`, `edit-badge-desc-input`, `edit-badge-outcomes-input`, `edit-topic-title-N`, `edit-topic-desc-N`, `edit-practice-prompt-input`, `edit-resources-prompt-input`); `bridge.js::_collectBadgeEditPayload()` reads them for both portals (`saveBadgeEdits` → Guardian draft, `saveReviewerBadgeEdits` → real badge).
+* `starapp/badge_json.py` — Create Badge from JSON: `parse_badge_json` (checks the pasted / uploaded document: required fields, power / capability / skill against the master lists incl. custom ones, topic master-data warnings, size limits), `build_badge_data` (the structured badge, prompts composed by the same text template), `build_badge_json` (the Sample button / tests), `keep_master_fields` (an edit keeps each topic's master-data fields). Controller actions `preview_badge_json` (`{text, adopt}`), `load_badge_json_sample`, `clear_badge_json` (Guardian only); state `create_badge_json_text / _error / _warnings / _mismatch`.
 * `starapp/badge_generator.py` — `structured_badge_from_row(badge)` (prompt_json is authoritative; legacy badge → generator + real columns), `apply_badge_edits(data, payload)`, `complete_badge_prompts(...)` (fills empty / one-line prompts, never overwrites a prompt a reviewer has edited: `reviewed_by` set), `set_practice_prompt`, `set_resources_prompt`.
 * Reviewer page `c_badge_review` (`views_cosmonaut.render_reviewer_badge_review`), state `reviewer_review_badge_id` + `reviewer_review_editing`; actions `open_reviewer_badge_review` (read-safe), `toggle_reviewer_badge_edit`, `save_reviewer_badge_edits`; decision reuses `confirm_approve_badge` / `approve_submitted_badge` / `confirm_return_badge` / `return_submitted_badge`. Rule helpers: `StarAppController._can_open_badge_review`, `_badge_review_edit_denied` → `store.badge_review_denied_reason` → `database.authorize_badge_decision`.
 

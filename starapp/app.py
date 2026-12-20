@@ -249,6 +249,9 @@ class StarAppController:
             "project_requirements": "Design a complete specification document analyzing hardware bottlenecks in a high-throughput processing pipeline."
         }
         self.create_badge_json_error: Optional[str] = None
+        self.create_badge_json_text: str = ""                                    # what the Guardian pasted / uploaded in the Badge JSON box
+        self.create_badge_json_warnings: List[str] = []                          # non-blocking notes about the last previewed JSON
+        self.create_badge_json_mismatch: Optional[Dict[str, str]] = None         # the JSON's power / capability / skill when they differ from the dropdowns
         self.create_badge_skill_search: str = ""
 
         # Badge Approval Queue state
@@ -421,6 +424,28 @@ class StarAppController:
                     self.selected_cycle_id = new_active_cid
             self._last_render_source = "cross_tab_reload"
             self.render()
+
+    def _badge_master_lists(self):
+        """(every capability incl. custom ones, a function giving a capability's skills incl. custom ones): the master lists a badge JSON is checked against."""
+        from starapp.badge_generator import CAPABILITIES_LIST, CAPABILITY_SKILLS_MAP
+        caps = list(CAPABILITIES_LIST) + [c for c in store.get_custom_capabilities() if c and c not in CAPABILITIES_LIST]
+
+        def skills_for(cap: str):
+            base = list(CAPABILITY_SKILLS_MAP.get(cap, []))
+            skills = base + [x for x in store.get_custom_skills(cap) if x and x not in base]
+            return skills or [f"{cap} Core"]
+        return caps, skills_for
+
+    def _drop_preview_if_selection_changed(self):
+        """A previewed badge belongs to one Power / Capability / Skill: changing a dropdown discards it (the JSON text stays in the box)."""
+        d = self.created_badge_data
+        if isinstance(d, dict) and (d.get("power"), d.get("capability"), d.get("skill")) != (self.create_badge_power, self.create_badge_capability, self.create_badge_skill):
+            self.created_badge_data = None
+            self.is_editing_badge = False
+            self.create_badge_json_mismatch = None
+            self.create_badge_json_error = None
+            self.create_badge_json_warnings = []
+            self.set_flash("The selection changed, so the preview was cleared. Preview the JSON again.", "info")
 
     def set_flash(self, message: str, ftype: str = "info"):
         self.flash_message = message
@@ -801,7 +826,7 @@ class StarAppController:
         "activate_cycle", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal", "calculate_cycle_appraisals",
         "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion", "reset_demo_data",
         # badge authoring & publication
-        "save_generated_badge", "create_badge", "save_badge_edits", "send_badge_review_request", "cancel_badge_reviewer", "manage_badge_reviewer",
+        "save_generated_badge", "preview_badge_json", "load_badge_json_sample", "clear_badge_json", "create_badge", "save_badge_edits", "send_badge_review_request", "cancel_badge_reviewer", "manage_badge_reviewer",
         "add_custom_capability", "add_custom_skill", "save_badge_form",
         "publish_and_unlock_badge", "publish_badge", "unpublish_badge", "revoke_badge",
         # mapping & allotment
@@ -1146,8 +1171,11 @@ class StarAppController:
                 self.create_badge_metadata["code"] = f"{band}-HDW-01"
                 self.create_badge_metadata["title"] = f"Band {band} Systems & Hardware Architecture"
                 self.create_badge_outcome_sentence = BAND_DEFAULT_OUTCOME_SENTENCES.get(band, "Identify CPU, memory, storage, and GPU components in a given system spec and describe their basic roles")
-                # Do NOT pre-fill badge data — user must click "Create Badge" to generate via Gemini
+                # Do NOT pre-fill badge data: the Guardian pastes the badge JSON and previews it
                 self.created_badge_data = None
+                self.create_badge_json_text = ""
+                self.create_badge_json_warnings = []
+                self.create_badge_json_mismatch = None
                 self.is_editing_badge = False
                 revs = store.get_eligible_badge_reviewers(band)
                 if revs:
@@ -1159,115 +1187,104 @@ class StarAppController:
             self.create_badge_json_error = None
 
         elif action in ["update_badge_power", "change_badge_power"]:
-            from starapp.badge_generator import generate_badge_data
             power = payload if isinstance(payload, str) else payload.get("power", "Tech")
             self.create_badge_power = power
-            if self.create_badge_band and self.created_badge_data is not None:
-                self.created_badge_data = generate_badge_data(
-                    band=self.create_badge_band,
-                    power=self.create_badge_power,
-                    capability=self.create_badge_capability,
-                    skill=self.create_badge_skill,
-                    outcome_sentence=self.create_badge_outcome_sentence
-                )
+            self._drop_preview_if_selection_changed()
 
         elif action in ["update_badge_capability", "change_badge_capability"]:
-            from starapp.badge_generator import CAPABILITY_SKILLS_MAP, generate_badge_data
+            from starapp.badge_generator import CAPABILITY_SKILLS_MAP
             cap = payload if isinstance(payload, str) else payload.get("capability", "Data & Machine")
             self.create_badge_capability = cap
             valid_skills = CAPABILITY_SKILLS_MAP.get(cap, ["Hardware"])
             if self.create_badge_skill not in valid_skills:
                 self.create_badge_skill = valid_skills[0]
-            if self.create_badge_band and self.created_badge_data is not None:
-                self.created_badge_data = generate_badge_data(
-                    band=self.create_badge_band,
-                    power=self.create_badge_power,
-                    capability=self.create_badge_capability,
-                    skill=self.create_badge_skill,
-                    outcome_sentence=self.create_badge_outcome_sentence
-                )
+            self._drop_preview_if_selection_changed()
 
         elif action in ["update_badge_skill", "change_badge_skill"]:
-            from starapp.badge_generator import generate_badge_data
             skill = payload if isinstance(payload, str) else payload.get("skill", "Hardware")
             self.create_badge_skill = skill
-            if self.create_badge_band and self.created_badge_data is not None:
-                self.created_badge_data = generate_badge_data(
-                    band=self.create_badge_band,
-                    power=self.create_badge_power,
-                    capability=self.create_badge_capability,
-                    skill=self.create_badge_skill,
-                    outcome_sentence=self.create_badge_outcome_sentence
-                )
+            self._drop_preview_if_selection_changed()
 
         elif action == "change_badge_outcome_sentence":
             sent = payload if isinstance(payload, str) else payload.get("outcome_sentence", "")
             self.create_badge_outcome_sentence = sent
 
-        elif action == "on_badge_generated":
+        elif action == "preview_badge_json":
+            # The Guardian pasted / uploaded the badge JSON: check it, map it to its categories and show the preview. Nothing is saved yet.
+            from starapp.badge_json import parse_badge_json, build_badge_data, MAX_JSON_CHARS
+            from starapp.badge_generator import POWERS_LIST
             if isinstance(payload, str):
                 try:
                     payload = json.loads(payload)
                 except Exception:
-                    payload = {}
-            if isinstance(payload, dict):
-                b_data = payload.get("badge_data", payload)
-                # Strictly prioritize active band already selected in workspace
-                payload_band = payload.get("band")
-                if self.create_badge_band:
-                    current_band = self.create_badge_band
-                elif payload_band:
-                    self.create_badge_band = payload_band
-                    current_band = payload_band
+                    payload = {"text": payload}
+            if not isinstance(payload, dict):
+                payload = {}
+            adopt = bool(payload.get("adopt"))
+            text = payload.get("text") if isinstance(payload.get("text"), str) else ""
+            if not text and adopt:
+                text = self.create_badge_json_text
+            self.create_badge_json_text = text[:MAX_JSON_CHARS + 1]           # one character over the limit is kept so the size check still fails
+            self.create_badge_json_mismatch = None
+            self.create_badge_json_warnings = []
+            self.create_badge_json_error = None
+            self.created_badge_data = None
+            self.is_editing_badge = False
+            all_caps, skills_for = self._badge_master_lists()
+            if not self.create_badge_band:
+                self.set_flash("Select a band first.", "error")
+            elif payload.get("file_error"):
+                self.create_badge_json_error = str(payload.get("file_error"))[:200]
+                self.set_flash(self.create_badge_json_error, "error")
+            else:
+                result = parse_badge_json(text, powers=POWERS_LIST, capabilities=all_caps, skills_for=skills_for)
+                if not result["ok"]:
+                    self.create_badge_json_error = "\n".join(result["errors"])
+                    self.set_flash("The JSON has a problem: fix it and preview again.", "error")
                 else:
-                    current_band = "B1"
+                    sel = result["selection"]
+                    current = {"power": self.create_badge_power, "capability": self.create_badge_capability, "skill": self.create_badge_skill}
+                    if sel != current and not adopt:
+                        self.create_badge_json_error = (
+                            f"The JSON is for {sel['power']} > {sel['capability']} > {sel['skill']}, but "
+                            f"{current['power']} > {current['capability']} > {current['skill']} is selected above. "
+                            "Change the selection, or use the JSON's own selection."
+                        )
+                        self.create_badge_json_mismatch = sel
+                        self.set_flash("The JSON does not match the selected Power, Capability and Skill.", "error")
+                    else:
+                        if sel != current:
+                            self.create_badge_power, self.create_badge_capability, self.create_badge_skill = sel["power"], sel["capability"], sel["skill"]
+                        self.created_badge_data = build_badge_data(result, self.create_badge_band)
+                        self.create_badge_json_warnings = list(result["warnings"])
+                        # saving a badge for a Band + Skill that already has one updates that badge: say so before the Guardian presses Save
+                        try:
+                            same = next((b for b in store.get_all_badges(cycle_id=store.get_active_cycle_id())
+                                         if getattr(b, "target_band", "") == self.create_badge_band and str(getattr(b, "skill", "")).strip().lower() == sel["skill"].lower()), None)
+                        except Exception:
+                            same = None
+                        if same is not None:
+                            self.create_badge_json_warnings.append(
+                                f'A badge for the skill "{sel["skill"]}" already exists in Band {self.create_badge_band} ("{same.title}"). Saving will update it.')
+                        self.set_flash("Preview ready. Check it below, then press Save Badge.", "success")
 
-                if isinstance(b_data, dict):
-                    b_data["target_band"] = current_band
-                    skill = b_data.get("skill") or self.create_badge_skill
-                    cap = b_data.get("capability") or self.create_badge_capability
-                    power = b_data.get("power") or self.create_badge_power
-                    suffix = "Foundations" if current_band in ("B1", "B2") else ("Architecture" if current_band in ("B3", "B4") else "Mastery")
-                    title = b_data.get("title") or f"{skill} {suffix}"
-                    b_data["title"] = title
-                    outcomes = b_data.get("outcomes") or []
-                    topics = b_data.get("learning_topics") or []
+        elif action == "load_badge_json_sample":
+            from starapp.badge_json import build_badge_json
+            all_caps, _skills_for = self._badge_master_lists()
+            self.create_badge_json_text = build_badge_json(self.create_badge_power, self.create_badge_capability, self.create_badge_skill, all_caps)
+            self.create_badge_json_error = None
+            self.create_badge_json_warnings = []
+            self.create_badge_json_mismatch = None
+            self.created_badge_data = None
+            self.is_editing_badge = False
 
-                    # Align band in location and description
-                    b_data["location"] = f"{title} -> {skill} -> {cap} -> {power} -> Band {current_band}"
-                    desc = b_data.get("description", "")
-                    if not desc or "Foundational badge" in desc or (desc.startswith("B1 badge") and current_band != "B1"):
-                        b_data["description"] = f"{current_band} badge specializing in {skill} under the {cap} capability ({power} domain). {self.create_badge_outcome_sentence or ''}".strip()
-                    elif desc.startswith("B1 badge") and current_band != "B1":
-                        b_data["description"] = f"{current_band} badge" + desc[8:]
-
-                    from starapp.badge_generator import build_practice_project_prompt, build_learning_resources_prompt
-                    p_prompt = b_data.get("practice_prompt", "")
-                    if not p_prompt or len(p_prompt.strip()) < 120 or "\n-" not in p_prompt:
-                        p_prompt = build_practice_project_prompt(title, skill, cap, power, current_band, topics, outcomes)
-                        b_data["practice_prompt"] = p_prompt
-                        b_data["practice_project"] = {
-                            "intro": "Want some hands-on practice? Use this prompt to generate a practice project.",
-                            "prompt": p_prompt,
-                            "footnote": "This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to generate a practice project for this badge."
-                        }
-
-                    r_prompt = b_data.get("resources_prompt", "")
-                    if not r_prompt or len(r_prompt.strip()) < 120 or "\n-" not in r_prompt:
-                        r_prompt = build_learning_resources_prompt(title, skill, cap, power, current_band, topics, outcomes)
-                        b_data["resources_prompt"] = r_prompt
-                        b_data["learning_resources"] = {
-                            "intro": "Not sure where to start learning? Use this prompt to find free resources tailored to this badge.",
-                            "prompt": r_prompt,
-                            "footnote": "This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to get relevant learning resources."
-                        }
-
-                self.created_badge_data = b_data
-                if "power" in payload: self.create_badge_power = payload["power"]
-                if "capability" in payload: self.create_badge_capability = payload["capability"]
-                if "skill" in payload: self.create_badge_skill = payload["skill"]
-                if "outcome_sentence" in payload: self.create_badge_outcome_sentence = payload["outcome_sentence"]
-                self.set_flash("Badge created successfully with Gemini AI!", "success")
+        elif action == "clear_badge_json":
+            self.create_badge_json_text = ""
+            self.create_badge_json_error = None
+            self.create_badge_json_warnings = []
+            self.create_badge_json_mismatch = None
+            self.created_badge_data = None
+            self.is_editing_badge = False
 
         elif action == "toggle_edit_badge":
             self.is_editing_badge = not self.is_editing_badge
@@ -1339,6 +1356,8 @@ class StarAppController:
 
             active_band = self.create_badge_band or "B1"
             if not self.created_badge_data:
+                # A direct save (tests, scripts) with no previewed JSON builds the badge from the posted fields with the deterministic template.
+                # The Create Badge page itself only shows Save Badge on a previewed badge.
                 from starapp.badge_generator import generate_badge_data
                 self.created_badge_data = generate_badge_data(
                     band=active_band,
@@ -1382,7 +1401,8 @@ class StarAppController:
                     else:
                         self.created_badge_data["learning_resources"]["prompt"] = r_val
                 if "topics" in payload_data and isinstance(payload_data["topics"], list):
-                    self.created_badge_data["learning_topics"] = payload_data["topics"]
+                    from starapp.badge_json import keep_master_fields
+                    self.created_badge_data["learning_topics"] = keep_master_fields(self.created_badge_data.get("learning_topics"), payload_data["topics"])
 
             if self.created_badge_data:
                 self.created_badge_data["target_band"] = active_band
@@ -1401,6 +1421,8 @@ class StarAppController:
             if success:
                 saved_title = b_obj.title if b_obj else saved_title
                 self.created_badge_data = None  # Hide badge preview, stays on band workspace!
+                self.create_badge_json_text = ""
+                self.create_badge_json_warnings = []
                 self.create_badge_band = active_band  # Strictly preserve active band workspace!
                 self.is_editing_badge = False
                 self.set_flash(f"Badge '{saved_title}' saved successfully! View it anytime under Saved Badges below.", "success")
@@ -7051,7 +7073,9 @@ if __name__ == "__main__":
                     eligible_reviewers=elig_revs,
                     json_error=self.create_badge_json_error,
                     skill_search=self.create_badge_skill_search,
-                    outcome_sentence=self.create_badge_outcome_sentence,
+                    json_text=self.create_badge_json_text,
+                    json_warnings=self.create_badge_json_warnings,
+                    json_mismatch=self.create_badge_json_mismatch,
                     created_badge_data=self.created_badge_data,
                     is_editing_badge=self.is_editing_badge,
                     saved_badges=saved_b,

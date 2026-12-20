@@ -23,7 +23,7 @@ StarApp is a fully functional, enterprise training, curriculum engineering, and 
 
 1. **Guardian Portal (Admin / CEO / Trainers / Reviewers)**:
    - Band-specific badge authoring across 6 professional tiers (B1 to B6).
-   - Real-time LLM integration via Gemini API for generating structured learning outcomes, practice project prompts, and modular curriculum topics.
+   - Badge authoring from JSON: the Guardian selects Power, Capability and Skill, pastes or uploads the badge JSON (name, master data, learning topics, outcome), previews it with every field in its category, and saves. No outside AI service is called.
    - Competency mapping & higher-band reviewer allocation with an automated calendar engine.
    - 50-mark universal rubric evaluation (5 criteria $\times$ 10 marks), marksheet publication, and timeline management.
 2. **Cosmonaut Portal (Cadets / Learners)**:
@@ -51,7 +51,6 @@ flowchart TD
         Auth_RBAC["Session & RBAC Middleware"]
         Services["Feature Service Layer (Badges, Reviews, Evaluations, Allotments)"]
         Repos["Repository Layer (Parameterized SQL)"]
-        GeminiProxy["Server-Side Gemini AI Client"]
     end
 
     subgraph Storage ["Persistent Storage"]
@@ -62,7 +61,6 @@ flowchart TD
     API_Client <==>|HTTP JSON| API_Router
     API_Router --> Auth_RBAC
     Auth_RBAC --> Services
-    Services --> GeminiProxy
     Services --> Repos
     Repos <==>|PRAGMA WAL + FK=ON| DB
 ```
@@ -84,7 +82,7 @@ starapp_demo/
 │   ├── components.css          # KPI cards, data tables, 50-mark rubric grid, and roadmap nodes
 │   └── responsive.css          # Breakpoints (Mobile <640px, Tablet <1024px, Desktop, Ultrawide)
 ├── js/
-│   ├── bridge.js               # Minimal JS bridge (<90 lines): Pyodide dispatch, IndexedDB, and Gemini API
+│   ├── bridge.js               # JS bridge: Pyodide dispatch, IndexedDB, and the Create Badge JSON upload
 │   └── starapp_bundle.js       # Auto-generated bundle of all starapp/ Python files (via scripts/pack_py.py)
 ├── starapp/                    # Modular Python Application Layer
 │   ├── __init__.py
@@ -94,20 +92,20 @@ starapp_demo/
 │   ├── storage.py              # Centralized repository, caching layer, and SQLite/IndexedDB synchronization
 │   ├── mapping_data.py         # 36 Corporate employees, bands B1-B6, roles, and business-day calendar
 │   ├── seed_data.py            # Initial synthetic demo cohort dataset (Arjun Mehta + Aarav Sharma + 5 Badges)
-│   ├── badge_generator.py      # LLM prompt composer & Gemini API fallback badge synthesizer
+│   ├── badge_generator.py      # Taxonomy lists, prompt text templates and the sample badge synthesizer used by the seed data
 │   ├── assessment.py           # Universal 50-mark rubric scoring engine, analytics, and leaderboard calculation
 │   ├── roadmap.py              # Gamified Candy Crush graph traversal and prerequisite verification
 │   ├── analytics.py            # Cohort diagnostic metrics, pass rates, and individual cadet dossiers
 │   ├── validation.py           # Domain validation rules for forms, dates, and score boundaries
 │   ├── views_common.py         # Shared UI partials (modals, marksheets, timelines, topbars, icons)
-│   ├── views_guardian.py       # Guardian views (Band cards, Gemini builder, Allotment, Mapping, Reviews)
+│   ├── views_guardian.py       # Guardian views (Band cards, Create Badge JSON builder, Allotment, Mapping, Reviews)
 │   └── views_cosmonaut.py      # Cosmonaut views (Dossier, personal dashboard, roadmap, submission hub)
 ├── tests/                      # Automated Python Test Suite (70 Tests Passing)
 │   ├── run_tests.py            # Test discovery and execution entrypoint
 │   ├── test_all.py             # Unit tests for models, rubric calculation, announcements, and privacy
 │   ├── test_scenarios_a_to_h.py# Verification of all 8 mandatory end-to-end user workflows
 │   ├── test_sqlite_persistence.py # Relational schema integrity, foreign keys, binary roundtrips, 36 employees
-│   ├── test_badge_creation_and_approval.py # Cascading dropdowns, Gemini format, 6 accordions, reviewer rules
+│   ├── test_badge_creation_and_approval.py # Cascading dropdowns, Badge JSON preview, 6 accordions, reviewer rules
 │   ├── test_mapping_flow.py    # Role filtering, higher-band reviewers, 3-day calendar, and mapped pairs
 │   ├── test_ui_remediation.py  # 3-region DOM stability, PDF overlay single dispatch, CSS transition hygiene
 │   ├── test_dashboard_enhancements.py # Strict data isolation, KPI tooltips, and batch leaderboard
@@ -423,18 +421,24 @@ $$\text{Badge Name} \longrightarrow \text{Skill Name} \longrightarrow \text{Capa
 *Example*:
 `Intelligent Apps Foundations → Intelligent Apps → Outcome → Tech → Band B1`
 
-### Real-Time Gemini AI Generation
-Clicking **Create Badge with Gemini** invokes the Gemini Generative Language API using structured prompt parameters:
-```bash
-curl "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent" \
-  -H 'Content-Type: application/json' \
-  -H 'X-goog-api-key: <API_KEY>' \
-  -X POST \
-  -d '{
-    "contents": [{
-      "parts": [{"text": "Generate a comprehensive enterprise curriculum badge JSON..."}]
-    }]
-  }'
+### Create Badge from JSON
+The Guardian selects Power, Capability and Skill, then pastes (or uploads) the badge JSON and presses **Preview Badge**. The server checks it (`starapp/badge_json.py`), shows how each field was read, and **Save Badge** stores it. No outside service is called.
+```json
+{
+  "badge": {
+    "name": "Computing Foundations - Architecture",
+    "masterData": {
+      "power": { "name": "Tech" },
+      "capability": { "id": "T1", "name": "Data & Machine" },
+      "skill": { "name": "Architecture" }
+    },
+    "learningTopics": [
+      { "name": "Computer Architecture", "masterTopic": "Computer Architecture", "masterSkill": "Architecture",
+        "masterCapability": "Data & Machine", "masterPower": "Tech" }
+    ],
+    "outcome": "Describe the components and integration pattern of a given system diagram."
+  }
+}
 ```
 
 ---
@@ -549,7 +553,7 @@ tests/
 │   ├── test_band_selection_view
 │   ├── test_band_specific_create_badge_workspace_and_4_cards
 │   ├── test_cascading_dropdowns_and_outcome_sentence
-│   ├── test_gemini_badge_generation_and_location_hierarchy
+│   ├── test_json_badge_preview_and_location_hierarchy
 │   ├── test_all_six_badge_accordion_sections
 │   ├── test_no_skeleton_on_band_entry_and_hides_preview_after_save
 │   ├── test_deduplication_enforcement_in_same_band
@@ -670,8 +674,8 @@ Badge quality assurance strictly mandates peer review by senior technical person
 
 ### End-to-End Workflow Lifecycle
 1. **Badge Authoring & Generation**:
-   - Guardian selects band (e.g. Band B1), picks Power, Capability, and Skill, and clicks **"Create Badge with Gemini"**.
-   - Gemini generates the complete 6-section curriculum badge (Outcomes, Earn the Badge, Practice Project with LLM prompt, Learning Topics with completion trackers, Learning Resources, Related Skills).
+   - Guardian selects band (e.g. Band B1), picks Power, Capability, and Skill, pastes (or uploads) the badge JSON and clicks **"Preview Badge"**.
+   - The preview shows the complete 6-section curriculum badge, built from the JSON (Outcomes, Earn the Badge, Practice Project with LLM prompt, Learning Topics with completion trackers, Learning Resources, Related Skills).
 2. **Persistence & Cataloging**:
    - Guardian clicks **"Save Badge"**. The badge is persisted to the `badges` table with `workflow_status = 'ready_for_review'` and default target band.
    - The badge generation preview automatically hides, and the badge appears in the **"Saved Badges for Band {band}"** catalog.

@@ -7,8 +7,8 @@ Action names in `monospace` are controller actions you can grep. Step-by-step **
 
 ```text
 ┌─ GUARDIAN ───────────────────────────────────────────────────────────────────────────────┐
-│ 1. CREATE BADGE   g_create_badge  (pick band, power/capability/skill; Gemini can draft     │
-│    outcomes / topics / project prompt)            actions: create_badge, save_generated_badge│
+│ 1. CREATE BADGE   g_create_badge  (pick band, power/capability/skill; paste or upload the badge │
+│    JSON, preview, Save)   actions: preview_badge_json, save_generated_badge, create_badge   │
 │    badge.workflow_status = "pending_review", is_published = 0, is_allocated = 0            │
 └───────────────┬──────────────────────────────────────────────────────────────────────────┘
                 ▼   send_badge_review_request  → badge_reviewer_assignments(status=pending)

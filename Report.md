@@ -24,7 +24,7 @@
 **StarApp** is an enterprise engineering competency, curriculum authoring, peer-review, and 6-month cycle performance appraisal platform. It manages multi-band technical progression (`B1` through `B6` + `CEO`), higher-band peer validation (`Reviewer_Band > Badge_Band`), structured project execution, universal 50-mark rubric grading, and dual-role compensation appraisal (evaluating every employee both as a **Cosmonaut / Learner** and as a **Reviewer / Mentor**).
 
 Unlike a traditional SPA tied to one runtime, StarApp uses a **server-first FastAPI + SQLite3 architecture with a Pyodide WebAssembly browser fallback**, where both modes share the same Python domain engine (`starapp/`):
-- **Primary Mode (Full-Stack Server):** Python **FastAPI** + **Uvicorn** serves SSR-bootstrapped HTML (`index.html`), processes stateful UI actions via `POST /api/v1/dispatch`, exposes modular `/api/v1/*` REST APIs, proxies Google Gemini AI calls server-side, and persists all data to **`data/starapp.db`**.
+- **Primary Mode (Full-Stack Server):** Python **FastAPI** + **Uvicorn** serves SSR-bootstrapped HTML (`index.html`), processes stateful UI actions via `POST /api/v1/dispatch`, exposes modular `/api/v1/*` REST APIs, and persists all data to **`data/starapp.db`**.
 - **Fallback Mode (Offline/Static WASM):** When `/api/v1/dispatch` is unreachable, `index.html` dynamically loads **Pyodide v0.26.2** + WASM `sqlite3`, mounts all 28 packed Python files and a Base64 snapshot of `data/starapp.db` from `js/starapp_bundle.js` into an Emscripten virtual filesystem, and executes `starapp.app.controller` in-browser with IndexedDB / `localStorage` persistence and cross-tab `BroadcastChannel` sync.
 
 ---
@@ -37,8 +37,8 @@ Unlike a traditional SPA tied to one runtime, StarApp uses a **server-first Fast
 | **ASGI Server** | **Uvicorn** (`uvicorn[standard]>=0.30.0`) | Runs `backend.app.main:app` with hot reload on `127.0.0.1:8000` (with stdlib `http.server` fallback in `serve.py`). |
 | **Database Engine** | **SQLite3** (Python stdlib `sqlite3`) | Persistent disk DB at `data/starapp.db` configured with `PRAGMA foreign_keys = ON`, `journal_mode = WAL`, `synchronous = NORMAL`, `busy_timeout = 5000`. |
 | **Authentication & Hashing** | **bcrypt** (`>=4.2.0`), `secrets`, `hashlib`, HttpOnly Cookies | Password hashing (`bcrypt` rounds=12 with legacy plaintext check for demo accounts), 32-byte URL-safe session tokens stored in `user_sessions`, `starapp_session` HttpOnly SameSite cookies, Bearer token support, and `sessionStorage` tab isolation. |
-| **Configuration** | **python-dotenv** (`>=1.0.0`), `.env` | Loads `HOST`, `PORT`, `DEBUG`, `SECRET_KEY`, `SESSION_EXPIRE_HOURS`, `DATABASE_URL`, and server-side `GEMINI_API_KEY`. |
-| **Generative AI** | **Google Gemini REST API** (`gemini-1.5-flash:generateContent`) via `urllib.request` | Server-side curriculum badge JSON synthesis (`/api/v1/integrations/gemini/generate-badge`), reviewer project brief generation (`/generate-project`), mentor chat (`/mentor-chat`), plus deterministic fallback in `starapp/badge_generator.py`. |
+| **Configuration** | **python-dotenv** (`>=1.0.0`), `.env` | Loads `HOST`, `PORT`, `DEBUG`, `SECRET_KEY`, `SESSION_EXPIRE_HOURS`, `DATABASE_URL`. |
+| **Badge authoring** | Guardian-pasted / uploaded **badge JSON** (`starapp/badge_json.py`) | Validates the JSON (name, master data, learning topics, outcome) against the master lists, previews it by category, and saves. Practice-project and learning-resources prompts are composed from the topics by a text template in `starapp/badge_generator.py`; no outside AI service is called. |
 | **Frontend Markup & UI** | **HTML5 + Vanilla CSS3 Design System** (5 modular stylesheets, 7,178 CSS lines total) | Server/controller-rendered HTML templates styled via 5 strict palette tokens (`design_tokens.css`), frosted glassmorphism (`liquid_glass.css`), app shell (`layout.css`), KPI/rubric/roadmap widgets (`components.css`), and breakpoints (`responsive.css`). Zero CSS framework dependencies; inline SVG vector icons (`ICON_SVGS`). |
 | **Frontend Logic & Sync** | **Vanilla ES6 JavaScript** (`js/api.js`, `js/bridge.js`) | Typed REST client (`window.StarAppAPI`), incremental **3-region DOM patcher** (`updateRegions`), focus/scroll preservation, cross-tab `BroadcastChannel("starapp_cross_window_sync")`, IndexedDB (`StarAppLocalDB_v9`), custom interactive 6-month cycle calendar widget, and `FileReader` Base64/text deliverable uploads. |
 | **Offline / Client Python Runtime** | **Pyodide v0.26.2** (WebAssembly, CDN) + **Service Worker** (`sw.js`) | Fallback browser Python VM running `starapp/` + WASM `sqlite3`; `sw.js` caches static assets (`starapp-runtime-cache-v45`) and Pyodide runtime (`starapp-pyodide-v0.26.2`) in standalone static mode (auto-unregistered when `FASTAPI_ACTIVE = true`). |
@@ -57,7 +57,7 @@ Unlike a traditional SPA tied to one runtime, StarApp uses a **server-first Fast
 ### FastAPI Backend Package (`backend/app/`)
 - [`backend/app/main.py`](backend/app/main.py) — FastAPI v2.0.0 app: lifespan DB migration & integrity checks, CORS & asset-version cache middleware, hot-reload watcher (`_reload_starapp_if_changed`) for `starapp/*.py`, per-tab isolated `StarAppController` registry (`_session_controllers`), `POST /api/v1/dispatch`, `GET /api/health`, SSR `/` & `/index.html`, `/css`, `/js`, `/sw.js`, `/favicon.ico`, and router registration under `/api/v1`.
 - **Core (`backend/app/core/`)**:
-  - `config.py` — Resolves paths (`BASE_DIR`, `DATABASE_PATH` defaulting to `data/starapp.db`), parses `.env`, and sets `STARAPP_DB_PATH` + `GEMINI_API_KEY`.
+  - `config.py` — Resolves paths (`BASE_DIR`, `DATABASE_PATH` defaulting to `data/starapp.db`), parses `.env`, and sets `STARAPP_DB_PATH`.
   - `security.py` — `bcrypt` password hashing/verification (with legacy plaintext demo fallback), URL-safe session tokens, SHA-256 helper.
   - `permissions.py` — Enforces **Rule 1** (`verify_reviewer_eligibility`: `Reviewer_Band > Badge_Band`) and **Rule 2** (`validate_50_mark_rubric`: 5 integer criteria `0..10`, total `/50`).
   - `dependencies.py` — DB connection injection (`get_db`), session resolution (`Cookie` -> `Bearer` -> `X-User-Id`/`demo_user_id` -> active `StarAppController` user), and role guards (`require_guardian`, `require_reviewer`, `require_cosmonaut`).
@@ -66,7 +66,7 @@ Unlike a traditional SPA tied to one runtime, StarApp uses a **server-first Fast
   - `connection.py` — Thread-safe `sqlite3` connections (`Row` factory, `WAL`, `foreign_keys = ON`, `busy_timeout = 5000`), context manager transactions, and `check_database_integrity()`.
   - `migrations.py` — Creates/migrates `user_sessions`, `reviewer_project_prompts`, `performance_cycles`, `cycle_enrollments`, `cycle_performance_appraisals`; adds `cycle_id` columns/indexes across 14 cycle-scoped tables; seeds default `admin` and `cycle_1` backfill; enrolls active users.
 - **Modular Feature APIs (`backend/app/features/` & `integrations/`)** — Each feature splits cleanly into `router.py`, `schemas.py`, `service.py`, and `repository.py` (with `cycles` and `audit` delegating directly to `starapp.cycles` / SQLite):
-  - `auth`, `users`, `bands`, `badges`, `reviews`, `allotments`, `submissions`, `evaluations`, `cycles`, `audit`, and `integrations/gemini`.
+  - `auth`, `users`, `bands`, `badges`, `reviews`, `allotments`, `submissions`, `evaluations`, `cycles` and `audit`.
 
 ### Python Domain Engine & View Layer (`starapp/`)
 *28 Python files (all packed into `js/starapp_bundle.js` for Pyodide compatibility):*
@@ -113,7 +113,6 @@ flowchart TD
         SSR["GET / SSR Bootstrap + Session Controller Registry (_session_controllers)"]
         Dispatcher["POST /api/v1/dispatch (StarAppController.handle_event + 3-Region Diff)"]
         REST["/api/v1/* Modular Feature Routers (auth, users, bands, badges, reviews, allotments, submissions, evaluations, cycles, audit)"]
-        GeminiProxy["/api/v1/integrations/gemini (Server-Side GEMINI_API_KEY + Fallback)"]
     end
 
     subgraph Offline ["Fallback Offline Runtime (Browser WebAssembly)"]
@@ -125,7 +124,6 @@ flowchart TD
 
     Browser -->|"Primary: X-Session-Id + Action JSON"| Dispatcher
     APIClient -->|"Direct REST + HttpOnly Cookie"| REST
-    APIClient -->|"AI Generation"| GeminiProxy
     SSR --> Dispatcher
     Dispatcher -->|"starapp.app + starapp.storage + repositories"| DB
     REST -->|"Service / Repository SQL + starapp.cycles"| DB
@@ -171,7 +169,7 @@ StarApp executes a **12-Stage Continuous 6-Month Cycle Workflow**:
 
 ```mermaid
 flowchart LR
-    S1["1. Activate / Launch\n6-Month Cycle"] --> S2["2. Author Badge\n(Gemini AI / Manual\nBand B1-B6)"]
+    S1["1. Activate / Launch\n6-Month Cycle"] --> S2["2. Author Badge\n(Badge JSON\nBand B1-B6)"]
     S2 --> S3["3. Peer Review &\nBadge Approval\n(Reviewer_Band > Badge_Band)"]
     S3 --> S4["4. Mapping Request\n& Reviewer Acceptance"]
     S4 --> S5["5. Cadet Equal Partition\n& 9-Point Timeline"]
@@ -186,12 +184,12 @@ flowchart LR
 
 ### Detailed Stage-by-Stage Progression
 1. **Cycle Launch (`g_cycles`):** Guardian picks start/end dates on the cycle calendar (`create_six_month_cycle` or `activate_cycle`), enrolling all cohort users in `cycle_enrollments` and making that cycle globally active for all users.
-2. **Badge Authoring (`g_create_badge` / `g_learning`):** Guardian picks Band (`B1`–`B6`) -> Power -> Capability -> Skill (or adds custom Capabilities/Skills), writes/uses the Band Outcome Sentence, generates the 6-section curriculum badge via Gemini AI (or deterministic engine), optionally edits modules/prompts, and submits it to an eligible higher-band reviewer (`workflow_status = 'pending_review'`). *(For `B6`, badges bypass peer review via Guardian Executive Council flow.)*
+2. **Badge Authoring (`g_create_badge` / `g_learning`):** Guardian picks Band (`B1`–`B6`) -> Power -> Capability -> Skill (or adds custom Capabilities/Skills), pastes or uploads the badge JSON and previews it (every field shown in its category), optionally edits modules/prompts, and submits it to an eligible higher-band reviewer (`workflow_status = 'pending_review'`). *(For `B6`, badges bypass peer review via Guardian Executive Council flow.)*
 3. **Badge Review & Authorization (`c_requests`):** Assigned higher-band reviewer inspects the 6 accordion sections in their Cosmonaut portal under `Review Requests`, optionally edits outcomes/topics/prompts (`update_badge_by_reviewer`), and either **Approves** (`workflow_status = 'approved'`) or **Returns** with feedback (`workflow_status = 'returned'`).
 4. **Mapping Invitations (`g_mapping` & `c_requests`):** Guardian selects Band, Approved Badge, Role filter (`SD`, `AIE`, `SE`), eligible Cosmonauts, Higher-Band Reviewers, and Business-Day Review Window -> dispatches invitations (`send_mapping_requests`). Invited reviewers accept (`accept_mapping_request`) or decline (`reject_mapping_request`) in `c_requests`.
 5. **Equal Cadet Partitioning (`execute_cosmonaut_mapping` / `save_band_mapping`):** Guardian saves or executes automated equal distribution across accepted reviewers, persisting `band_mappings` and `badge_timelines` (`status = 'active'`) with 9 lifecycle milestone dates and `review_window_json`.
 6. **Badge Allotment & Publication (`g_allotment`):** Guardian configures per-badge/per-cadet timelines (`save_allotment_timeline`) and clicks **Publish** (`publish_badge` / `publish_and_unlock_badge`), unlocking the milestone on cadets' Badges page & 25-node Candy Crush roadmap and notifying mapped cadets & reviewers.
-7. **Reviewer Project Authoring (`c_badge_reviews`):** Mapped Reviewer views their Badge Review schedule, launches the AI Project Creation Engine (`generate_reviewer_project_spec` or `/api/v1/integrations/gemini/generate-project`), saves as **Draft**, or **Submits & Sends Project to Mapped Cadets** (`send_reviewer_project` with `status='released'`).
+7. **Reviewer Project Authoring (`c_badge_reviews`):** Mapped Reviewer views their Badge Review schedule, launches the Project Creation Engine (`generate_reviewer_project_spec`, a deterministic template), saves as **Draft**, or **Submits & Sends Project to Mapped Cadets** (`send_reviewer_project` with `status='released'`).
 8. **Learning & Multi-Attempt Deliverable Submission (`c_submission` -> `c_badge_detail`):** Cadet opens the dedicated Badge Detail page, tracks topic completion, clicks **Project Allocated** modal to inspect the reviewer's brief, and submits Deliverables (`.py` source file + `.pdf` architecture report + GitHub URL) via the submission modal (`submit_project_deliverables`). Resubmissions increment `attempt_number` without overwriting prior rows.
 9. **Deadline Extensions (Optional — `c_extensions` / `g_extensions`):** Cadets request revised deadlines with justification (`submit_deadline_extension_request`); Guardian approves or rejects (`submit_extension_decision`), automatically syncing `badge_timelines.submission_deadline` on approval.
 10. **Reviewer 50-Mark Grading (`c_assessments` -> `c_assessment_detail`):** Assigned Reviewer opens the split-screen inspection page (PDF viewer / syntax code preview / GitHub link on left, 50-mark 5-criterion rubric form on right) and submits technical evaluation (`submit_reviewer_assessment`), recording `assessor_role = 'reviewer'` in `assessment_marksheets`.
@@ -216,7 +214,7 @@ flowchart LR
 1. **4-Pillar Navigation Mode (`is_pillar_home`):**
    - **Choose Cycle (`g_cycles`)**: Global cycle selector, Active/Closed cycle cards, **Calendar-Driven 6-Month Cycle Creator** modal (`create_cycle_modal`), Live Cycle Performance Analytics table (filterable by Band & Role), inline/modal **Candidate Appraisal Editor** (`cycle_candidate_detail_modal`: salary, hike %, bonus, promotion, remarks), Calculate Appraisals, Finalize & Close Cycle, and Activate Any Cycle.
    - **Learning (`g_learning`)**: Launches the **6-Band Selector Matrix** (`B1`–`B6`) and opens the ordered **Learning Workspace Sidebar**:
-     1. **Create Badge (`g_create_badge`)**: Cascading `Power -> Capability -> Skill` selectors, live skill search, custom Capability/Skill quick-add saved to SQLite, Gemini AI generator with 6-section interactive curriculum accordion (Outcomes, Earn the Badge, Practice Project LLM prompt + Copy, interactive Learning Topics, Learning Resources prompt, Taxonomies), inline editing, JSON prompt validator, and Saved Badges catalog.
+     1. **Create Badge (`g_create_badge`)**: Cascading `Power -> Capability -> Skill` selectors, live skill search, custom Capability/Skill quick-add saved to SQLite, Badge JSON box (paste / upload / sample, preview, save) with 6-section interactive curriculum accordion (Outcomes, Earn the Badge, Practice Project LLM prompt + Copy, interactive Learning Topics, Learning Resources prompt, Taxonomies), inline editing, JSON prompt validator, and Saved Badges catalog.
      2. **Reviewer Badge Approval (`g_badge_approval`)**: Centralized queue filtered by band/status (`pending_review`, `approved`, `returned`), full badge inspector, reviewer assignment dispatch, and status audit trail.
      3. **Mapping (`g_mapping` / `g_mapping_badge_detail`)**: 4-card matrix (`Roles` + `Badges` + `Cosmonauts` + `Higher-Band Reviewers`), search filters, **Interactive Business-Day Calendar Modal** (`mapping_calendar_modal`, 3 consecutive working days or range, weekends disabled), Review Request sender, Staging/Preview tray, Equal-Partition Executor, and visual **"Who Is Mapped to Whom"** accordion/detail tree.
      4. **Badge Allotment (`g_allotment`)**: Split into **Published** and **Not Published Yet** trays, displaying taxonomy paths, mapped reviewers/cadets tree, 9-point timeline configurator modal (`badge_timeline_mapping_modal`), and 1-click **Publish / Unpublish / Revoke**.
@@ -317,18 +315,14 @@ flowchart LR
 
 ---
 
-## 9. AI Integration & Deterministic Curriculum Engine
+## 9. Badge JSON Import & Deterministic Curriculum Engine
 
-StarApp guarantees **100% uptime for badge and project synthesis** with or without network/API credentials:
-1. **Server-Side Gemini Proxy (`backend/app/integrations/gemini/router.py`):**
-   - Keeps `GEMINI_API_KEY` solely in server memory (`.env`).
-   - Calls `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent` (`temperature: 0.4`, `maxOutputTokens: 1024`, 5s timeout) for:
-     - `POST /api/v1/integrations/gemini/generate-badge` — Returns structured `title`, `description`, 4 `outcomes`, 6 `learning_topics`, `practice_prompt`, `resources_prompt`, and `project_requirements`.
-     - `POST /api/v1/integrations/gemini/generate-project` — Generates a 3-day sprint brief aligned to the 50-mark rubric, requirements list, deliverables (`code`, `pdf`, `github`), and rubric guidelines.
-     - `POST /api/v1/integrations/gemini/mentor-chat` — Structured rubric mentor guidance.
-2. **Deterministic Fallback Synthesizer (`starapp/badge_generator.py`):**
-   - Activated automatically if `GEMINI_API_KEY` is blank/placeholder, in offline Pyodide mode, or if Gemini returns an error/timeout.
-   - Builds band-calibrated outcomes and 6 curated topics using `SKILL_TOPIC_PRESETS` and taxonomy rules (`Domain`, `Tech`, `Leadership` -> 5 Capabilities -> 25 Skills).
+Badges are authored from JSON; no outside AI service is called:
+1. **Badge JSON import (`starapp/badge_json.py`):**
+   - The Guardian selects Power / Capability / Skill, pastes or uploads the badge JSON (`badge.name`, `masterData.power / capability / skill`, `learningTopics[]` with `masterTopic`, `outcome`) and presses **Preview Badge**.
+   - The server checks it (required fields; power / capability / skill against the master lists incl. custom ones; skill must belong to the capability; size limits), shows "How your JSON was read" plus the usual 6-section badge document, and **Save Badge** stores it. A JSON for another selection is held back until the Guardian accepts the JSON's own selection.
+2. **Deterministic Synthesizer (`starapp/badge_generator.py`):**
+   - Composes the practice-project and learning-resources prompts from the topics and outcome (the same text template for every badge), and builds band-calibrated sample badges for the seed data using `SKILL_TOPIC_PRESETS` and taxonomy rules (`Domain`, `Tech`, `Leadership` -> 5 Capabilities -> 25 Skills).
 
 ---
 
@@ -357,13 +351,12 @@ Discovers `test_*.py` suites in `tests/` using `unittest.TestLoader`. **All 137 
    ```powershell
    pip install -r requirements.txt
    ```
-2. **Environment Configuration (`.env`, optional for live Gemini AI):**
+2. **Environment Configuration (`.env`):**
    ```env
    HOST=127.0.0.1
    PORT=8000
    DEBUG=True
    DATABASE_URL=data/starapp.db
-   GEMINI_API_KEY=<your_api_key>
    ```
 3. **Launch Application (FastAPI + SQLite3 + UI):**
    ```powershell

@@ -143,6 +143,7 @@ def _topics_block(topics: List[Dict[str, Any]], is_editing: bool, show_progress:
                     <span style="font-size:0.75rem; font-weight:800; background:rgba(6,182,212,0.14); color:#0E7490; padding:4px 12px; border-radius:12px; border:1px solid rgba(6,182,212,0.3);">Topic {idx+1}</span>
                     <span style="font-size:0.78125rem; font-weight:700; color:var(--frost-navy);">Curriculum Module</span>
                 </div>
+                {f'<div class="cb-topic-master" style="margin:-2px 0 10px 0;">Master topic: {escape(str(t.get("master_topic")))}</div>' if t.get("master_topic") else ""}
                 <div style="margin-bottom:10px;">
                     <label for="edit-topic-title-{idx}" class="cb-edit-label">Topic Title</label>
                     <input type="text" id="edit-topic-title-{idx}" class="form-input"
@@ -164,6 +165,9 @@ def _topics_block(topics: List[Dict[str, Any]], is_editing: bool, show_progress:
     for idx, t in enumerate(topics):
         t_title = t.get("title", "")
         t_desc = t.get("description", "")
+        t_master = str(t.get("master_topic") or "").strip()
+        master_html = f'<div class="cb-topic-master">Master topic: {escape(t_master)}</div>' if t_master else ""
+        desc_html = (f'<div style="font-size:0.875rem; font-weight:500; color:var(--frost-navy); line-height:1.55;">{escape(t_desc)}</div>' if str(t_desc or "").strip() else "")
         is_comp = show_progress and (t.get("completed", False) or str(t.get("status", "")).lower() == "completed")
         border_color = "#059669" if is_comp else "rgba(8,145,178,0.34)"
         bg_style = ("background:linear-gradient(135deg, rgba(255,255,255,0.96) 0%, rgba(236,253,245,0.75) 100%);" if is_comp
@@ -205,7 +209,8 @@ def _topics_block(topics: List[Dict[str, Any]], is_editing: bool, show_progress:
                         <span style="font-size:0.75rem; color:var(--frost-navy); font-weight:700;">Curriculum Module</span>
                     </div>
                     <div style="font-size:0.96875rem; font-weight:800; color:var(--frost-navy); margin-bottom:5px;">{escape(t_title)}</div>
-                    <div style="font-size:0.875rem; font-weight:500; color:var(--frost-navy); line-height:1.55;">{escape(t_desc)}</div>
+                    {master_html}
+                    {desc_html}
                 </div>
                 {toggle_btn}
             </div>
@@ -400,7 +405,7 @@ def render_badge_document(
                     <p style="font-size:0.875rem; font-weight:600; color:var(--frost-navy); margin:0 0 12px 0;">Want some hands-on practice? Use this structured prompt to generate a practice project.</p>
                     {practice_inner}
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; flex-wrap:wrap; gap:10px;">
-                        <span style="font-size:0.8125rem; font-weight:600; color:var(--frost-navy);">This is a prompt which should be provided to an LLM (Gemini, Claude, ChatGPT) to generate a practice project for this badge.</span>
+                        <span style="font-size:0.8125rem; font-weight:600; color:var(--frost-navy);">This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to generate a practice project for this badge.</span>
                         <button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.copyTextFromElement('practice-prompt-text', this)" style="font-size:0.78125rem; font-weight:700; display:inline-flex; align-items:center; gap:6px; padding:7px 14px;">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                             Copy Prompt
@@ -440,7 +445,7 @@ def render_badge_document(
                     <p style="font-size:0.875rem; font-weight:600; color:var(--frost-navy); margin:0 0 12px 0;">Not sure where to start learning? Use this structured prompt to find curated resources tailored to this badge.</p>
                     {resources_inner}
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; flex-wrap:wrap; gap:10px;">
-                        <span style="font-size:0.8125rem; font-weight:600; color:var(--frost-navy);">This is a prompt which should be provided to an LLM (Gemini, Claude, ChatGPT) to get relevant learning resources.</span>
+                        <span style="font-size:0.8125rem; font-weight:600; color:var(--frost-navy);">This is a prompt which should be provided to an LLM (Ex: Claude, ChatGPT, etc.) to get relevant learning resources.</span>
                         <button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.copyTextFromElement('resources-prompt-text', this)" style="font-size:0.78125rem; font-weight:700; display:inline-flex; align-items:center; gap:6px; padding:7px 14px;">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                             Copy Prompt

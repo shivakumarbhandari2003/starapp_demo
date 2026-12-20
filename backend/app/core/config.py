@@ -52,5 +52,3 @@ DATABASE_PATH: Path = BASE_DIR / os.getenv("DATABASE_URL", "data/starapp.db")
 os.environ["STARAPP_DB_PATH"] = str(DATABASE_PATH)
 os.environ["STARAPP_DEMO_MODE"] = "true" if DEMO_MODE else "false"
 
-# External Integrations
-GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")

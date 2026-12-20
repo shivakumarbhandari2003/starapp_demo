@@ -4,7 +4,6 @@
 
 * Python **3.12 or 3.13**, `pip`, Git. (Windows, macOS, Linux all fine.)
 * Optional: Google Chrome + `playwright` for UI audits (**not** part of `requirements.txt`; install only if you need screenshots).
-* Optional: a Gemini API key for AI-assisted badge drafting (`GEMINI_API_KEY`); the app works without it (fallback generator).
 
 ## 2. First-time setup
 
@@ -42,7 +41,6 @@ Open `http://127.0.0.1:8000`. With `STARAPP_DEMO_MODE=true` (default) the login 
 | `SECRET_KEY` | dev key | **change for real use**; signs session snapshots |
 | `SESSION_EXPIRE_HOURS` | `24` | REST session lifetime |
 | `DATABASE_URL` | `data/starapp.db` | path relative to the repo root (tests set an absolute temp path) |
-| `GEMINI_API_KEY` | – | server-side only; never commit |
 | `STARAPP_DEMO_MODE` | `true` | demo shortcuts. **false for real users** |
 | `STARAPP_MAX_SESSIONS` | `1500` | LRU cap for in-memory UI sessions |
 | `STARAPP_HOT_RELOAD` | = `DEBUG` | reload python modules per request (dev only) |
