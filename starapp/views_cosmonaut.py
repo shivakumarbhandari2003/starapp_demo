@@ -82,11 +82,11 @@ def render_cosmonaut_sidebar(
     selected_cycle: Optional[Any] = None,
     active_nav: str = ""
 ) -> str:
-    """The Cosmonaut portal sidebar (also every reviewer's): three expandable groups drawn with the connected-dot tree, then two single items.
-      Cosmonaut ........... Set Goals, Badges, Deadline Extension   (the marksheet opens from a badge's achievement card)
+    """The Cosmonaut portal sidebar (also every reviewer's): two single items first, then three expandable groups drawn with the connected-dot tree.
+      Dashboard (the landing page), Direct Reports (Band 2+)
+      Cosmonaut ........... Set Goals, Badges   (the marksheet and the deadline extension open from a badge's page)
       Badge review ........ Badge review requests, Completed badge reviews        (Band 2+)
       Project reviewer .... Project review requests, Cosmonaut evaluations        (Band 2+)
-      Direct Reports (Band 2+), Dashboard
     Open / closed is a CLIENT state (bridge.js toggleNavGroup, remembered per user); the server only renders the group of the open page open."""
     from starapp.storage import store
     uid = current_user.id
@@ -109,9 +109,8 @@ def render_cosmonaut_sidebar(
 
     # Reviewer tools exist only from Band 2 (Reviewer_Band > Badge_Band); the server enforces it as well (nav_cosmonaut, render).
     is_eligible = is_reviewer_band(getattr(current_user, "band", ""))
-    groups = [("cosmonaut", "Cosmonaut", "user", [("c_goals", "Set Goals", 0), ("c_submission", "Badges", 0),
-                                                  ("c_extensions", "Deadline Extension", 0)])]
-    singles = []
+    groups = [("cosmonaut", "Cosmonaut", "user", [("c_goals", "Set Goals", 0), ("c_submission", "Badges", 0)])]
+    singles = [("c_insights", "Dashboard", 0)]
     if is_eligible:
         try:
             invitations_pending = sum(1 for m in store.get_mapping_requests() if m.get("reviewer_id") == uid and m.get("status") == "pending")
@@ -129,12 +128,21 @@ def render_cosmonaut_sidebar(
         groups.append(("project-reviewer", "Project reviewer", "clipboard", [("c_project_requests", "Project review requests", invitations_pending),
                                                                             ("c_badge_reviews", "Cosmonaut evaluations", pending_project_requests + pending_asms_count)]))
         singles.append(("c_reportees", "Direct Reports", _reportees_badge(current_user)))
-    singles.append(("c_insights", "Dashboard", 0))
 
     def badge(nav_id: str, n: int) -> str:
         return f'<span class="nav-badge" data-badge-for="{nav_id}">{n}</span>' if n > 0 else ""
 
     parts = []
+    for sid, slabel, sn in singles:
+        cls = "nav-link active" if sid == active_nav else "nav-link"
+        parts.append(f"""
+        <li class="nav-item">
+            <a class="{cls}" data-nav-id="{sid}" onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', '{sid}')">
+                {_NAV_ICONS[sid]}
+                <span>{slabel}</span>
+                {badge(sid, sn)}
+            </a>
+        </li>""")
     for gid, glabel, gicon, children in groups:
         has_active = any(cid == active_nav for cid, _l, _n in children)
         subs = []
@@ -155,23 +163,9 @@ def render_cosmonaut_sidebar(
             <div class="nav-sub-wrap" id="ng-{gid}"><ul class="nav-sub">{"".join(subs)}
             </ul></div>
         </li>""")
-    for sid, slabel, sn in singles:
-        cls = "nav-link active" if sid == active_nav else "nav-link"
-        parts.append(f"""
-        <li class="nav-item">
-            <a class="{cls}" data-nav-id="{sid}" onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', '{sid}')">
-                {_NAV_ICONS[sid]}
-                <span>{slabel}</span>
-                {badge(sid, sn)}
-            </a>
-        </li>""")
     links_html = parts
 
-    _track = getattr(current_user, "learning_track", "") or ""
-    footer_html = render_sidebar_actions_footer(
-        current_user, "nav_cosmonaut", "c_profile", active_view,
-        f"Band {getattr(current_user, 'band', 'B1')}" + (f" • {_track}" if _track else "")
-    )
+    footer_html = render_sidebar_actions_footer(current_user, "nav_cosmonaut", "c_profile", active_view)
     band_lbl = escape(getattr(current_user, "band", "") or "")
     cyc_name = escape(getattr(selected_cycle, "name", "") or "")
     # Header: just the band number (same chip as the Guardian sidebar). It also opens the cycle picker, which replaces the
@@ -926,227 +920,66 @@ def render_cosmonaut_dashboard(
 # 6.2 COSMONAUT PROFILE (Interactive Skill & Certification Management)
 # ==============================================================================
 
-def _cosmonaut_profile_facts(current_user: User, profile: CosmonautProfile, summary, leaderboard, cycle_row) -> Dict[str, Any]:
-    """Real, per-user facts for the profile page (nothing here is hard-coded demo text)."""
+def render_cosmonaut_profile(current_user: User, profile: CosmonautProfile) -> str:
+    """The Profile page is about the person only: the header, the details in a three-column grid, then Skills and Certificates (both editable) side by side.
+    Numbers such as badges, scores, rank and points belong to the Dashboard and are deliberately not shown here."""
     from starapp.mapping_data import BANDS
     from starapp.storage import store
-    role_labels = {"guardian": "Guardian", "badge_reviewer": "Badge Reviewer",
-                   "project_reviewer": "Project Reviewer", "cosmonaut": "Cosmonaut"}
-    roles = [r for r in (getattr(current_user, "roles", None) or [current_user.role]) if r]
     band = getattr(current_user, "band", "") or ""
     band_title = next((b["title"] for b in BANDS if b["code"] == band), "")
-    summary = summary or {}
-    rank, total = None, len(leaderboard or [])
-    for i, entry in enumerate(leaderboard or [], start=1):
-        if entry.get("cosmonaut_id") == current_user.id:
-            rank = i
-            break
+    track = getattr(current_user, "learning_track", "") or ""
+    subtitle = " &middot; ".join(escape(x) for x in (band, band_title, track) if x)
     guardian = store.get_user_by_id(profile.assigned_guardian_id) if getattr(profile, "assigned_guardian_id", "") else None
     batch = getattr(profile, "batch_name", "") or ""
     if not batch or batch == "Orion-24":  # "Orion-24" is only the store's placeholder for profiles without a stored cohort
         batch = f"Band {band} Cohort" if band else "Cohort"
-    current_badge = None
-    try:
-        for tl in store.get_timelines_for_cosmonaut(current_user.id):
-            if getattr(tl, "status", "") in ("active", "reviewer_assessed", "retake_required"):
-                current_badge = store.get_badge(tl.badge_id)
-                if current_badge:
-                    break
-    except Exception:
-        current_badge = None
-    return {
-        "band": band, "band_title": band_title, "track": getattr(current_user, "learning_track", "") or "",
-        "roles_text": ", ".join(role_labels.get(r, r.replace("_", " ").title()) for r in roles),
-        "status": (getattr(current_user, "status", "") or "active").title(),
-        "manager_name": getattr(current_user, "reporting_manager_name", "") or "",
-        "manager_band": getattr(current_user, "reporting_manager_band", "") or "",
-        "guardian_name": guardian.name if guardian else "",
-        "batch": batch,
-        "earned": int(summary.get("approved_count", 0) or 0),
-        "avg_pct": float(summary.get("average_percentage", 0.0) or 0.0),
-        "avg_marks": float(summary.get("average_marks", 0.0) or 0.0),
-        "rank": rank, "total": total,
-        "tier": (cycle_row or {}).get("performance_tier") or "",
-        "composite": float((cycle_row or {}).get("composite_score", 0.0) or 0.0),
-        "current_badge": current_badge,
-    }
+    rows = "".join(f'<div class="pf-row"><span>{k}</span><b>{escape(v)}</b></div>' for k, v in (
+        ("Email", current_user.email), ("Band", " \u00b7 ".join(x for x in (band, band_title) if x) or "Not set"), ("Track", track or "Not set"),
+        ("Reporting manager", getattr(current_user, "reporting_manager_name", "") or "Not assigned"),
+        ("Mentor", guardian.name if guardian else "Not assigned"), ("Cohort", batch)))
 
-
-def render_cosmonaut_profile(
-    current_user: User,
-    profile: CosmonautProfile,
-    assigned_badges: Optional[List[Badge]] = None,
-    summary: Optional[Dict[str, Any]] = None,
-    leaderboard: Optional[List[Dict[str, Any]]] = None,
-    cycle_row: Optional[Dict[str, Any]] = None,
-    cycle_name: str = ""
-) -> str:
-    f = _cosmonaut_profile_facts(current_user, profile, summary, leaderboard, cycle_row)
-    assigned_count = len(assigned_badges or [])
-
-    def _tile(label: str, value: str, sub: str = "") -> str:
-        sub_html = f'<div style="font-size:0.6875rem; color:var(--frost-navy-50); margin-top:1px;">{escape(sub)}</div>' if sub else ""
-        return (
-            '<div style="background:rgba(255,255,255,0.9); padding:12px 16px; border-radius:var(--radius-sm); border:1px solid var(--icy-steel-30);">'
-            f'<div style="font-size:0.6875rem; text-transform:uppercase; color:var(--frost-navy-50); font-weight:700; letter-spacing:0.5px;">{escape(label)}</div>'
-            f'<div style="font-size:0.84375rem; font-weight:800; color:var(--deep-frozen-midnight); margin-top:2px;">{escape(value)}</div>'
-            f'{sub_html}</div>'
-        )
-
-    mgr_value = f.get("manager_name") or "Not assigned"
-    mgr_sub = f"Band {f['manager_band']}" if f.get("manager_band") else ""
-    cb = f.get("current_badge")
-    standing_value = f["tier"] or "Not assessed yet"
-    standing_sub = (f"{f['composite']:.1f} / 100" + (f" • {cycle_name}" if cycle_name else "")) if f["tier"] else (cycle_name or "")
-    rank_value = f"#{f['rank']} of {f['total']}" if f["rank"] else "Not ranked yet"
-    tiles = "".join([
-        _tile("Band", f"{f['band']} • {f['band_title']}" if f["band_title"] else (f["band"] or "-"), f["track"]),
-        _tile("Roles", f["roles_text"] or "Cosmonaut"),
-        _tile("Reporting Manager", mgr_value, mgr_sub),
-        _tile("Guardian / Mentor", f["guardian_name"] or "Not assigned", "Academy Guardian" if f["guardian_name"] else ""),
-        _tile("Training Cohort", f["batch"], f["track"]),
-        _tile("Current Cycle Standing", standing_value, standing_sub),
-        _tile("Badges Earned", f"{f['earned']} / {assigned_count}", "Allotted badges completed"),
-        _tile("Average Score", f"{f['avg_marks']:.1f} / 50 ({f['avg_pct']:.1f}%)" if f["earned"] else "No scores yet", rank_value),
-        _tile("Current Milestone", cb.code if cb else "None active", cb.title if cb else ""),
-    ])
-
-    # Skills Pill Badges
-    skills_tags = []
-    for s in profile.skills:
-        skills_tags.append(f"""
-        <div style="display:inline-flex; align-items:center; gap:8px; padding:6px 14px; background:linear-gradient(135deg, rgba(23, 52, 92, 0.92) 0%, rgba(7, 22, 41, 0.96) 100%); border:1px solid var(--icy-steel); border-radius:var(--radius-full); font-size:0.78125rem; font-weight:700; color:var(--snow-white); box-shadow:0 2px 6px rgba(7,22,41,0.12); transition:transform 150ms ease;">
-            <span style="font-family:var(--font-family-mono);">{escape(s)}</span>
-            <span style="cursor:pointer; font-weight:900; font-size:0.875rem; color:var(--icy-steel); line-height:1; padding-left:2px;" title="Remove skill" onclick="window.StarAppBridge.dispatchAction('remove_skill', '{escape(s)}')">&times;</span>
-        </div>
-        """)
-
-    # Certifications Cards
-    certs_items = []
-    for idx, c in enumerate(profile.certifications):
-        c_name = c.get("name", "")
-        c_issuer = c.get("issuer", "")
-        c_year = c.get("year", "")
-        certs_items.append(f"""
-        <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 18px; background:rgba(255, 255, 255, 0.85); border-radius:var(--radius-md); border:1px solid var(--icy-steel-50); box-shadow:var(--shd, 0 2px 8px rgba(7,22,41,0.03)); margin-bottom:10px;">
-            <div style="display:flex; align-items:center; gap:14px;">
-                <div style="width:40px; height:40px; border-radius:var(--radius-sm); background:rgba(23,52,92,0.08); display:flex; align-items:center; justify-content:center; color:var(--deep-frozen-midnight); font-size:1.25rem;">
-                    {get_icon("file_text", 20)}
-                </div>
-                <div>
-                    <div style="font-weight:800; color:var(--frost-navy); font-size:0.875rem;">{escape(c_name)}</div>
-                    <div style="font-size:0.75rem; color:var(--frost-navy-50); margin-top:2px;">
-                        Issuing Authority: <strong style="color:var(--deep-frozen-midnight);">{escape(c_issuer)}</strong> &bull; Year: <strong style="color:var(--deep-frozen-midnight);">{escape(c_year)}</strong>
-                    </div>
-                </div>
-            </div>
-            <div style="display:flex; align-items:center; gap:10px;">
-                <span class="status-pill status-approved" style="font-size:0.6875rem; padding:3px 10px;">Verified</span>
-                <button type="button" class="btn-secondary btn-sm" style="color:var(--frost-navy-50); padding:4px 10px;" onclick="window.StarAppBridge.dispatchAction('remove_certification', '{idx}')">Remove</button>
-            </div>
-        </div>
-        """)
+    skills = "".join(
+        f'<span class="pf-chip">{escape(s)}<button type="button" class="pf-x" title="Remove" aria-label="Remove {escape(s)}" data-skill="{escape(s)}" '
+        f'onclick="window.StarAppBridge.dispatchAction(\'remove_skill\', this.dataset.skill)">&times;</button></span>' for s in profile.skills
+    ) or '<span class="pf-empty">No skills yet.</span>'
+    certs = "".join(
+        f'<div class="pf-cert"><span class="pf-cert-ico">{get_icon("file_text", 18)}</span>'
+        f'<div><b>{escape(c.get("name", ""))}</b><span>{escape(c.get("issuer", ""))} &middot; {escape(str(c.get("year", "")))}</span></div>'
+        f'<button type="button" class="pf-x" title="Remove" aria-label="Remove {escape(c.get("name", ""))}" onclick="window.StarAppBridge.dispatchAction(\'remove_certification\', \'{idx}\')">&times;</button></div>'
+        for idx, c in enumerate(profile.certifications)
+    ) or '<span class="pf-empty">No certificates yet.</span>'
 
     return f"""
-    <div style="max-width:1100px; margin:0 auto;">
-        <!-- 1. Identity & Credentials Header Banner -->
-        <div class="liquid-glass-card" style="padding:28px 32px; margin-bottom:24px; border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.79);">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:18px; margin-bottom:20px;">
-                <div style="display:flex; align-items:center; gap:20px;">
-                    <div class="user-avatar" style="display:flex; align-items:center; justify-content:center; border-radius:50%; width:72px; height:72px; font-size:1.625rem; font-weight:800; background:linear-gradient(135deg, var(--deep-frozen-midnight) 0%, var(--frost-navy) 100%); color:var(--snow-white); border:2.5px solid var(--icy-steel); box-shadow:0 4px 16px rgba(7,22,41,0.18);">
-                        {get_icon("user", 36)}
-                    </div>
-                    <div>
-                        <div style="display:flex; align-items:center; gap:10px;">
-                            <h2 style="font-size:1.75rem; font-weight:800; color:var(--frost-navy); margin:0; letter-spacing:-0.4px;">{escape(current_user.name)}</h2>
-                            <span class="status-pill status-approved" style="font-size:0.6875rem; padding:3px 10px;">{escape(f["status"])}</span>
-                        </div>
-                        <div style="font-size:0.8125rem; color:var(--deep-frozen-midnight); font-weight:700; margin-top:3px;">
-                            {escape("Band " + f["band"] if f["band"] else "Cosmonaut")} &bull; ID: <span style="font-family:var(--font-family-mono);">{escape(current_user.id)}</span>
-                        </div>
-                        <div style="font-size:0.78125rem; color:var(--frost-navy-50); margin-top:2px;">
-                            Email: <strong style="color:var(--frost-navy);">{escape(current_user.email)}</strong>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Sign Out Button in Profile Header -->
-                <div>
-                    <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('logout', '{{}}')" style="display:inline-flex; align-items:center; gap:8px; font-weight:700; color:var(--deep-frozen-midnight); border:1.5px solid var(--icy-steel); padding:8px 18px; border-radius:var(--radius-md); box-shadow:var(--shd, 0 2px 8px rgba(7,22,41,0.04));">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                        <span>Sign Out of Session</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Core profile facts -->
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap:14px;">
-                {tiles}
-            </div>
-        </div>
-
-        <!-- 2. Technical Competencies & Skills Section -->
-        <div class="liquid-glass-card" style="padding:26px 30px; margin-bottom:24px; border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.73);">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
-                <div>
-                    <h3 style="font-size:1.25rem; font-weight:800; color:var(--frost-navy); margin:0 0 3px 0;">Technical Competencies & Skills</h3>
-                    <div style="font-size:0.78125rem; color:var(--frost-navy-50);">Validated domain proficiencies and framework competencies.</div>
-                </div>
-                <button type="button" class="btn-metal btn-sm" onclick="const box=document.getElementById('add-skill-form-box'); box.style.display=(box.style.display==='none'?'block':'none'); if(box.style.display==='block'){{document.getElementById('new-skill-input').focus();}}">
-                    + Add Skill
-                </button>
-            </div>
-
-            <!-- Hidden Add Skill Form (Revealed on Click) -->
-            <div id="add-skill-form-box" style="display:none; margin-bottom:20px; padding:18px 20px; border-radius:var(--radius-md); background:rgba(255,255,255,0.95); border:1.5px solid var(--deep-frozen-midnight); box-shadow:var(--shd, 0 4px 16px rgba(23,52,92,0.1));">
-                <form onsubmit="event.preventDefault(); const inp=document.getElementById('new-skill-input'); if(inp.value.trim()){{ window.StarAppBridge.dispatchAction('add_skill', inp.value.trim()); inp.value=''; document.getElementById('add-skill-form-box').style.display='none'; }}" style="display:flex; gap:10px; align-items:center;">
-                    <div style="flex:1;">
-                        <input type="text" id="new-skill-input" class="liquid-glass-control" placeholder="Enter skill or framework (e.g. Apache Spark, Kafka, Distributed SQL, dbt)" style="background:#FFFFFF;" required>
-                    </div>
-                    <button type="submit" class="btn-metal" style="height:44px; padding:0 20px;">Save Skill</button>
-                    <button type="button" class="btn-secondary" style="height:44px; padding:0 16px;" onclick="document.getElementById('add-skill-form-box').style.display='none';">Cancel</button>
+    <div class="pf-page">
+        <h2 class="pf-title">Profile</h2>
+        <header class="pf-who">
+            <span class="pf-avatar">{get_icon("user", 40)}</span>
+            <div><div class="pf-name" role="heading" aria-level="3">{escape(current_user.name)}</div><div class="pf-sub">{subtitle}</div></div>
+        </header>
+        <section class="pf-card pf-details" aria-label="Details">{rows}</section>
+        <div class="pf-main">
+            <section class="pf-card">
+                <div class="pf-head"><h3>Skills</h3>
+                    <button type="button" class="pf-add" onclick="var f=document.getElementById('pf-skill-form'); f.hidden=!f.hidden; if(!f.hidden) f.elements.skill.focus();">{get_icon("plus", 14)}<span>Add skill</span></button></div>
+                <form class="pf-form" id="pf-skill-form" hidden onsubmit="event.preventDefault(); var i=this.elements.skill; var v=i.value.trim(); if(v){{ window.StarAppBridge.dispatchAction('add_skill', v); i.value=''; this.hidden=true; }}">
+                    <input class="liquid-glass-control" name="skill" type="text" maxlength="60" placeholder="Skill name" aria-label="Skill name" autocomplete="off" required>
+                    <button type="submit" class="btn-metal">Save</button>
+                    <button type="button" class="pf-cancel" onclick="this.form.hidden=true;">Cancel</button>
                 </form>
-            </div>
-
-            <!-- Skills Tag Cloud -->
-            <div style="display:flex; flex-wrap:wrap; gap:10px;">
-                {"".join(skills_tags) if skills_tags else "<span style='font-size:0.8125rem; color:var(--frost-navy-50); font-style:italic;'>No skills registered yet. Click '+ Add Skill' to add your technical proficiencies.</span>"}
-            </div>
-        </div>
-
-        <!-- 3. Industry Certifications Section -->
-        <div class="liquid-glass-card" style="padding:26px 30px; margin-bottom:24px; border:1.5px solid var(--icy-steel); background:rgba(244, 250, 255, 0.73);">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
-                <div>
-                    <h3 style="font-size:1.25rem; font-weight:800; color:var(--frost-navy); margin:0 0 3px 0;">Verified Industry Certifications</h3>
-                    <div style="font-size:0.78125rem; color:var(--frost-navy-50);">Recognized accreditations and professional engineering credentials.</div>
-                </div>
-                <button type="button" class="btn-metal btn-sm" onclick="const box=document.getElementById('add-cert-form-box'); box.style.display=(box.style.display==='none'?'block':'none'); if(box.style.display==='block'){{document.getElementById('cert-name-input').focus();}}">
-                    + Add Certificate
-                </button>
-            </div>
-
-            <!-- Hidden Add Certificate Form (Revealed on Click) -->
-            <div id="add-cert-form-box" style="display:none; margin-bottom:20px; padding:20px 22px; border-radius:var(--radius-md); background:rgba(255,255,255,0.95); border:1.5px solid var(--deep-frozen-midnight); box-shadow:var(--shd, 0 4px 16px rgba(23,52,92,0.1));">
-                <form onsubmit="event.preventDefault(); const n=document.getElementById('cert-name-input'); const i=document.getElementById('cert-issuer-input'); const y=document.getElementById('cert-year-input'); if(n.value.trim()){{ window.StarAppBridge.dispatchAction('add_certification', JSON.stringify({{name:n.value.trim(), issuer:i.value.trim(), year:y.value.trim()}})); n.value=''; i.value=''; y.value=''; document.getElementById('add-cert-form-box').style.display='none'; }}" style="display:grid; grid-template-columns:2fr 2fr 1fr auto auto; gap:12px; align-items:center;">
-                    <div>
-                        <input type="text" id="cert-name-input" class="liquid-glass-control" placeholder="Certification Name (e.g. AWS Data Engineer Associate)" style="background:#FFFFFF;" required>
-                    </div>
-                    <div>
-                        <input type="text" id="cert-issuer-input" class="liquid-glass-control" placeholder="Issuing Body (e.g. Amazon Web Services, Databricks)" style="background:#FFFFFF;" required>
-                    </div>
-                    <div>
-                        <input type="text" id="cert-year-input" class="liquid-glass-control" placeholder="Year (e.g. 2026)" style="background:#FFFFFF;" required>
-                    </div>
-                    <button type="submit" class="btn-metal" style="height:44px; padding:0 20px;">Save Certificate</button>
-                    <button type="button" class="btn-secondary" style="height:44px; padding:0 16px;" onclick="document.getElementById('add-cert-form-box').style.display='none';">Cancel</button>
+                <div class="pf-chips">{skills}</div>
+            </section>
+            <section class="pf-card">
+                <div class="pf-head"><h3>Certificates</h3>
+                    <button type="button" class="pf-add" onclick="var f=document.getElementById('pf-cert-form'); f.hidden=!f.hidden; if(!f.hidden) f.elements.name.focus();">{get_icon("plus", 14)}<span>Add certificate</span></button></div>
+                <form class="pf-form pf-form-cert" id="pf-cert-form" hidden onsubmit="event.preventDefault(); var f=this; var n=f.elements.name.value.trim(); if(n){{ window.StarAppBridge.dispatchAction('add_certification', JSON.stringify({{name:n, issuer:f.elements.issuer.value.trim(), year:f.elements.year.value.trim()}})); f.reset(); f.hidden=true; }}">
+                    <input class="liquid-glass-control" name="name" type="text" maxlength="120" placeholder="Certificate name" aria-label="Certificate name" autocomplete="off" required>
+                    <input class="liquid-glass-control" name="issuer" type="text" maxlength="120" placeholder="Issued by" aria-label="Issued by" autocomplete="off" required>
+                    <input class="liquid-glass-control" name="year" type="text" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Year" autocomplete="off" required>
+                    <button type="submit" class="btn-metal">Save</button>
+                    <button type="button" class="pf-cancel" onclick="this.form.hidden=true;">Cancel</button>
                 </form>
-            </div>
-
-            <!-- Certifications List -->
-            <div>
-                {"".join(certs_items) if certs_items else "<div style='padding:24px; text-align:center; color:var(--frost-navy-50); font-style:italic;'>No external certifications recorded yet. Click '+ Add Certificate' to register your credentials.</div>"}
-            </div>
+                <div class="pf-certs">{certs}</div>
+            </section>
         </div>
     </div>
     """
@@ -1309,7 +1142,7 @@ def render_gamified_roadmap(
         <div style="text-align:center;margin-bottom:28px;">
             <h2 style="font-size:1.6rem;font-weight:800;color:var(--frost-navy);">{heading_title}</h2>
             <p style="font-size:0.84375rem;color:var(--frost-navy-50);margin-bottom:14px;">{heading_desc}</p>
-            <div class="liquid-glass-card" style="display:inline-flex;flex-direction:column;gap:8px;padding:12px 20px;border-radius:var(--radius-md);min-width:300px;max-width:560px;width:100%;">
+            <div class="liquid-glass-card" style="display:inline-flex;flex-direction:column;gap:8px;padding:12px 20px;border-radius:var(--radius-md);min-width:min(300px,100%);max-width:560px;width:100%;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:0.75rem;font-weight:700;color:var(--frost-navy);flex-wrap:wrap;">
                     <span>Level Progress: <strong>{unlocked_count} / {total_nodes} Unlocked</strong> ({unlock_pct}%)</span>
                     <span style="color:var(--frost-navy-50);font-weight:600;">{completed_count} Cleared &bull; {active_count} Active &bull; {locked_count} Locked</span>
@@ -1319,10 +1152,10 @@ def render_gamified_roadmap(
                 </div>
             </div>
         </div>
-        <div style="width:100%;display:flex;justify-content:center;overflow-x:auto;">
-            <div style="width:100%;max-width:{CW}px;position:relative;min-height:{th}px;">
+        <div class="roadmap-wrap">
+            <div class="roadmap-canvas" style="max-width:{CW}px;min-height:{th}px;">
                 <!-- Smooth SVG Curved Connecting Lines Direct to Containers -->
-                <svg viewBox="0 0 {CW} {th}" width="100%" height="{th}"
+                <svg class="roadmap-svg" viewBox="0 0 {CW} {th}" width="100%" height="{th}"
                      style="position:absolute;top:0;left:0;width:100%;height:{th}px;pointer-events:none;z-index:1;overflow:visible;">
                     <defs>
                         <linearGradient id="roadmap-track-grad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -1339,7 +1172,7 @@ def render_gamified_roadmap(
                     <path d="{fcd}" fill="none" stroke="url(#roadmap-track-grad)" stroke-width="5.5" stroke-linecap="round"/>
                 </svg>
                 <!-- Standalone Milestone Containers Layer -->
-                <div style="position:relative;z-index:2;width:100%;min-height:{th}px;">
+                <div class="roadmap-layer" style="min-height:{th}px;">
                     {containers}
                 </div>
             </div>

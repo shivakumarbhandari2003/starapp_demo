@@ -71,7 +71,8 @@ class TestSetGoalsPage(GoalCase):
         sb = m.last_rendered_regions["sidebarHtml"]
         self.assertIn('data-nav-id="c_reportees"', sb)
         self.assertIn("Direct Reports", sb)
-        self.assertLess(sb.index('data-nav-id="c_reportees"'), sb.index('data-nav-id="c_insights"'))          # the Dashboard comes last
+        self.assertLess(sb.index('data-nav-id="c_insights"'), sb.index('data-nav-id="c_reportees"'))          # the Dashboard is first, then Direct Reports
+        self.assertLess(sb.index('data-nav-id="c_reportees"'), sb.index('data-nav-id="c_goals"'))             # ... and both come before the groups
         g = _login("guardian_1")
         g.render()
         self.assertNotIn("g_reportees", g.last_rendered_regions["sidebarHtml"])                            # the Guardian is the top: no Direct Reports

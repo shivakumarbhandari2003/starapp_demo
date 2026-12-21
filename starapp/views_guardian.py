@@ -199,13 +199,7 @@ def render_guardian_sidebar(
         or getattr(current_user, "band", "") == "CEO"
         or ("guardian" in user_roles and "badge_reviewer" not in user_roles)
     )
-    user_sub_desc = (
-        "Business Unit Head" if bu_mode else "Academy Guardian"
-        if is_primary_guardian
-        else (f"Band {current_user.band} • {current_user.learning_track or 'Reviewer'}" if getattr(current_user, "band", None) else "Academy Guardian")
-    )
-
-    profile_footer_html = render_sidebar_actions_footer(current_user, "nav_guardian", "g_profile", active_view, user_sub_desc)
+    profile_footer_html = render_sidebar_actions_footer(current_user, "nav_guardian", "g_profile", active_view)
 
     sidebar_hidden_attr = ' class="app-sidebar band-selection-hidden" style="display:none !important;" aria-hidden="true"' if hidden else ' class="app-sidebar"'
     cycle_pill_html = ""

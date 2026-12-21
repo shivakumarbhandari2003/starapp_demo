@@ -452,12 +452,9 @@ body::before {
   opacity: 1;
 }
 
-/* Sidebar footer (every portal): the user's name card and, below it, two buttons side by side (View Profile | Sign Out).
-   Narrow 72 px rail: the card is hidden and the two buttons stack as icons. Expanded: card + one row of buttons. */
+/* Sidebar footer (every portal): ONE bar - the person's name (the whole bar opens the profile) and a sign-out icon at the right.
+   Narrow 72 px rail: the two icons, stacked. Expanded: name + icon in one row. */
 .sidebar-footer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   flex-shrink: 0;
   padding: 10px 12px 14px;
   box-sizing: border-box;
@@ -465,85 +462,46 @@ body::before {
   background: rgba(236, 245, 255, 0.72);
 }
 
-.sidebar-nav-bottom {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
+.sf-bar { display: flex; flex-direction: column; gap: 6px; }
 
-.sidebar-nav-bottom .nav-item { min-width: 0; margin-bottom: 0; }
-
-.lg-sidebar-profile {
-  display: none;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 14px;
+.sf-bar .sf-profile,
+.sf-bar .sf-out {
+  height: 44px;
   box-sizing: border-box;
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.9);
-  border: 1.5px solid rgba(157, 183, 213, 0.45);
-  box-shadow: var(--shd, 0 4px 12px rgba(7, 22, 41, 0.06));
-}
-
-.lg-sidebar-profile-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.app-sidebar:hover .lg-sidebar-profile,
-.app-sidebar.pinned-expanded .lg-sidebar-profile {
-  display: flex;
-}
-
-/* expanded: one row, equal height, View Profile a little wider than Sign Out */
-.app-sidebar:hover .sidebar-nav-bottom,
-.app-sidebar.pinned-expanded .sidebar-nav-bottom {
-  flex-direction: row;
-  gap: 8px;
-}
-
-.app-sidebar:hover .sidebar-nav-bottom .nav-item,
-.app-sidebar.pinned-expanded .sidebar-nav-bottom .nav-item { flex: 1 1 0; }
-
-.app-sidebar:hover .sidebar-nav-bottom .nav-item.is-wide,
-.app-sidebar.pinned-expanded .sidebar-nav-bottom .nav-item.is-wide { flex: 1.12 1 0; }
-
-.app-sidebar:hover .sidebar-nav-bottom .nav-link,
-.app-sidebar.pinned-expanded .sidebar-nav-bottom .nav-link {
-  justify-content: center;
-  gap: 6px;
-  padding: 0 6px;
-  font-size: 0.8125rem;
-  white-space: nowrap;
   border: 1px solid rgba(157, 183, 213, 0.6);
   background: rgba(255, 255, 255, 0.9);
+  border-radius: var(--radius-md);
 }
 
-.app-sidebar:hover .sidebar-nav-bottom .nav-link span,
-.app-sidebar.pinned-expanded .sidebar-nav-bottom .nav-link span {
-  flex: 0 0 auto;
-  max-width: none;
-  overflow: visible;
-  text-overflow: clip;
+.sf-bar .sf-out {
+  width: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--deep-frozen-midnight);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.app-sidebar:hover .sidebar-nav-bottom .nav-link.active,
-.app-sidebar.pinned-expanded .sidebar-nav-bottom .nav-link.active {
-  background: var(--deep-frozen-midnight);
-  color: #ffffff;
-  border-color: var(--deep-frozen-midnight);
-}
-
-.sidebar-nav-bottom .signout-link:hover {
+.sf-bar .sf-out:hover,
+.sf-bar .sf-out:focus-visible {
   color: #b91c1c;
   background: rgba(220, 38, 38, 0.08);
   border-color: rgba(220, 38, 38, 0.35);
 }
+
+.sf-bar .sf-profile .sf-name { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
+
+.app-sidebar:hover .sf-bar,
+.app-sidebar.pinned-expanded .sf-bar { flex-direction: row; align-items: stretch; gap: 8px; }
+
+.app-sidebar:hover .sf-bar .sf-profile,
+.app-sidebar.pinned-expanded .sf-bar .sf-profile { flex: 1 1 auto; min-width: 0; }
+
+.app-sidebar:hover .sf-bar .sf-out,
+.app-sidebar.pinned-expanded .sf-bar .sf-out { flex: 0 0 44px; width: 44px; }
+
+.sf-bar .sf-profile.active { color: #ffffff; background: linear-gradient(135deg, #17345C 0%, #071629 100%); border-color: var(--deep-frozen-midnight); }
 
 .user-name {
   font-size: 0.875rem;

@@ -210,7 +210,7 @@ try:
     act("select_demo_account", "guardian_1")
     act("select_create_badge_band", "B1")
     check("signed in as Guardian (sidebar present)", js("!!document.querySelector('.app-sidebar')"))
-    check("Guardian footer = name card + exactly two buttons (View Profile, Sign Out)", js("document.querySelectorAll('.sidebar-footer .nav-item').length") == 2 and js("!!document.querySelector('.sidebar-footer .lg-sidebar-profile')"))
+    check("Guardian footer = one bar: the name (opens the profile) + a sign-out icon", js("!!document.querySelector('.sidebar-footer .sf-profile')") and js("!!document.querySelector('.sidebar-footer .sf-out')"))
     js("(function(){var l=document.querySelector('.sidebar-nav [data-nav-id=g_badge_approval]');if(l)l.classList.add('active');document.querySelector('.app-sidebar').classList.add('pinned-expanded')})()")
     wait(0.8)
     check("no truncated sidebar labels when expanded (longest label active)", js("Array.from(document.querySelectorAll('.sidebar-nav .nav-link span')).filter(function(e){return e.scrollWidth>e.clientWidth+1}).length") == 0)

@@ -756,7 +756,7 @@ def render_topbar(
 TITLE_HOIST_VIEWS = frozenset({
     "g_badge_approval", "g_mapping", "g_reviews", "g_materials", "g_extensions", "g_announcements", "g_activity",
     "c_submission", "c_results", "c_materials", "c_announcements", "c_extensions", "c_activity",
-    "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_reviews", "g_mapping_badge_detail", "c_badge_review", "c_goals", "c_reportees", "c_insights", "g_earning", "g_contribution", "b_ri", "g_contribution_saved",
+    "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_reviews", "g_mapping_badge_detail", "c_badge_review", "c_goals", "c_reportees", "c_insights", "c_profile", "g_earning", "g_contribution", "b_ri", "g_contribution_saved",
 })
 
 _PAGE_HEADING_RE = re.compile(r"<(h1|h2)\b([^>]*)>(.*?)</\1>", re.S | re.I)
@@ -1073,14 +1073,14 @@ def render_learning_materials_view(
 
         <!-- Filter Controls Bar -->
         <div class="liquid-glass-card" style="padding:14px 18px; margin-bottom:22px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px;">
-            <div style="display:flex; align-items:center; gap:10px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-width:0; max-width:100%;">
                 <label for="materials-badge-filter-select" style="font-size:0.75rem; font-weight:800; color:var(--deep-frozen-midnight); text-transform:uppercase; letter-spacing:0.5px;">Filter by Milestone:</label>
-                <select id="materials-badge-filter-select" class="liquid-glass-control liquid-glass-select" style="font-size:0.78125rem; font-weight:700; padding:6px 12px; min-width:260px;" onchange="window.StarAppBridge.dispatchAction('filter_materials_badge', this.value)">
+                <select id="materials-badge-filter-select" class="liquid-glass-control liquid-glass-select" style="font-size:0.78125rem; font-weight:700; padding:6px 12px; min-width:min(260px,100%); max-width:100%;" onchange="window.StarAppBridge.dispatchAction('filter_materials_badge', this.value)">
                     {"".join(badge_opts)}
                 </select>
             </div>
 
-            <div style="display:flex; align-items:center; gap:6px; background:rgba(234,244,255,0.7); padding:4px; border-radius:var(--radius-sm); border:1px solid var(--icy-steel-50);">
+            <div style="display:flex; align-items:center; flex-wrap:wrap; max-width:100%; gap:6px; background:rgba(234,244,255,0.7); padding:4px; border-radius:var(--radius-sm); border:1px solid var(--icy-steel-50);">
                 <button type="button" style="{btn_all_style}" onclick="window.StarAppBridge.dispatchAction('filter_materials_type', 'all')">
                     All Formats ({count_all})
                 </button>
@@ -1169,41 +1169,28 @@ def iconize_html(markup: str) -> str:
     return "".join(out)
 
 
-def render_sidebar_actions_footer(current_user, nav_action: str, profile_view: str, active_view: str, subtitle: str = "") -> str:
+def render_sidebar_actions_footer(current_user, nav_action: str, profile_view: str, active_view: str) -> str:
     """
-    The sidebar footer of EVERY portal (Guardian, Cosmonaut, Reviewer), bottom-left: the signed-in user's name card, and below it TWO buttons side by side -
-    "View Profile" and "Sign Out" (equal-height, View Profile slightly wider). In the narrow 72 px rail the card is hidden and
-    the two buttons stack as icons; when the sidebar expands they sit in one row. View Profile keeps `data-nav-id` + the
-    `nav-link` class so the in-place active-highlight logic in bridge.js still marks it.
+    The sidebar footer of EVERY portal (Guardian, Cosmonaut, Reviewer): ONE bar. At the left the signed-in person's name - clicking anywhere on the bar except the
+    icon opens the profile page - and at the right a sign-out icon that logs out. In the narrow 72 px rail only two icons show (profile, sign out), stacked.
+    The profile link keeps `data-nav-id` + the `nav-link` class so the in-place active-highlight logic in bridge.js still marks it.
     """
-    cls = "nav-link active" if active_view == profile_view else "nav-link"
+    cls = "nav-link sf-profile active" if active_view == profile_view else "nav-link sf-profile"
     signout_ico = (
-        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
-        'stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>'
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>'
         '<polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
     )
     return f"""
         <div class="sidebar-footer">
-            <div class="lg-sidebar-profile is-card">
-                <div class="lg-sidebar-profile-meta">
-                    <div class="user-name">{escape(current_user.name)}</div>
-                    <div class="user-role-text">{escape(subtitle)}</div>
-                </div>
+            <div class="sf-bar">
+                <a class="{cls}" data-nav-id="{profile_view}" role="button" tabindex="0" title="Open your profile" aria-label="Open your profile"
+                   onclick="window.StarAppBridge.dispatchAction('{nav_action}', '{profile_view}')" onkeydown="if(event.key==='Enter'||event.key===' '){{event.preventDefault();this.click();}}">
+                    {get_icon("user", 18)}
+                    <span class="sf-name">{escape(current_user.name)}</span>
+                </a>
+                <button type="button" class="sf-out" title="Sign out" aria-label="Sign out" onclick="window.StarAppBridge.dispatchAction('logout', '{{}}')">{signout_ico}</button>
             </div>
-            <ul class="sidebar-nav-bottom is-actions">
-                <li class="nav-item is-wide">
-                    <a class="{cls}" data-nav-id="{profile_view}" onclick="window.StarAppBridge.dispatchAction('{nav_action}', '{profile_view}')" title="View Profile">
-                        {get_icon("user", 18)}
-                        <span>View Profile</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link signout-link" role="button" onclick="window.StarAppBridge.dispatchAction('logout', '{{}}')" title="Sign Out">
-                        {signout_ico}
-                        <span>Sign Out</span>
-                    </a>
-                </li>
-            </ul>
         </div>
     """
 

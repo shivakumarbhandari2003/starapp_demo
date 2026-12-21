@@ -299,12 +299,12 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
 
         # Reviewer-eligible Cosmonaut sidebar order
         self.ctrl.handle_event("select_demo_account", "m_b2_1")
-        self.assertEqual(self.ctrl.current_view, "c_submission")
+        self.assertEqual(self.ctrl.current_view, "c_insights")
         c_html = self.ctrl.render()
         self.assertNotIn("starapp-cycle-topbar", c_html)
-        # Cosmonaut group (Set Goals, Badges, Deadline Extension; the marksheet opens from a badge) -> Badge review group -> Project reviewer group -> Profile (always last)
+        # Dashboard -> Direct Reports -> Cosmonaut group (Set Goals, Badges; the marksheet and the extension open from a badge) -> Badge review group -> Project reviewer group -> Profile (always last)
         ids = [
-            "c_goals", "c_submission", "c_extensions",
+            "c_insights", "c_reportees", "c_goals", "c_submission",
             "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_reviews", "c_profile"
         ]
         positions = [c_html.find(f'data-nav-id="{nid}"') for nid in ids]
@@ -312,6 +312,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.assertEqual(positions, sorted(positions), "Cosmonaut/Reviewer sidebar order mismatch")
         self.assertNotIn('data-nav-id="c_cycles"', c_html)  # merged into Choose Cycle
         self.assertNotIn('data-nav-id="c_choose_cycle"', c_html)  # reached through the sidebar cycle pill
+        self.assertNotIn('data-nav-id="c_extensions"', c_html)  # the deadline extension opens from a badge page, not from the sidebar
         self.assertNotIn('data-nav-id="c_results"', c_html)  # no sidebar item: the marksheet pops up from the achievement card
         self.assertNotIn('data-nav-id="c_roadmap"', c_html)
         self.assertNotIn('data-nav-id="c_materials"', c_html)
@@ -322,7 +323,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.assertNotIn('data-nav-id="c_badge_reviews"', b1_html)
         self.assertNotIn('data-nav-id="c_requests"', b1_html)
         self.assertNotIn('data-nav-id="c_assessments"', b1_html)
-        b1_ids = ["c_goals", "c_submission", "c_extensions", "c_profile"]
+        b1_ids = ["c_insights", "c_goals", "c_submission", "c_profile"]
         b1_pos = [b1_html.find(f'data-nav-id="{nid}"') for nid in b1_ids]
         self.assertEqual(b1_pos, sorted(b1_pos))
 

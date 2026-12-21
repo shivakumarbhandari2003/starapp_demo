@@ -274,7 +274,7 @@ class StarAppController:
         self.cycle_q: str = ""
 
     # Landing page of the Cosmonaut portal (first sidebar item).
-    COSMONAUT_HOME_VIEW = "c_submission"
+    COSMONAUT_HOME_VIEW = "c_insights"
 
     # Valid view ids per role to prevent arbitrary injection
     _GUARDIAN_VIEWS = {
@@ -7500,13 +7500,7 @@ if __name__ == "__main__":
 
             elif self.current_view == "c_profile":
                 page_title = "Cosmonaut Profile & Competency Matrix"
-                _cyc_rows = compute_cycle_candidate_performance(effective_cid, store, users_override=[self.current_user])
-                main_content_html = render_cosmonaut_profile(
-                    self.current_user, profile,
-                    assigned_badges=assigned_badges, summary=summary, leaderboard=leaderboard,
-                    cycle_row=(_cyc_rows[0] if _cyc_rows else None),
-                    cycle_name=getattr(selected_cycle_obj, "name", "") or ""
-                )
+                main_content_html = render_cosmonaut_profile(self.current_user, profile)
 
             elif self.current_view == "c_announcements":
                 page_title = "Academy Announcement Center"

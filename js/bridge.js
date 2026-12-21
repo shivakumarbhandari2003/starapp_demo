@@ -3321,37 +3321,64 @@
   }, { passive: true });
 })();
 
-// Quality Index: the page is sized to the height left on the screen (--qi-fit), so both entry cards fit without any scrolling
-(function () {
-  const MIN_FIT = 400, PHONE_MAX = 900;
-  let frame = 0;
-  const fit = () => {
-    frame = 0;
-    const page = document.querySelector(".qi-page"), view = document.querySelector(".app-main");
-    if (!page || !view) return;
-    if (window.innerWidth <= PHONE_MAX) { page.style.removeProperty("--qi-fit"); return; }
-    let below = 0;                                          // padding / borders of everything the page sits in
-    for (let el = page.parentElement; el && el !== view; el = el.parentElement) {
-      const cs = getComputedStyle(el);
-      below += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) + (parseFloat(cs.marginBottom) || 0);
-    }
-    const top = page.getBoundingClientRect().top + view.scrollTop;
-    let fitPx = Math.max(MIN_FIT, Math.floor(view.clientHeight - top - below));
-    page.style.setProperty("--qi-fit", fitPx + "px");
-    // correction from what is really on screen: whatever room is still free under (or missing from) the page slot is added to (taken from) the page
-    const slot = document.getElementById("starapp-page-slot");
-    if (slot) {
-      for (let pass = 0; pass < 2; pass++) {
-        const free = Math.floor(view.clientHeight - (slot.getBoundingClientRect().bottom - view.getBoundingClientRect().top + view.scrollTop));
-        if (Math.abs(free) < 2) break;
-        fitPx = Math.max(MIN_FIT, fitPx + free);
-        page.style.setProperty("--qi-fit", fitPx + "px");
-      }
-    }
-    if (!page.dataset.fitted) { page.dataset.fitted = "1"; setTimeout(schedule, 400); }   // once more when fonts / images have settled
+// ------------------------------------------------------------------
+// Browser Back / Forward = the app's own Back / Forward. Every page change adds a browser history entry (history.pushState); the browser's Back and Forward buttons
+// (and the app's arrow buttons, which call history.back / history.forward) are answered with the controller's `go_back` / `go_forward`. When the controller does not
+// land on the page the entry names (e.g. Back only closed a dialog), the browser is moved back to where it was. Signing in or out replaces the entry (it is not a page).
+// ------------------------------------------------------------------
+(function startBrowserHistorySync() {
+  const B = window.StarAppBridge;
+  if (!B || !window.history || !history.pushState || B.__historySync) return;
+  B.__historySync = true;
+  const nav = { idx: 0, max: 0, key: null, ready: false, want: null, undoing: false };
+  const stamp = (idx, key) => ({ starapp: 1, idx, key });
+  const rawDispatch = B.dispatchAction.bind(B);
+  const rawRender = B.updateRegions.bind(B);
+
+  // the route key of a render payload, read without parsing the (large) JSON a second time
+  const peek = (r) => {
+    if (r && typeof r === "object") return { mode: r.mode, key: r.routeKey };
+    const s = String(r || "");
+    const mode = /"mode":\s*"(\w+)"/.exec(s), route = /"routeKey":\s*"((?:[^"\\]|\\.)*)"/.exec(s);
+    return { mode: mode ? mode[1] : "", key: route ? JSON.parse('"' + route[1] + '"') : "" };
   };
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(fit); };
-  window.addEventListener("resize", schedule);
-  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });   // bridge.js loads in <head>: there is no <body> yet
-  schedule();
+
+  function onRendered(p) {
+    const key = p.mode === "login" ? "login" : p.key;
+    if (!key) return;
+    if (!nav.ready) { history.replaceState(stamp(0, key), ""); nav.ready = true; nav.key = key; return; }
+    if (nav.want) {                                           // this render answers a browser Back / Forward
+      const w = nav.want;
+      nav.want = null;
+      if (key === w.key) { nav.idx = w.idx; nav.key = key; return; }
+      if (key === nav.key) { nav.undoing = true; history.go(nav.idx - w.idx); return; }          // the app stayed on its page: undo the browser's move
+      nav.idx = w.idx; nav.key = key; history.replaceState(stamp(nav.idx, key), ""); return;      // it went somewhere else: this entry now says so
+    }
+    if (key === nav.key) return;
+    if (key === "login" || nav.key === "login") { history.replaceState(stamp(nav.idx, key), ""); nav.key = key; return; }
+    nav.idx += 1;
+    nav.max = nav.idx;                                         // a new page ends the "forward" trail
+    history.pushState(stamp(nav.idx, key), "");
+    nav.key = key;
+  }
+
+  B.updateRegions = function (regionsJson) {
+    const out = rawRender(regionsJson);
+    try { onRendered(peek(regionsJson)); } catch (e) { console.warn("[StarApp] history sync:", e); }      // never let this break a render
+    return out;
+  };
+
+  B.dispatchAction = function (action, payloadJson) {
+    if (action === "go_back" && nav.ready && nav.idx > 0 && !nav.want) { history.back(); return undefined; }
+    if (action === "go_forward" && nav.ready && nav.idx < nav.max && !nav.want) { history.forward(); return undefined; }
+    return rawDispatch(action, payloadJson);
+  };
+
+  window.addEventListener("popstate", (e) => {
+    if (nav.undoing) { nav.undoing = false; return; }
+    const s = e.state;
+    if (!nav.ready || !s || !s.starapp || s.idx === nav.idx) return;                // not one of ours (the page before the app): let the browser go
+    nav.want = { idx: s.idx, key: s.key };
+    rawDispatch(s.idx < nav.idx ? "go_back" : "go_forward", "{}");
+  });
 })();

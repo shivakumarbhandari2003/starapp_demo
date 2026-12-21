@@ -21,6 +21,7 @@ def _login(uid):
 def _login_on_map(uid):
     """Signs in (lands on the Badges tab) and opens the Capabilities tab."""
     c = _login(uid)
+    c.handle_event("nav_cosmonaut", "c_submission")          # the landing page is the Dashboard; the map lives on the Badges page
     c.handle_event("select_badges_tab", "capabilities")
     return c
 
@@ -124,7 +125,9 @@ class TestBadgesPage(CapabilityCase):
     def test_a_cosmonaut_lands_on_the_badges_tab_and_can_switch_tabs(self):
         self.timeline(self.badges[0], "completed")
         c = _login(UID)
-        self.assertEqual(c.current_view, "c_submission")
+        self.assertEqual(c.current_view, "c_insights")                                   # the landing page is the Dashboard ...
+        c.handle_event("nav_cosmonaut", "c_submission")                                   # ... the Badges page opens on the Badges tab
+        c.render()
         self.assertEqual(c.cosmonaut_badges_tab, "badges")
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertNotIn("cap-tree", h)
