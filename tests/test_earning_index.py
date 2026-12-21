@@ -343,7 +343,7 @@ class TestPhase3QualityIndex(Base):
         c.handle_event("go_back", "{}")
         html = _main(c)
         self.assertEqual(c.earning_index_tab, "")
-        self.assertIn("Band criteria", html)
+        self.assertIn("Band criteria", c.last_rendered_regions["topbarHtml"])                # the page actions sit in the title strip
         self.assertEqual(len(re.findall(r'class="ei-kpi"', html)), 3 if c.current_user.id != ANANYA else 2)
 
     def test_revenue_index_page_is_a_summary_plus_month_table_with_year_and_cycle(self):

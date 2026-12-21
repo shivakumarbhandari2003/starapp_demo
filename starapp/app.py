@@ -16,7 +16,7 @@ from starapp.models import (
 )
 from starapp.storage import store, StorageWriteError
 from starapp.pagination import bind_page_state, reset_page_state
-from starapp.star_ui import describe_star_events, render_cycle_progress
+from starapp.star_ui import describe_star_events
 from starapp.breadcrumbs import apply_crumb, build_crumbs
 from starapp.cycles import (
     compute_cycle_candidate_performance, calculate_and_save_cycle_appraisals,
@@ -32,7 +32,7 @@ from starapp.band_progress import (band_progress_for, compute_band_progress, pro
                                    can_be_promoted)
 from starapp.ratings import rating_context, submit_rating, manager_of, KEYS as RATING_KEYS, LABELS as RATING_LABELS
 from starapp.views_band import (render_criteria_toggle, render_band_criteria_panel, render_rating_controls, render_rating_modal,
-                                render_self_rate_button, render_goal_actions, render_year_cycle_picker,
+                                render_self_rate_button, render_goal_actions, render_goal_add_button, render_year_cycle_picker,
                                 render_rating_summary, render_promote_confirm_modal, render_candidate_ratings, _scores_line)
 from starapp.assessment import (
     validate_rubric_scores, calculate_assessment_totals,
@@ -79,14 +79,14 @@ from starapp.mapping_data import (
     get_consecutive_review_days, get_working_days_between, parse_iso_date
 )
 from starapp.capabilities import build_capability_map
-from starapp.views_capabilities import render_badges_page
+from starapp.views_capabilities import render_badges_page, render_badges_tabs
 from starapp.views_capability_tree import render_capability_tree
 from starapp.views_cosmonaut import (
     render_cosmonaut_sidebar, render_cosmonaut_dashboard,
     render_cosmonaut_profile, render_gamified_roadmap,
     render_badge_detail_modal_content, render_cosmonaut_submission_workspace,
     render_cosmonaut_badge_detail_page, render_cosmonaut_project_page,
-    render_cosmonaut_reviewer_modal, render_cosmonaut_timeline_modal,
+    render_cosmonaut_reviewer_modal, render_cosmonaut_timeline_modal, render_cosmonaut_marksheet_modal, render_cosmonaut_extension_modal,
     render_cosmonaut_submission_modal,
     render_cosmonaut_badge_preview_modal,
     render_cosmonaut_results, render_cosmonaut_materials,
@@ -166,6 +166,7 @@ class StarAppController:
         self.dashboard_progress_kind: str = "learning"      # what the Dashboard's Global progress panel shows (learning | earning | contribution)
         self.cosmonaut_badges_tab: str = "badges"    # the open tab of the Badges page (badges | capabilities); the Badges tab (with the previous cycle badges inside it) is where every sign-in lands
         self.goals_criteria_open: bool = False              # Set Goals: the band-criteria panel beside the form (toggle_goals_criteria)
+        self._criteria_loc = None                            # (view, opened index) the criteria panel was opened on: any other place closes it
         self.cosmonaut_goals_tab: str = "learning"          # the open section of the Set Goals page (learning | earning | contribution)
         self.cosmonaut_results_picked: bool = False        # True once the cosmonaut chose a badge on the marksheet page (else: the newest evaluated badge)
         self.cosmonaut_results_asm_id: str = ""            # the evaluation tab shown on the marksheet page ("" = the newest)
@@ -181,6 +182,7 @@ class StarAppController:
         self.render_generation: int = 0
         self._last_render_source: str = "init"
         self.view_history: list = []
+        self.forward_history: list = []      # pages the Back arrow left; the Forward arrow returns to them, any new navigation empties it
         # Current page of every paginated list/table (key -> 1-based page). See starapp/pagination.py
         self.list_pages: Dict[str, int] = {}
 
@@ -452,10 +454,8 @@ class StarAppController:
         self.last_flash_message = message
         self.flash_type = ftype
 
-    def _push_history(self):
-        if not hasattr(self, "view_history"):
-            self.view_history = []
-        entry = {
+    def _location_entry(self) -> dict:
+        return {
             "view": self.current_view,
             "band": self.create_badge_band,
             "sub_id": self.selected_review_sub_id,
@@ -463,6 +463,16 @@ class StarAppController:
             "assessment_badge_id": getattr(self, "assessment_selected_badge_id", None),
             "assessment_cosmo_id": getattr(self, "assessment_selected_cosmonaut_id", None),
         }
+
+    def _reset_history(self):
+        self.view_history = []
+        self.forward_history = []
+
+    def _push_history(self):
+        if not hasattr(self, "view_history"):
+            self._reset_history()
+        self.forward_history = []                      # a fresh navigation ends the "forward" trail
+        entry = self._location_entry()
         if (
             not self.view_history
             or self.view_history[-1]["view"] != self.current_view
@@ -902,7 +912,7 @@ class StarAppController:
         return store.badge_review_denied_reason(badge.id, self.current_user.id)
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
-        "login", "select_demo_account", "logout", "reset_demo_data", "go_back", "crumb_to",
+        "login", "select_demo_account", "logout", "reset_demo_data", "go_back", "go_forward", "crumb_to",
         "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
@@ -923,7 +933,7 @@ class StarAppController:
         "change_results_badge", "select_results_marksheet", "open_badge_marksheet", "open_submission_review_page", "change_viewer_tab",
         "open_reviewer_assessment_page",
         "open_reviewer_badge_timeline_modal", "open_badge_timeline_mapping_modal", "open_badge_mapping_modal", "open_badge_timeline_modal", "open_allocated_project_modal", "open_allocated_project_page",
-        "open_cosmonaut_reviewer_modal", "open_cosmonaut_timeline_modal",
+        "open_cosmonaut_reviewer_modal", "open_cosmonaut_timeline_modal", "open_cosmonaut_marksheet_modal", "select_marksheet_modal_tab", "open_cosmonaut_extension_modal",
         "view_allocated_project", "recalc_rubric_total", "select_mapping_band",
         "select_mapping_badge", "select_mapping_review_anchor", "set_mapping_review_direction",
         "set_mapping_review_duration", "set_mapping_review_mode", "set_mapping_date_range",
@@ -1091,7 +1101,7 @@ class StarAppController:
 
         # --- Authentication Actions ---
         if action == "login":
-            self.view_history = []
+            self._reset_history()
             self.reviewer_collapsed_badge_ids = set()
             has_email_or_pwd = isinstance(payload, dict) and (
                 "email" in payload or "password" in payload or bool(payload.get("require_password"))
@@ -1135,7 +1145,7 @@ class StarAppController:
                 self.set_flash(self.login_error, "error")
 
         elif action == "select_demo_account":
-            self.view_history = []
+            self._reset_history()
             self.reviewer_collapsed_badge_ids = set()
             user_id = payload.get("user_id") if isinstance(payload, dict) else payload
             user = store.get_user_by_id(user_id) if _demo_mode_enabled() else None
@@ -1986,14 +1996,14 @@ class StarAppController:
             self.active_modal = None
             self.login_error = None
             self.login_email_draft = ""
-            self.view_history = []
+            self._reset_history()
             self.set_flash("You have been signed out.", "info")
 
         elif action == "reset_demo_data":
             store.reset_to_seed()
             self.selected_cycle_id = store.get_active_cycle_id()
             self.active_modal = None
-            self.view_history = []
+            self._reset_history()
             self.set_flash("StarApp demo data has been restored to factory default.", "success")
 
         # --- 6-Month Cycle & Performance Management Actions ---
@@ -2258,6 +2268,7 @@ class StarAppController:
             elif self.current_view == "g_reviews" and getattr(self, "assessment_selected_badge_id", None):
                 self.assessment_selected_badge_id = None
             elif hasattr(self, "view_history") and self.view_history:
+                self.forward_history = (self.forward_history + [self._location_entry()])[-30:]      # so the Forward arrow can come back here
                 prev_entry = self.view_history.pop()
                 while (
                     self.view_history
@@ -2292,6 +2303,15 @@ class StarAppController:
                     elif not is_guard and self.current_view != self.COSMONAUT_HOME_VIEW:
                         self.current_view = self.COSMONAUT_HOME_VIEW
                     self.cosmonaut_badges_tab = "badges"
+
+        elif action == "go_forward":
+            if self.forward_history and not self.active_modal:           # an open dialog is closed with Back first
+                nxt = self.forward_history.pop()
+                self.view_history = (self.view_history + [self._location_entry()])[-30:]
+                self.current_view = nxt["view"]
+                self.create_badge_band = nxt.get("band")
+                self.assessment_selected_badge_id = nxt.get("assessment_badge_id")
+                self.assessment_selected_cosmonaut_id = nxt.get("assessment_cosmo_id")
 
         elif action == "nav_guardian":
             view_id = payload if isinstance(payload, str) else payload.get("view_id")
@@ -2350,6 +2370,7 @@ class StarAppController:
 
         elif action == "toggle_goals_criteria":
             self.goals_criteria_open = not self.goals_criteria_open
+            self._criteria_loc = (self.current_view, self.earning_index_tab)      # opened HERE: only leaving this place closes it
 
         elif action == "open_rating_modal":
             me = self.current_user
@@ -4000,14 +4021,32 @@ class StarAppController:
             }.get(action, "badge_timeline_mapping")
             self.modal_payload = {"badge_id": b_id}
 
-        elif action in ("open_cosmonaut_reviewer_modal", "open_cosmonaut_timeline_modal"):
+        elif action in ("open_cosmonaut_reviewer_modal", "open_cosmonaut_timeline_modal", "open_cosmonaut_extension_modal"):
             b_id = payload if isinstance(payload, str) else (payload.get("badge_id", "") if isinstance(payload, dict) else "")
             b_id = str(b_id).strip().replace('"', '')
             uid = self.current_user.id if self.current_user else ""
             if not (store.get_badge(b_id) and uid and (store.get_timeline(b_id, uid) or b_id in {b.id for b in store.get_badges_for_cosmonaut(uid)})):
                 raise ActionDenied("This badge is not allotted to you.")
-            self.active_modal = "cosmonaut_reviewer_view" if action == "open_cosmonaut_reviewer_modal" else "cosmonaut_timeline_view"
+            self.active_modal = {"open_cosmonaut_reviewer_modal": "cosmonaut_reviewer_view", "open_cosmonaut_timeline_modal": "cosmonaut_timeline_view",
+                                 "open_cosmonaut_extension_modal": "cosmonaut_extension_view"}[action]
             self.modal_payload = {"badge_id": b_id}
+
+        elif action == "open_cosmonaut_marksheet_modal":
+            # the pop-up marksheet of one badge; a cosmonaut can only ever open THEIR OWN marksheets (the lookup is by the signed-in user)
+            b_id = payload if isinstance(payload, str) else (payload.get("badge_id", "") if isinstance(payload, dict) else "")
+            b_id = str(b_id).strip().replace('"', '')
+            uid = self.current_user.id if self.current_user else ""
+            if not (uid and store.get_badge(b_id) and store.get_assessments_for_cosmonaut(uid, b_id)):
+                raise ActionDenied("You have no marksheet for this badge yet.")
+            self.active_modal = "cosmonaut_marksheet_view"
+            self.modal_payload = {"badge_id": b_id, "asm_id": ""}
+
+        elif action == "select_marksheet_modal_tab":
+            asm_id = str(payload if isinstance(payload, str) else (payload.get("marksheet_id", "") if isinstance(payload, dict) else "")).strip().replace('"', '')
+            asm = store.get_assessment(asm_id)
+            if self.active_modal == "cosmonaut_marksheet_view" and asm and self.current_user and asm.cosmonaut_id == self.current_user.id \
+                    and asm.badge_id == self.modal_payload.get("badge_id"):
+                self.modal_payload["asm_id"] = asm.id
 
         elif action == "open_create_reviewer_project_modal":
             b_id = payload if isinstance(payload, str) else (payload.get("badge_id", "") if isinstance(payload, dict) else "")
@@ -6529,6 +6568,18 @@ if __name__ == "__main__":
             else:
                 body = render_cosmonaut_timeline_modal(badge, self.current_user, store)
 
+        elif self.active_modal == "cosmonaut_extension_view":
+            b_id = self.modal_payload.get("badge_id", "")
+            badge = store.get_badge(b_id)
+            title = "Deadline Extension"
+            body = render_cosmonaut_extension_modal(badge, self.current_user, store)
+
+        elif self.active_modal == "cosmonaut_marksheet_view":
+            b_id = self.modal_payload.get("badge_id", "")
+            badge = store.get_badge(b_id)
+            title = f"Marksheet - {badge.title}" if badge else "Marksheet"
+            body = render_cosmonaut_marksheet_modal(badge, store.get_assessments_for_cosmonaut(self.current_user.id, b_id), self.modal_payload.get("asm_id", ""))
+
         elif self.active_modal == "decision_revoke_confirm":
             sid = self.modal_payload.get("submission_id", "")
             sub_o = store.get_submission(sid)
@@ -6769,11 +6820,11 @@ if __name__ == "__main__":
             )
 
         modal_dialog_class = "liquid-glass-modal modal-dialog"
-        if self.active_modal in ["material_preview", "badge_creation_preview", "badge_reviewer_edit", "badge_inspect", "cosmonaut_badge_preview", "reviewer_timeline_modal", "badge_timeline_mapping", "badge_mapping_view", "badge_timeline_view", "cosmonaut_reviewer_view", "cosmonaut_timeline_view", "reviewer_project_creator", "cycle_candidate_detail_modal", "create_badge", "edit_badge"]:
+        if self.active_modal in ["material_preview", "badge_creation_preview", "badge_reviewer_edit", "badge_inspect", "cosmonaut_badge_preview", "reviewer_timeline_modal", "badge_timeline_mapping", "badge_mapping_view", "badge_timeline_view", "cosmonaut_reviewer_view", "cosmonaut_timeline_view", "cosmonaut_marksheet_view", "reviewer_project_creator", "cycle_candidate_detail_modal", "create_badge", "edit_badge"]:
             modal_dialog_class += " modal-xl modal-lg"
         elif self.active_modal in ["marksheet_modal", "decision_revoke_confirm", "add_material", "edit_material", "badge_approval_confirm", "badge_publish_confirm", "badge_revoke_confirm", "badge_activity_log", "badge_reviewer_manage", "badge_reviewer_return"]:
             modal_dialog_class += " modal-lg"
-        elif self.active_modal in ("submission_portal_modal", "goal_add", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "edit_cycle_modal", "cycle_start_confirm", "cycle_end_confirm", "cycle_rating", "promote_confirm"):
+        elif self.active_modal in ("submission_portal_modal", "cosmonaut_extension_view", "goal_add", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "edit_cycle_modal", "cycle_start_confirm", "cycle_end_confirm", "cycle_rating", "promote_confirm"):
             modal_dialog_class += " modal-form"
         elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal", "pi_chart", "pi_ratings"):
             modal_dialog_class += " modal-lg"
@@ -7004,7 +7055,12 @@ if __name__ == "__main__":
         user_notifs = store.get_notifications(self.current_user.id)
         unread_notifs = len([n for n in user_notifs if not n.is_read])
 
+        loc = (self.current_view, self.earning_index_tab)
+        if loc != self._criteria_loc:                      # the band-criteria panel closes whenever the page changes or an index is opened / closed
+            self._criteria_loc = loc
+            self.goals_criteria_open = False
         sidebar_html = ""
+        strip_mid_html = ""            # what a page shows at the right of its title line (dropdowns, cycle bar, Set Goals actions)
         main_content_html = ""
         page_title = "StarApp Workspace"
         sidebar_badges: Dict[str, int] = {}
@@ -7385,11 +7441,10 @@ if __name__ == "__main__":
                 page_title = "Badges & Technical Milestones"
                 cap_map = build_capability_map(store, self.current_user.id)
                 _grid_of = lambda badges: render_cosmonaut_submission_workspace(badges, self.cosmonaut_submission_badge_id, user_subs, current_user=self.current_user, store=store, expanded_badge_id=None, grid_only=True)
-                main_content_html = render_badges_page(self.cosmonaut_badges_tab, len(assigned_badges), cap_map, _grid_of(assigned_badges) if self.cosmonaut_badges_tab == "badges" else "",
+                strip_mid_html = render_badges_tabs(self.cosmonaut_badges_tab, len(assigned_badges), cap_map["summary"]["skills"], cap_map["summary"]["capabilities"])      # the tabs share the title's line
+                main_content_html = render_badges_page(self.cosmonaut_badges_tab, cap_map, _grid_of(assigned_badges) if self.cosmonaut_badges_tab == "badges" else "",
                                                        name=getattr(self.current_user, "name", ""), user_id=self.current_user.id,
-                                                       tree_html=render_capability_tree(self.current_user, cap_map) if self.cosmonaut_badges_tab == "tree" else "",
-                                                       n_caps=cap_map["summary"]["capabilities"],
-                                                       progress_html=render_cycle_progress(store, self.current_user))
+                                                       tree_html=render_capability_tree(self.current_user, cap_map) if self.cosmonaut_badges_tab == "tree" else "")
 
             elif self.current_view == "c_badge_detail":
                 target_badge = (
@@ -7467,23 +7522,25 @@ if __name__ == "__main__":
                 _enr = next((e for e in store.get_cycle_enrollments(_gcid) if e.user_id == _me.id), None)
                 _band = str(getattr(_enr, "band_code", "") or getattr(_me, "band", "")).upper()
                 _wts = store.get_kra_weightages().get(_band, {"learning": 0, "earning": 0, "contribution": 0})
+                _editable = _gcid == store.get_active_cycle_id() and getattr(_gcyc, "status", "") in ("active", "evaluating")
                 _extras = render_goal_actions(render_self_rate_button(rating_context(store, _gcyc, _me.id, _me.id, self._today_ist_iso()), _me.id),
-                                              render_criteria_toggle(self.goals_criteria_open))
+                                              render_criteria_toggle(self.goals_criteria_open), render_goal_add_button(self.cosmonaut_goals_tab, _editable))
                 _panel = render_band_criteria_panel(_band, self._track_code(_me), self.cosmonaut_goals_tab, _wts, cycle_slot(getattr(_gcyc, "start_date", ""))) if self.goals_criteria_open else ""
-                _picker = render_year_cycle_picker(store.get_all_cycles(), _gcid, compact=True)       # performance year + Current / Previous cycle
+                if not (self.cosmonaut_goals_tab == "earning" and self.earning_index_tab):      # an opened Earning index is a page of its own: no actions
+                    strip_mid_html = f'<div class="gl-head">{_extras}</div>'                    # Self Rate + Band criteria share the title's line
                 main_content_html = render_cosmonaut_goals(
                     store.get_goals(self.current_user.id, _gcid), self.cosmonaut_goals_tab,
                     cycle_name=getattr(_gcyc, "name", "") or "", cycle_end=getattr(_gcyc, "end_date", "") or "",
-                    editable=(_gcid == store.get_active_cycle_id() and getattr(_gcyc, "status", "") in ("active", "evaluating")),
+                    editable=_editable,
                     manager_name=_gmgr.name if _gmgr else "your reporting manager", summary=store.goal_summary(self.current_user.id, _gcid),
                     rating_start=getattr(_gcyc, "rating_start", "") or "", rating_end=getattr(_gcyc, "rating_end", "") or "", today_iso=self._today_ist_iso(),
-                    extras_html=_extras, criteria_panel_html=_panel, cycle_picker_html=_picker, cycle_status=getattr(_gcyc, "status", ""),
+                    criteria_panel_html=_panel, cycle_status=getattr(_gcyc, "status", ""),
                     learning_plan=learning_plan(store, _me, _gcid),
                     earning_html=self._earning_panel_html(_me.id, _me.name, _band, _gcid, _gcyc, "self") if self.cosmonaut_goals_tab == "earning" else "")
 
             elif self.current_view == "c_insights":
                 page_title = "Dashboard"
-                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user), render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id()), self.dashboard_progress_kind)
+                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user), self.dashboard_progress_kind)
 
             elif self.current_view == "c_reportees":
                 page_title = "Direct Reports"
@@ -7603,7 +7660,9 @@ if __name__ == "__main__":
         crumbs = build_crumbs(self, strip_title)
         if not is_guardian_view:
             crumbs = [(cosmonaut_terms(label), act) for label, act in crumbs]
-        topbar_html = render_global_back_bar(strip_title, crumbs)
+        if self.current_view == "c_insights":              # the ONLY place with the year / cycle dropdowns; every cosmonaut page reads the cycle chosen here
+            strip_mid_html = render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id(), with_chip=False, compact=True, year_caption="Year", icons=False)
+        topbar_html = render_global_back_bar(strip_title, crumbs, strip_mid_html, bool(self.forward_history))
 
         full_html = f"""
         {sidebar_html}

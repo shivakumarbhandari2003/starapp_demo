@@ -128,12 +128,12 @@ class TestBadgesPage(CapabilityCase):
         self.assertEqual(c.cosmonaut_badges_tab, "badges")
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertNotIn("cap-tree", h)
-        self.assertRegex(h, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Badges')
+        self.assertRegex(c.last_rendered_regions["topbarHtml"], r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Badges')      # the tabs sit in the title strip
         c.handle_event("select_badges_tab", "capabilities")
         h2 = c.last_rendered_regions["mainContentHtml"]
         for part in ('class="gl-page cap-page"', "cap-tree", "capability map", "kind-power", self.badges[0].power):
             self.assertIn(part, h2)
-        self.assertRegex(h2, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Capabilities')
+        self.assertRegex(c.last_rendered_regions["topbarHtml"], r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Capabilities')
         c.handle_event("select_badges_tab", "nonsense")                                # an unknown tab is ignored
         self.assertEqual(c.cosmonaut_badges_tab, "capabilities")
 

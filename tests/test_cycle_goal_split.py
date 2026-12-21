@@ -107,10 +107,15 @@ class TestGoalsFollowTheSplit(unittest.TestCase):
         self.assertEqual(c["pct"], round(c["weights"]["learning"] * c["learning"]["pct"] / sum(c["weights"].values())))   # weighted by the band
         self.assertIn("lgl-btn is-done", _page(me))                                             # Completed in green once verified
 
-    def test_the_dashboard_has_the_year_picker_and_no_cycle_cards(self):
-        h = _page(_login(ME), "c_insights")
-        self.assertIn('aria-label="Performance year"', h)
-        self.assertIn('aria-label="Cycle of the performance year"', h)
+    def test_the_dashboard_has_the_year_picker_in_its_strip_and_no_cycle_cards(self):
+        c = _login(ME)
+        h = _page(c, "c_insights")
+        self.assertNotIn('aria-label="Performance year"', h)                                       # the dropdowns are in the top strip, not in the page body
+        top = c.last_rendered_regions["topbarHtml"]
+        self.assertIn('aria-label="Performance year"', top)
+        self.assertIn('aria-label="Cycle of the performance year"', top)
+        self.assertIn("Cycle progress", h)                                                          # the bar is a card of the Dashboard now
+        self.assertNotIn("Cycle progress", top)
         self.assertNotIn("Progress by cycle", h)
         self.assertNotIn("bcr-lane", h)
 

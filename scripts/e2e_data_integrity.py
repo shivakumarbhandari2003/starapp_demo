@@ -101,7 +101,7 @@ def expected_kpis(db, uid, mgr_id, cid):
 
 def check_kpis(tag, kpis, exp):
     ok = lambda n, cond, extra="": check(f"{tag}: {n}", cond, extra)           # noqa: E731
-    ok("Badges allocated = SQL", kpis.get("Badges allocated", (None,))[0] == str(exp["Badges allocated"]), (kpis.get("Badges allocated"), exp["Badges allocated"]))
+    ok("Badges allocated = SQL", kpis.get("Badges earned", (None, None))[1] == str(exp["Badges allocated"]), (kpis.get("Badges earned"), exp["Badges allocated"]))      # "earned / allocated" share one card
     ok("Badges earned = SQL", kpis.get("Badges earned", (None,))[0] == str(exp["Badges earned"]), (kpis.get("Badges earned"), exp["Badges earned"]))
     exp_avg = f"{exp['avg']:g}" if exp["avg"] is not None else "&ndash;"
     ok("Average score = SQL", kpis.get("Average score", (None,))[0] == exp_avg, (kpis.get("Average score"), exp_avg))

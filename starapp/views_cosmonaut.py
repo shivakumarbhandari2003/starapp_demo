@@ -4,6 +4,7 @@ Implements the 10 personalized learning workspaces for learners.
 """
 
 import json
+import math
 from typing import List, Dict, Any, Optional
 from starapp.pagination import page_slice
 from starapp.models import (
@@ -82,7 +83,7 @@ def render_cosmonaut_sidebar(
     active_nav: str = ""
 ) -> str:
     """The Cosmonaut portal sidebar (also every reviewer's): three expandable groups drawn with the connected-dot tree, then two single items.
-      Cosmonaut ........... Set Goals, Badges, Assessment Marksheet, Deadline Extension
+      Cosmonaut ........... Set Goals, Badges, Deadline Extension   (the marksheet opens from a badge's achievement card)
       Badge review ........ Badge review requests, Completed badge reviews        (Band 2+)
       Project reviewer .... Project review requests, Cosmonaut evaluations        (Band 2+)
       Direct Reports (Band 2+), Dashboard
@@ -109,7 +110,7 @@ def render_cosmonaut_sidebar(
     # Reviewer tools exist only from Band 2 (Reviewer_Band > Badge_Band); the server enforces it as well (nav_cosmonaut, render).
     is_eligible = is_reviewer_band(getattr(current_user, "band", ""))
     groups = [("cosmonaut", "Cosmonaut", "user", [("c_goals", "Set Goals", 0), ("c_submission", "Badges", 0),
-                                                  ("c_results", "Assessment Marksheet", 0), ("c_extensions", "Deadline Extension", 0)])]
+                                                  ("c_extensions", "Deadline Extension", 0)])]
     singles = []
     if is_eligible:
         try:
@@ -2429,41 +2430,118 @@ def _cosmo_badge_state(badge: Badge, current_user: Optional[User], existing_sub:
     return st
 
 
-def _render_badge_earned_card(st: Dict[str, Any], project_btn: str, existing_sub: Optional[ProjectSubmission] = None) -> str:
-    """The achievement card on the badge page: gold seal, final score and the five rubric scores with the evaluator's feedback."""
+_MBE_SHORT = (("Business", "Business understanding", "business_understanding"), ("Architecture", "Architecture / report", "architecture_report"),
+              ("Technical", "Technical knowledge", "technical_knowledge"), ("Presentation", "Presentation", "presentation"), ("Q&A", "Q&A defense", "qa"))
+
+
+def _mbe_dial(short: str, full: str, v: float) -> str:
+    """One rubric criterion as a small gold ring with its mark (0-10) inside."""
+    size, st = 58, 7
+    r = (size - st) / 2
+    circ = 2 * math.pi * r
+    arc = circ * max(0.0, min(10.0, v)) / 10.0
+    return (f'<div class="mbf-dial" title="{escape(full)}: {v:.1f} / 10"><svg width="{size}" height="{size}" viewBox="0 0 {size} {size}" role="img" aria-label="{escape(full)} {v:.1f} out of 10">'
+            f'<circle cx="{size / 2}" cy="{size / 2}" r="{r}" fill="none" stroke="#f3e6bd" stroke-width="{st}"/>'
+            f'<circle cx="{size / 2}" cy="{size / 2}" r="{r}" fill="none" stroke="#d9a521" stroke-width="{st}" stroke-linecap="round" stroke-dasharray="{arc:.1f} {circ:.1f}" transform="rotate(-90 {size / 2} {size / 2})"/>'
+            f'<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central">{v:.1f}</text></svg><span>{escape(short)}</span></div>')
+
+
+def _render_badge_earned_card(st: Dict[str, Any], project_btn: str, existing_sub: Optional[ProjectSubmission] = None, badge: Optional[Badge] = None) -> str:
+    """The achievement card on the badge page, one wide framed certificate in three zones: the gold seal with the badge's name | the score tiles (final score, percentage,
+    pass mark) over the five criteria rings | the evaluator's feedback (that zone is left out when there is none)."""
     ea = st["earned_asm"]
     tot = ea.total_marks if ea else 0.0
     pct = ea.percentage if ea else 0.0
-    scores = [("Business understanding", getattr(ea, "business_understanding", 0.0)), ("Architecture", getattr(ea, "architecture_report", 0.0)),
-              ("Technical knowledge", getattr(ea, "technical_knowledge", 0.0)), ("Presentation", getattr(ea, "presentation", 0.0)),
-              ("Q&A defense", getattr(ea, "qa", 0.0))] if ea else []
-    tiles = "".join(
-        f'<div class="mbe-score"><div class="mbe-score-lbl">{escape(n)}</div><div class="mbe-score-val">{v:.1f}<small> / 10</small></div>'
-        f'<div class="mbe-meter"><span style="width:{max(0, min(100, int(round(v * 10))))}%;"></span></div></div>' for n, v in scores)
+    thr = float(getattr(badge, "passing_percentage", DEFAULT_PASS_MARK) or DEFAULT_PASS_MARK) if badge else DEFAULT_PASS_MARK
+    dials = "".join(_mbe_dial(s, f, float(getattr(ea, attr, 0.0) or 0.0)) for s, f, attr in _MBE_SHORT) if ea else ""
     fb = ((getattr(ea, "overall_feedback", "") or getattr(ea, "remarks", "")) if ea else "").strip()
-    strengths = (getattr(ea, "strength_areas", "") if ea else "") or ""
-    improve = (getattr(ea, "improvement_areas", "") if ea else "") or ""
-    fb_html = ""
-    if fb or strengths or improve:
-        fb_html = '<div class="mbe-feedback">' + (f'<div class="mbe-fb-lbl">Evaluator feedback</div><p>{escape(fb)}</p>' if fb else "") + \
-                  (f'<p><b>Key strengths:</b> {escape(strengths)}</p>' if strengths else "") + \
-                  (f'<p><b>Recommendations:</b> {escape(improve)}</p>' if improve else "") + "</div>"
+    strengths = ((getattr(ea, "strength_areas", "") if ea else "") or "").strip()
+    improve = ((getattr(ea, "improvement_areas", "") if ea else "") or "").strip()
+    blocks = [(lbl, txt) for lbl, txt in (("Evaluator feedback", fb), ("Key strengths", strengths), ("Recommendations", improve)) if txt]
+    fb_zone = ('<div class="mbf-z mbf-fb">' + "".join(f'<div><span class="mbf-lbl">{lbl}</span><p>{escape(txt)}</p></div>' for lbl, txt in blocks) + "</div>") if blocks else ""
+    ms_btn = (f'<button type="button" class="mbf-ms" onclick="window.StarAppBridge.dispatchAction(\'open_cosmonaut_marksheet_modal\', \'{escape(ea.badge_id)}\')">'
+              f'{get_icon("clipboard", 18)}<span>Marksheet</span></button>') if ea else ""
     return f"""
     <div id="badge-section-earned" class="mbe-card">
-        <div class="mbe-head">
-            <span class="gold-medal is-xl">{get_icon("award", 34)}</span>
-            <div class="mbe-title-wrap">
+        <div class="mbf-frame{" has-fb" if fb_zone else ""}">
+            <div class="mbf-z mbf-id">
+                <span class="gold-medal is-xl">{get_icon("award", 34)}</span>
                 <div class="mbe-eyebrow">Achievement unlocked</div>
-                <div class="mbe-title">Badge earned &amp; certified</div>
+                <div class="mbe-title">{escape(badge.title if badge else "")}</div>
+                <div class="mbe-sub">Badge earned &amp; certified</div>
+                {ms_btn}
             </div>
-            <div class="mbe-marks">
-                <span class="mbe-marks-lbl">Final score</span>
-                <span class="mbe-marks-val">{tot:.1f}<small> / 50</small></span>
-                <span class="mbe-marks-pct">{pct:.1f}%</span>
+            <div class="mbf-z mbf-score">
+                <div class="mbf-stats">
+                    <div class="mbf-st"><span class="mbf-lbl">Final score</span><b>{tot:.1f}<small> / 50</small></b></div>
+                    <div class="mbf-st"><span class="mbf-lbl">Percentage</span><b>{pct:.1f}%</b></div>
+                    <div class="mbf-st"><span class="mbf-lbl">Pass mark</span><b>{thr:g}%{' <em>&#10003;</em>' if pct >= thr else ''}</b></div>
+                </div>
+                <div class="mbf-dials">{dials}</div>
             </div>
+            {fb_zone}
         </div>
-        {f'<div class="mbe-scores">{tiles}</div>' if tiles else ''}
-        {fb_html}
+    </div>"""
+
+
+def _extension_button(st: Dict[str, Any], bid: str) -> str:
+    """The 'Deadline extension' button beside Reviewer / Timeline. Always shown; usable only while the badge is allotted to this cosmonaut and not yet completed."""
+    ico = get_icon("clock", 14)
+    if st["tl"] is None or st["is_earned"]:
+        why = "This badge is completed - no extension is needed." if st["is_earned"] else "This badge is not allotted to you."
+        return f'<button type="button" class="btn-secondary btn-sm cbp-btn" disabled aria-disabled="true" title="{why}">{ico}<span>Deadline extension</span></button>'
+    return (f'<button type="button" class="btn-secondary btn-sm cbp-btn" onclick="window.StarAppBridge.dispatchAction(\'open_cosmonaut_extension_modal\', \'{bid}\')">'
+            f'{ico}<span>Deadline extension</span></button>')
+
+
+def render_cosmonaut_extension_modal(badge: Optional[Badge], current_user: User, store: Any) -> str:
+    """Deadline extension for ONE badge of the signed-in cosmonaut: the mapped reviewer, the current deadline, a request form (only while the badge is not completed
+    and no request is waiting) and this badge's earlier requests with the Guardian's answers. The Guardian still decides (the existing request flow)."""
+    if not badge:
+        return "<p style='padding:24px; text-align:center;'>Badge information not found.</p>"
+    tl = store.get_timeline(badge.id, current_user.id)
+    rev_id = store.get_mapped_reviewer_id(badge.id, current_user.id)
+    rev = store.get_user_by_id(rev_id) if rev_id else None
+    exts = sorted([e for e in store.get_extensions_for_cosmonaut(current_user.id) if e.badge_id == badge.id], key=lambda e: getattr(e, "requested_at", "") or "")
+    pending = next((e for e in exts if e.status == "pending"), None)
+    completed = bool(tl and getattr(tl, "status", "") == "completed")
+    deadline = getattr(tl, "submission_deadline", "") if tl else ""
+    pills = {"pending": ("is-amber", "Pending"), "approved": ("is-green", "Approved"), "rejected": ("is-red", "Rejected")}
+
+    def row(e: Any) -> str:
+        cls, label = pills.get(e.status, ("is-amber", e.status.title()))
+        note = f'<div class="xm-note"><b>Guardian:</b> {escape(e.guardian_response)}</div>' if getattr(e, "guardian_response", "") else ""
+        return (f'<div class="xm-row"><div class="xm-row-top"><span class="rv-pill {cls}"><span>{label}</span></span>'
+                f'<span class="xm-dates">{escape(format_short_date(e.current_deadline))} &rarr; <b>{escape(format_short_date(e.proposed_deadline))}</b></span></div>'
+                f'<div class="xm-reason">{escape(e.reason)}</div>{note}</div>')
+
+    history = (f'<div class="xm-sec"><div class="xm-lbl">Your requests for this badge</div>{"".join(row(e) for e in reversed(exts))}</div>') if exts else ""
+    if completed:
+        action = f'<div class="xm-msg is-done">{get_icon("award", 18)}<span>This badge is completed, so no extension is needed.</span></div>'
+    elif pending:
+        action = f'<div class="xm-msg">{get_icon("clock", 18)}<span>Your request is waiting for the Guardian&rsquo;s decision. You can send another one after it is answered.</span></div>'
+    elif not tl:
+        action = f'<div class="xm-msg">{get_icon("lock", 18)}<span>This badge is not allotted to you, so there is no deadline to extend.</span></div>'
+    else:
+        bid = escape(badge.id)
+        action = f"""
+        <form class="xm-form" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('submit_deadline_extension_request', JSON.stringify({{badge_id:'{bid}', proposed_deadline:document.getElementById('xm-date').value, reason:document.getElementById('xm-reason').value}}));">
+            <div class="liquid-form-group"><label class="liquid-form-label" for="xm-date">New submission deadline</label>
+                <input type="date" id="xm-date" class="liquid-glass-control" required min="{escape(deadline)}"></div>
+            <div class="liquid-form-group"><label class="liquid-form-label" for="xm-reason">Why do you need more time?</label>
+                <textarea id="xm-reason" class="liquid-glass-control" rows="3" minlength="10" required placeholder="At least 10 characters"></textarea></div>
+            <div class="xm-actions"><button type="submit" class="btn-metal">{get_icon("send", 15)}<span>Send request</span></button></div>
+        </form>"""
+    return f"""
+    <div class="xm-wrap">
+        <div class="tlv-head"><div class="tlv-badge-title" role="heading" aria-level="3">{escape(badge.title)}</div><div class="tlv-sub">Deadline extension</div></div>
+        <div class="xm-facts">
+            <div><span class="xm-lbl">Mapped reviewer</span><b>{escape(rev.name) if rev else "Not mapped yet"}</b></div>
+            <div><span class="xm-lbl">Current deadline</span><b>{escape(format_short_date(deadline)) if deadline else "&ndash;"}</b></div>
+        </div>
+        {action}
+        {history}
+        <div class="tlv-footer"><button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')" style="font-weight:700;">Close</button></div>
     </div>"""
 
 
@@ -2499,6 +2577,7 @@ def render_cosmonaut_badge_page(badge: Badge, current_user: Optional[User], exis
         f'{get_icon("shield", 14)}<span>Reviewer</span></button>'
         f'<button type="button" class="btn-secondary btn-sm cbp-btn" onclick="window.StarAppBridge.dispatchAction(\'open_cosmonaut_timeline_modal\', \'{bid}\')">'
         f'{get_icon("calendar", 14)}<span>Timeline</span></button>'
+        + _extension_button(st, bid)
     )
 
     retake = ""
@@ -2514,14 +2593,14 @@ def render_cosmonaut_badge_page(badge: Badge, current_user: Optional[User], exis
             <p>Improve your deliverables and submit Attempt #{st["next_attempt"]}. Your earlier attempt stays in your record.</p>
         </div>"""
 
-    earned = _render_badge_earned_card(st, "", existing_sub) if st["is_earned"] else ""
+    earned = _render_badge_earned_card(st, "", existing_sub, badge) if st["is_earned"] else ""
     document = render_badge_document(
         title=doc["title"], description=doc["description"], outcomes=doc["outcomes"],
         practice_prompt=doc["practice_prompt"], resources_prompt=doc["resources_prompt"], topics=doc["topics"],
         skill=getattr(badge, "skill", ""), capability=getattr(badge, "capability", ""), power=getattr(badge, "power", ""),
         band=getattr(badge, "target_band", "B1"), is_editing=False, header_actions_html="",
         earn_strip_html=earn_inner, show_topic_progress=True,
-        location_label="Badge Location", show_description=False, title_actions_html=title_actions, is_gold=bool(st["is_earned"]),
+        show_description=False, title_actions_html=title_actions, is_gold=bool(st["is_earned"]), show_location=False,
     )
     return f"""
     <div class="cbp-page" data-live-sync="badge" id="badge-card-{bid}" data-badge-id="{bid}">
@@ -2724,27 +2803,22 @@ def render_cosmonaut_submission_workspace(
                 att_str = f"Attempt #{getattr(cadet_sub, 'attempt_number', getattr(earned_card_asm, 'attempt_number', 1))}" if (cadet_sub or earned_card_asm) else ""
                 earned_meta_html = ""          # the score / award date live inside the badge, not on the card
             elif cadet_sub and getattr(cadet_sub, "status", "") == "reviewer_assessed":
-                sub_chip = '<span style="background:rgba(6,182,212,0.12); color:#0891B2; border:1px solid rgba(6,182,212,0.3); font-size:0.6875rem; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">Awaiting Guardian Award</span>'
                 action_btn_txt = "View Assessment Status"
                 btn_color_style = "background:linear-gradient(135deg, #0891B2 0%, #0e7490 100%); color:#fff; border-color:#0891B2;"
                 card_border_style = "border:1.5px solid var(--icy-steel-40); background:rgba(244, 250, 255, 0.94); box-shadow:0 6px 24px rgba(7,22,41,0.06);"
             elif cadet_sub and getattr(cadet_sub, "status", "") in ("retake_required", "resubmission_requested"):
-                sub_chip = f'<span style="background:rgba(239,68,68,0.12); color:#DC2626; border:1px solid rgba(239,68,68,0.3); font-size:0.6875rem; font-weight:800; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">{get_icon("alert_triangle", 12)} Retake Required</span>'
                 action_btn_txt = "Open Badge & Resubmit"
                 btn_color_style = "background:linear-gradient(135deg, #DC2626 0%, #B91C1C 100%); color:#fff; border-color:#DC2626;"
                 card_border_style = "border:1.5px solid rgba(239,68,68,0.45); background:linear-gradient(135deg, rgba(255,255,255,0.98) 0%, rgba(254,242,242,0.85) 100%); box-shadow:0 6px 24px rgba(239,68,68,0.08);"
             elif cadet_sub:
-                sub_chip = f'<span style="background:rgba(16,185,129,0.12); color:#047857; border:1px solid rgba(16,185,129,0.3); font-size:0.6875rem; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">{get_icon("check", 12)} Submitted</span>'
                 action_btn_txt = "View Badge & Submission"
                 btn_color_style = "background:linear-gradient(135deg, #059669 0%, #047857 100%); color:#fff; border-color:#059669;"
                 card_border_style = "border:1.5px solid var(--icy-steel-40); background:rgba(244, 250, 255, 0.94); box-shadow:0 6px 24px rgba(7,22,41,0.06);"
             elif has_proj:
-                sub_chip = f'<span class="status-pill status-active" style="background:rgba(2,132,199,0.12); color:#0284C7; border:1px solid rgba(2,132,199,0.3); font-size:0.6875rem; font-weight:800; padding:3px 12px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">{get_icon("rocket", 12)} Project Allocated</span>'
                 action_btn_txt = "View Badge & Project"
                 btn_color_style = "background:linear-gradient(135deg, #0284C7 0%, #0369A1 100%); color:#fff; border-color:#0284C7;"
                 card_border_style = "border:1.5px solid rgba(2,132,199,0.4); background:rgba(244, 250, 255, 0.95); box-shadow:0 6px 24px rgba(2,132,199,0.08);"
             else:
-                sub_chip = '<span style="background:rgba(234,244,255,0.8); color:var(--deep-frozen-midnight); border:1px solid var(--icy-steel-40); font-size:0.6875rem; font-weight:700; padding:3px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">Allocated Project</span>'
                 action_btn_txt = "Open Badge Details"
                 btn_color_style = ""
                 card_border_style = "border:1.5px solid var(--icy-steel-40); background:rgba(244, 250, 255, 0.94); box-shadow:0 6px 24px rgba(7,22,41,0.06);"
@@ -2761,13 +2835,13 @@ def render_cosmonaut_submission_workspace(
 
             # Initial collapsed card: strictly BAND, code, Allocated Project, hierarchy, and title
             badge_cards.append(f"""
-            <div class="liquid-glass-card badge-card-item collapsed-badge-card{gold_cls}" id="badge-card-{b.id}" data-badge-id="{b.id}" onclick="{open_page_onclick}" role="button" tabindex="0" style="padding:22px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); {card_border_style} display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; cursor:pointer;" onmouseover="this.style.transform='translateY(-2px)';" onmouseout="this.style.transform='none';">
+            <div class="liquid-glass-card badge-card-item collapsed-badge-card{gold_cls}" id="badge-card-{b.id}" data-badge-id="{b.id}" onclick="{open_page_onclick}" role="button" tabindex="0" style="padding:20px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); {card_border_style} display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; cursor:pointer;" onmouseover="this.style.transform='translateY(-2px)';" onmouseout="this.style.transform='none';">
                 <div>
                     <!-- Badge name first (left), status chip on the top-right -->
                     <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px;">
-                        <div style="display:flex; align-items:center; gap:12px; flex:1 1 0; min-width:0;">
+                        <div style="display:flex; align-items:center; gap:11px; flex:1 1 0; min-width:0;">
                             {f'<span class="gold-medal" style="flex-shrink:0;" title="Badge earned">{get_icon("award", 22)}</span>' if is_earned else ''}
-                            <div role="heading" aria-level="3" style="font-size:1.5rem; font-weight:800; color:var(--frost-navy); margin:0; letter-spacing:-0.3px; line-height:1.25; min-width:0;">
+                            <div role="heading" aria-level="3" style="font-size:1.35rem; font-weight:800; color:var(--frost-navy); margin:0; letter-spacing:-0.3px; line-height:1.25; min-width:0;">
                                 {b_title}
                             </div>
                         </div>
@@ -2778,18 +2852,18 @@ def render_cosmonaut_submission_workspace(
                 </div>
 
                 <!-- Navigation to Dedicated Badge Detail Page -->
-                <div style="margin-top:20px; padding-top:12px; border-top:1px dashed var(--icy-steel-30); display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <button type="button" class="btn-metal btn-sm" onclick="{open_btn_onclick}" style="font-weight:800; font-size:0.71875rem; padding:5px 14px; display:inline-flex; align-items:center; gap:5px; {btn_color_style}">
+                <div style="margin-top:18px; padding-top:11px; border-top:1px dashed var(--icy-steel-30); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <button type="button" class="btn-metal btn-sm" onclick="{open_btn_onclick}" style="font-weight:800; font-size:0.65rem; padding:4.5px 12.5px; display:inline-flex; align-items:center; gap:5px; {btn_color_style}">
                         <span>{action_btn_txt}</span>
                         <span>&rarr;</span>
                     </button>
-                    <span style="font-size:0.6875rem; color:var(--frost-navy-50); font-weight:700; background:rgba(23,52,92,0.06); padding:4px 8px; border-radius:10px;">Open Page &rarr;</span>
+                    <span style="font-size:0.625rem; color:var(--frost-navy-50); font-weight:700; background:rgba(23,52,92,0.06); padding:4px 8px; border-radius:10px;">Open Page &rarr;</span>
                 </div>
             </div>
             """)
 
         badges_grid_html = f"""
-        <div class="badges-grid-3x3" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:20px; margin-bottom:32px;">
+        <div class="badges-grid-3x3" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:18px; margin-bottom:32px;">
             {"".join(badge_cards)}
         </div>
         """
@@ -3349,6 +3423,23 @@ def _results_extension_banner(latest_ext: Any) -> str:
             + (f'<span class="ms-ext-note">{escape(note)}</span>' if note else "") + '</div>')
 
 
+def _marksheet_order(asms: List[AssessmentMarksheet]) -> List[AssessmentMarksheet]:
+    """Oldest attempt first; inside an attempt the reviewer's marks, then the Guardian's final. The LAST one is the newest / official evaluation."""
+    return sorted(asms, key=lambda a: (getattr(a, "attempt_number", 1), 1 if getattr(a, "assessor_role", "") == "guardian" else 0, getattr(a, "reviewed_at", "")))
+
+
+def render_cosmonaut_marksheet_modal(badge: Optional[Badge], asms: List[AssessmentMarksheet], selected_asm_id: str = "") -> str:
+    """The pop-up marksheet of ONE badge for the signed-in cosmonaut (opened from the achievement card): the same official marksheet as the Marksheet page, with a tab
+    per evaluation (attempt x reviewer / Guardian); the newest is shown first. `asms` must already be this cosmonaut's own marksheets of this badge."""
+    sheets = _marksheet_order(asms)
+    if not sheets:
+        return ("<div class=\"msm-wrap\"><div class=\"ms-empty\"><span class=\"ms-empty-ico\">" + get_icon("clipboard", 26) + "</span>"
+                "<div class=\"ms-empty-title\" role=\"heading\" aria-level=\"3\">No marksheet yet</div><p>The marks appear here once your work has been evaluated.</p></div></div>")
+    shown = next((a for a in sheets if a.id == selected_asm_id), sheets[-1])
+    return (f'<div class="msm-wrap">{render_standard_marksheet(shown, badge, sheets, tab_action="select_marksheet_modal_tab")}'
+            f'<div class="tlv-footer"><button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction(\'close_modal\', \'{{}}\')" style="font-weight:700;">Close</button></div></div>')
+
+
 def render_cosmonaut_results(
     assessments: List[AssessmentMarksheet],
     badges_map: Dict[str, Badge],
@@ -3402,10 +3493,7 @@ def render_cosmonaut_results(
         for b in badge_list)
 
     # official Guardian final first within an attempt; the newest evaluation is shown by default (or the tab the cosmonaut picked)
-    matching_asms = sorted(
-        [a for a in assessments if a.badge_id == selected_badge_id],
-        key=lambda a: (getattr(a, "attempt_number", 1), 1 if getattr(a, "assessor_role", "") == "guardian" else 0, getattr(a, "reviewed_at", "")),
-    )
+    matching_asms = _marksheet_order([a for a in assessments if a.badge_id == selected_badge_id])
     current_badge = badges_map.get(selected_badge_id)
     badge_code = current_badge.code if current_badge else selected_badge_id
     badge_title = current_badge.title if current_badge else "Milestone Assessment"
@@ -3796,28 +3884,24 @@ def _goal_file_button(g: Dict[str, Any]) -> str:
             f'{get_icon("file_text", 13)}<span>{escape(g["proof_name"])}</span></button>')
 
 
-def _goal_tabs(items_by_cat: Dict[str, List[Dict[str, Any]]], active_tab: str, action: str, count_statuses: tuple, seg: bool = False) -> str:
+def _goal_tabs(active_tab: str, action: str, seg: bool = False) -> str:
     tabs = []
     for key, label, icon, _desc, _ph in _GOAL_SECTIONS:
-        n = sum(1 for g in items_by_cat[key] if g["status"] in count_statuses)
         is_on = key == active_tab
         tabs.append(
             f'<button type="button" class="gl-tab{" is-active" if is_on else ""}" role="tab" aria-selected="{"true" if is_on else "false"}" '
             f'onclick="window.StarAppBridge.dispatchAction(\'{action}\', \'{key}\')">'
-            f'<span class="gl-tab-ico">{get_icon(icon, 18)}</span><span class="gl-tab-lbl">{label}</span>'
-            f'<span class="gl-tab-count" title="{n} need attention">{n}</span></button>')
+            f'<span class="gl-tab-ico">{get_icon(icon, 18)}</span><span class="gl-tab-lbl">{label}</span></button>')
     return f'<div class="gl-tabs{" is-seg" if seg else ""}" role="tablist" aria-label="Goal sections">{"".join(tabs)}</div>'
 
 
-def _learning_meter(summary: Dict[str, Any], editable: bool) -> str:
+def _learning_meter(summary: Dict[str, Any]) -> str:
     """Learning tab header: ONLY the points (bold "30 / 40 points", like the points of the Earning index page - no colour bar) and, beside it, the Add button
     that opens the Add Learning Goal popup. `data-live-sync` makes the page re-ask the server every few seconds, so the bar moves when the manager approves a goal."""
     cat = (summary.get("categories") or {}).get("learning") or {"points": 0, "possible": 0}
     pct = min(100, round(cat["points"] * 100 / cat["possible"])) if cat["possible"] else 0
-    add = (f'<button type="button" class="btn-metal lgl-add" onclick="window.StarAppBridge.dispatchAction(\'open_goal_add_modal\', \'{{}}\')">{get_icon("plus", 15)}<span>Add goal</span></button>'
-           if editable else "")
     return (f'<div class="lgl-top" data-live-sync="goals"><div class="lgl-meter" role="status" aria-label="Learning points {cat["points"]} of {cat["possible"]}" '
-            f'title="Learning points: {cat["points"]} of {cat["possible"]}"><span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} points</span></div>{add}</div>')
+            f'title="Learning points: {cat["points"]} of {cat["possible"]}"><span class="ei-total-val"><b>{cat["points"]}</b> / {cat["possible"]} points</span></div></div>')
 
 
 def _stars_total(summary: Dict[str, Any], key: str) -> str:
@@ -3878,7 +3962,7 @@ def _goal_points_card(summary: Dict[str, Any], key: str = "learning", meter: boo
 
 def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True,
                            manager_name: str = "your reporting manager", summary: Optional[Dict[str, Any]] = None,
-                           rating_start: str = "", rating_end: str = "", today_iso: str = "", extras_html: str = "", criteria_panel_html: str = "", cycle_picker_html: str = "", cycle_status: str = "",
+                           rating_start: str = "", rating_end: str = "", today_iso: str = "", criteria_panel_html: str = "", cycle_status: str = "",
                            learning_plan: Optional[Dict[str, Any]] = None, earning_html: str = "") -> str:
     """
     Set Goals page: Learning / Earning / Contribution as pill tabs and a Points card (top right). Add a goal (no date: it belongs to the active cycle and
@@ -3988,9 +4072,8 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
                 <button type="submit" class="btn-metal gl-add">{get_icon("plus", 15)}<span>Add goal</span></button>
             </form>""" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its goals are view-only.</span></div>'
 
-    if key == "contribution" and editable:
-        form = (f'<div class="gl-addbar"><span class="gl-addbar-txt">Choose from the contribution goals set by the Guardian. You can pick the same goal again later and earn its points every time.</span>'
-                f'<button type="button" class="btn-metal gl-add" onclick="window.StarAppBridge.dispatchAction(\'open_contribution_picker\', \'{{}}\')">{get_icon("plus", 15)}<span>Add contribution</span></button></div>')
+    if key == "contribution" and editable:                                      # Contribution: no text box; the Add button is in the title strip
+        form = ""
     plan_html = ""
     if key == "learning":                                                       # Learning: no plan banner, no inline form - the Add button opens a popup
         plan = None
@@ -4004,8 +4087,7 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
     return f"""
     <div class="gl-page">
         <h2 class="gl-page-title">Set Goals</h2>
-        {"" if index_page else f'''<div class="gl-head">{cycle_picker_html}{extras_html}</div>
-        {_goal_tabs(by_cat, active_tab, "select_goals_tab", ("rejected", "returned", "approved"), seg=True)}'''}
+        {"" if index_page else f'''{_goal_tabs(active_tab, "select_goals_tab", seg=True)}'''}
 
         <div class="gl-split{" is-split" if criteria_panel_html else ""}">
         <div class="gl-split-main">
@@ -4013,7 +4095,7 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
             {"" if (key == "earning" and earning_html) else f'''<div class="gl-panel-head">
                 <span class="gl-panel-ico">{get_icon(icon, 22)}</span>
                 <div class="gl-panel-txt"><div class="gl-panel-title" role="heading" aria-level="3">{escape(label)}</div></div>
-                {_learning_meter(summary, editable) if key == "learning" else _stars_total(summary, active_tab)}
+                {_learning_meter(summary) if key == "learning" else _stars_total(summary, active_tab)}
             </div>'''}
             {earning_html if (key == "earning" and earning_html) else f'{plan_html}{form}<div class="gl-list">{"".join(rows) if rows else empty}</div>'}
         </section>
@@ -4154,7 +4236,7 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
                 <div class="dr-window-txt"><div class="dr-window-name" role="heading" aria-level="3">{escape(selected.name)}</div>{cyc_txt}</div>
                 <div class="dr-rate">{rating_html}</div>
             </div>'''}
-            {"" if idx_page else _goal_tabs(by_cat, active_tab, "select_reportee_tab", ("pending", "in_review"), seg=True)}
+            {"" if idx_page else _goal_tabs(active_tab, "select_reportee_tab", seg=True)}
             {content}
         </section>"""
     # the person switcher (and the counters) belong to the goals view only: an opened Earning index is a page of its own, like in Set Goals

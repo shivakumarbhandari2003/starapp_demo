@@ -62,9 +62,11 @@ class TestBadgePageStructure(CosmonautBadgeBase):
     def test_badge_uses_the_shared_structured_document_in_glass(self):
         _, html = self.page()
         for part in ('id="created-badge-display-area"', "badge-section-outcomes", "badge-section-earn", "badge-section-practice",
-                     "badge-section-topics", "badge-section-resources", "badge-section-related", "Badge Location", "cbp-page"):
+                     "badge-section-topics", "badge-section-resources", "badge-section-related", "cbp-page"):
             self.assertIn(part, html, part)
         self.assertNotIn("Created Badge Location", html)
+        self.assertNotIn("Badge Location", html)                     # the location row was removed from the cosmonaut's badge page
+        self.assertIn("open_cosmonaut_extension_modal", html)       # Deadline extension sits beside Reviewer and Timeline
         self.assertNotIn("Save Badge", html)                         # none of the Guardian's authoring controls
         self.assertNotIn("edit-badge-title-input", html)
 

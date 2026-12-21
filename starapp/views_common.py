@@ -785,9 +785,9 @@ def hoist_page_title(main_html: str, max_offset: int = 1600):
     return main_html[:m.start()] + new_tag + main_html[m.end():], text
 
 
-def render_global_back_bar(title: str = "", crumbs: Optional[List[Tuple[str, Optional[Tuple[str, str]]]]] = None) -> str:
-    """Universal top strip: the page title - or, on a page with levels, the breadcrumb trail (`starapp.breadcrumbs`) - on the left, the Back button on the right."""
-    pillar = " is-pillar-title" if title.strip() in ("Learning", "Earning", "Contribution") else ""      # the three Guardian pillar pages: a larger title
+def render_global_back_bar(title: str = "", crumbs: Optional[List[Tuple[str, Optional[Tuple[str, str]]]]] = None, mid_html: str = "", can_forward: bool = False) -> str:
+    """Universal top strip: the Back / Forward arrow pair (right-aligned, above the title) and under it the page title - or, on a page with levels, the breadcrumb trail
+    (`starapp.breadcrumbs`). With `mid_html` (the Dashboard's cycle bar) it is one line: arrows, title, then the bar at the right."""
     if crumbs and len(crumbs) > 1:
         items = []
         for i, (label, action) in enumerate(crumbs):
@@ -803,22 +803,21 @@ def render_global_back_bar(title: str = "", crumbs: Optional[List[Tuple[str, Opt
         title_html = f'<nav class="app-strip-title app-crumbs" aria-label="Breadcrumb"><ol>{"".join(items)}</ol></nav>'
     else:
         title_html = (
-            f'<div class="app-strip-title{pillar}" aria-hidden="true" title="{html.escape(title, quote=True)}">{html.escape(title)}</div>'
+            f'<div class="app-strip-title" aria-hidden="true" title="{html.escape(title, quote=True)}">{html.escape(title)}</div>'
             if title else ""
         )
+    mid = f'<div class="app-strip-mid">{mid_html}</div>' if mid_html else ""
+    fwd_state = "" if can_forward else ' disabled aria-disabled="true"'
+    arrow = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{}</svg>'
     return f"""
     <div class="app-back-strip">
-        {title_html}
-        <div class="topbar-right">
-            <button type="button" class="btn-secondary btn-sm app-global-back-btn"
-                    onclick="window.StarAppBridge.dispatchAction('go_back', '{{}}')"
-                    title="Go back to previous page">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="15 18 9 12 15 6"></polyline>
-                </svg>
-                <span>Back</span>
-            </button>
-        </div>
+        <div class="topbar-right"><div class="app-nav-pair" role="group" aria-label="Page navigation">
+            <button type="button" class="app-nav-btn app-global-back-btn" onclick="window.StarAppBridge.dispatchAction('go_back', '{{}}')"
+                    title="Back" aria-label="Back">{arrow.format('<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>')}</button>
+            <button type="button" class="app-nav-btn app-global-fwd-btn" onclick="window.StarAppBridge.dispatchAction('go_forward', '{{}}')"
+                    title="Forward" aria-label="Forward"{fwd_state}>{arrow.format('<path d="M5 12h14"/><path d="M12 5l7 7-7 7"/>')}</button>
+        </div></div>
+        {title_html}{mid}
     </div>
     """
 

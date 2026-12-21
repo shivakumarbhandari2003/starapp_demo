@@ -149,13 +149,26 @@ class TestCosmonautDashboard(unittest.TestCase):
 
     def test_everyone_gets_the_core_insights_reviewers_and_managers_get_more(self):
         h = self.page("m_b1_1")
-        for part in ("Dashboard", "Badges allocated", "Badges earned", "Average score", "Goal points", "First-try passes", "Badge journey", "Global progress",
-                     "Goals and points", "Contribution by category", "Learning goals", "Earning goals", "Contribution goals", "Rank in B1"):
+        for part in ("Badges earned", "Average score", "Goal points", "First-try passes", "In review", "Badge journey", "Global progress",
+                     "Goals and points", "Contribution by category", "Learning goals", "Earning goals", "Contribution goals", "Cycle progress"):
             self.assertIn(part, h, part)
         self.assertNotIn("Upcoming deadlines", h)                                                    # removed
         self.assertNotIn("Recent activity", h)
         for part in ("As a reviewer", "As a reporting manager", "Badge approval requests", "Goal completion per direct report"):
             self.assertNotIn(part, h, part)                                                          # removed on request (2026-12-08)
+
+    def test_name_and_cycle_bar_share_the_title_line_and_five_kpi_cards(self):
+        c = _login("m_b1_1")
+        c.handle_event("nav_cosmonaut", "c_insights")
+        c.render()
+        main, top = c.last_rendered_regions["mainContentHtml"], c.last_rendered_regions["topbarHtml"]
+        self.assertIn('<h2 class="app-title-hoisted db-title">' + store.get_user_by_id("m_b1_1").name + "</h2>", main)      # the person's name is the page title
+        self.assertIn("app-strip-mid", top)                                                                               # the year / cycle dropdowns sit beside it, in the title strip
+        self.assertIn("cyp-sel", top)
+        self.assertIn("Cycle progress", main)                                                                             # the bar is a Dashboard card
+        self.assertNotIn("Rank in", main)
+        self.assertEqual(main.count('class="db-kpi '), 5)
+        self.assertNotIn("db-hero", main)
 
     def test_numbers_come_from_the_data(self):
         gid = _earn(ME, MGR, "Dashboard goal", "learning")

@@ -249,6 +249,7 @@ def render_badge_document(
     show_description: bool = True,
     title_actions_html: str = "",
     is_gold: bool = False,
+    show_location: bool = True,
 ) -> str:
     """
     Renders the structured badge. `header_actions_html` holds the buttons on the hero card (Toggle All / Edit / Save ...),
@@ -326,36 +327,41 @@ def render_badge_document(
     topics_html = _topics_block(topics, is_editing, show_topic_progress)
     chev = CHEVRON_UP_SVG
     sep = CRUMB_SEP_SVG
+    toggle_all = ('<button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.toggleAllBadgeSections()" '
+                  'style="font-size:0.8125rem; font-weight:700; padding:8px 14px;">Toggle All</button>')
+    location_row = f"""
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px; padding-bottom:16px; margin-bottom:16px; border-bottom:1px solid var(--icy-steel-40);">
+                    <div style="flex:1; min-width:260px;">
+                        <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:var(--frost-navy); margin-bottom:6px;">
+                            {escape(location_label)}
+                        </div>
+                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
+                            <span style="color:var(--frost-navy); font-size:0.96875rem; font-weight:800;">{escape(title)}</span>
+                            {sep}
+                            <span style="background:rgba(8,145,178,0.12); color:#0E7490; padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:700; border:1px solid rgba(8,145,178,0.28);">{escape(skill)}</span>
+                            {sep}
+                            <span style="background:rgba(37,99,235,0.12); color:#1D4ED8; padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:700; border:1px solid rgba(37,99,235,0.28);">{escape(capability)}</span>
+                            {sep}
+                            <span style="background:rgba(124,58,237,0.12); color:#6D28D9; padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:700; border:1px solid rgba(124,58,237,0.28);">{escape(power)}</span>
+                            {sep}
+                            <span style="background:var(--deep-frozen-midnight); color:var(--snow-white); padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:800;">Band {escape(band)}</span>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex-shrink:0;">
+                        {toggle_all}
+                        {header_actions_html}
+                    </div>
+                </div>
+""" if show_location else ""
+    if not show_location:                     # no location row: Toggle All joins the buttons beside the title
+        title_actions_html = f"{title_actions_html}{toggle_all}"
 
     return f"""
         <div id="created-badge-display-area" style="margin-bottom:32px;">
 
             <!-- LOCATION & ACTION HERO CARD -->
             <div class="cb-result-hero">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px; padding-bottom:16px; margin-bottom:16px; border-bottom:1px solid var(--icy-steel-40);">
-                    <div style="flex:1; min-width:260px;">
-                        <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:var(--frost-navy); margin-bottom:6px;">
-                            {escape(location_label)}
-                        </div>
-                        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px;">
-                            <span style="color:var(--frost-navy); font-size:0.96875rem; font-weight:800;">{escape(title)}</span>
-                            {sep}
-                            <span style="background:rgba(8,145,178,0.12); color:#0E7490; padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:700; border:1px solid rgba(8,145,178,0.28);">{escape(skill)}</span>
-                            {sep}
-                            <span style="background:rgba(37,99,235,0.12); color:#1D4ED8; padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:700; border:1px solid rgba(37,99,235,0.28);">{escape(capability)}</span>
-                            {sep}
-                            <span style="background:rgba(124,58,237,0.12); color:#6D28D9; padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:700; border:1px solid rgba(124,58,237,0.28);">{escape(power)}</span>
-                            {sep}
-                            <span style="background:var(--deep-frozen-midnight); color:var(--snow-white); padding:4px 12px; border-radius:14px; font-size:0.8125rem; font-weight:800;">Band {escape(band)}</span>
-                        </div>
-                    </div>
-                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; flex-shrink:0;">
-                        <button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.toggleAllBadgeSections()" style="font-size:0.8125rem; font-weight:700; padding:8px 14px;">
-                            Toggle All
-                        </button>
-                        {header_actions_html}
-                    </div>
-                </div>
+{location_row}
 
                 <!-- BADGE TITLE & SCOPE -->
                 <div style="display:flex; align-items:flex-start; gap:16px;">

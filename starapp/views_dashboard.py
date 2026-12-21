@@ -79,12 +79,11 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
     stars = compute_star_metrics(cid, [{"user_id": uid, "band_code": getattr(user, "band", "B1"), "badges_earned": states["earned"]}], store)[uid]
     summary = store.goal_summary(uid)
     breakdown = store.goal_breakdown(uid)
-    rank = store.goal_points_rank(uid)
 
     data: Dict[str, Any] = {
         "user": user, "cycle": cycle, "allocated": len(badge_ids), "states": states, "scores": scores, "attempts": len(subs),
         "avg_score": round(sum(final_scores) / len(final_scores), 1) if final_scores else None, "first_attempt": first_attempt_passes,
-        "goals": summary, "breakdown": breakdown, "rank": rank, "stars": stars,
+        "goals": summary, "breakdown": breakdown, "stars": stars,
     }
     return data
 
@@ -92,11 +91,14 @@ def build_dashboard_data(user: Any) -> Dict[str, Any]:
 # ------------------------------------------------------------------------------------------------------------------------------------------
 # drawing helpers
 # ------------------------------------------------------------------------------------------------------------------------------------------
-def _kpi(icon: str, label: str, value: str, tone: str = "") -> str:
-    """A glass KPI tile: the icon chip, the title and the big value (nothing else)."""
-    return (f'<div class="db-kpi{" is-" + tone if tone else ""}">'
-            f'<div class="db-kpi-top"><span class="db-kpi-lbl">{escape(label)}</span><span class="db-kpi-ico">{get_icon(icon, 18)}</span></div>'
-            f'<div class="db-kpi-val">{value}</div></div>')
+def _kpi(icon: str, label: str, value: str, tone: str, sub: str, pct: float) -> str:
+    """A glass KPI card; all of them share one anatomy: icon chip + title, the big value, a one-line caption and a thin meter (pct 0-100).
+    `value` and `sub` are trusted markup built from numbers by the caller; only the label is escaped."""
+    pct = max(0, min(100, round(pct)))
+    return (f'<div class="db-kpi is-{tone}">'
+            f'<div class="db-kpi-top"><span class="db-kpi-ico">{get_icon(icon, 20)}</span><span class="db-kpi-lbl">{escape(label)}</span></div>'
+            f'<div class="db-kpi-val">{value}</div><div class="db-kpi-sub">{sub}</div>'
+            f'<div class="db-kpi-meter" aria-hidden="true"><span style="width:{pct}%"></span></div></div>')
 
 
 def _panel(title: str, icon: str, body: str, cls: str = "", hint: str = "", head_extra: str = "") -> str:
@@ -219,32 +221,20 @@ def _stars_panel(d: Dict[str, Any]) -> str:
     return _panel("Cycle points", "points", stars_tiles_html(d["stars"]), "is-full")
 
 
-def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "", progress_kind: str = "learning") -> str:
+def render_cosmonaut_insights(d: Dict[str, Any], progress_kind: str = "learning") -> str:
     from starapp.storage import store
     user = d["user"]
-    cyc = d["cycle"]
     st = d["states"]
     g = d["goals"]
-    rk = d["rank"]
-    cyc_txt = escape(getattr(cyc, "name", "") or "")
-
-    header = f"""
-    <div class="db-hero">
-        <span class="db-avatar">{get_icon("user", 28)}</span>
-        <div class="db-hero-txt"><div class="db-hero-name">{escape(user.name)}</div>
-            <div class="db-hero-sub">{escape(str(getattr(user, "band", "")))} &middot; {escape(str(getattr(user, "learning_track", "") or getattr(user, "role", "")))}{(" &middot; " + cyc_txt) if cyc_txt else ""}</div></div>
-        <div class="db-hero-badge" title="Your goal points compared with everybody in {escape(rk['band'])} this cycle">
-            <span>Rank in {escape(rk['band'])}</span><b>{("#" + str(rk['rank'])) if rk['points'] else "&ndash;"}</b><small>{("of " + str(rk['people'])) if rk['points'] else "no points yet"} &middot; avg {rk['average']:g} pts</small></div>
-    </div>"""
-
     avg = f"{d['avg_score']:g}%" if d["avg_score"] is not None else "&ndash;"
+    fp = d["first_attempt"]
+    review = st["in_review"]
     kpis = "".join([
-        _kpi("layers", "Badges allocated", str(d["allocated"]), "blue"),
-        _kpi("award", "Badges earned", str(st["earned"]), "green"),
-        _kpi("analytics", "Average score", avg, "violet"),
-        _kpi("points", "Goal points", f"{g['points']}<small> / {g['possible']}</small>", "blue"),
-        _kpi("target", "First-try passes", str(d["first_attempt"]), "cyan"),
-        _kpi("clock", "In review", str(st["in_review"]), "orange" if st["in_review"] else "slate"),
+        _kpi("points", "Goal points", f"{g['points']}<small> / {g['possible']}</small>", "blue", f"{_pct(g['points'], g['possible'])}% of the possible points", _pct(g["points"], g["possible"])),
+        _kpi("award", "Badges earned", f"{st['earned']}<small> / {d['allocated']}</small>", "green", f"{st['in_progress']} in progress", _pct(st["earned"], d["allocated"])),
+        _kpi("analytics", "Average score", avg, "violet", f"pass mark {DEFAULT_PASS_MARK:g}%", d["avg_score"] or 0),
+        _kpi("target", "First-try passes", f"{fp}<small> / {st['earned']}</small>", "cyan", "earned on the first attempt", _pct(fp, st["earned"])),
+        _kpi("clock", "In review", str(review), "amber" if review else "slate", "awaiting a decision" if review else "nothing waiting", _pct(review, d["allocated"])),
     ])
 
     # badge journey
@@ -299,13 +289,12 @@ def render_cosmonaut_insights(d: Dict[str, Any], cycle_picker_html: str = "", pr
     crit_panel = _panel("Contribution by category", "users", crit_body, "is-full", hint=f"{sum(x['taken'] for x in crit)} taken, {sum(x['done'] for x in crit)} done")
 
     sections = [
-        f'<div class="db-kpis is-6">{kpis}</div>',
+        f'<div class="db-kpis is-5">{kpis}</div>',
+        render_cycle_progress(store, user),
         f'<div class="db-grid is-one">{_stars_panel(d)}</div>',
         f'<div class="db-grid">{_panel("Badge journey", "award", journey)}{_global_progress_panel(store, user, progress_kind)}</div>',
         f'<div class="db-grid is-one">{goals_panel}</div>',
         f'<div class="db-grid is-one">{crit_panel}</div>',
     ]
 
-    picker = f'<div class="gl-cycleline db-cycleline">{cycle_picker_html}</div>' if cycle_picker_html else ""
-    picker = f'<div class="cap-toprow">{picker}{render_cycle_progress(store, user)}</div>'      # the picker and the cycle progress share one line
-    return f'<div class="db-page"><h2 class="db-title">Dashboard</h2>{picker}{header}{"".join(sections)}</div>'
+    return f'<div class="db-page"><h2 class="db-title">{escape(user.name)}</h2>{"".join(sections)}</div>'      # the name is hoisted into the top strip beside the year / cycle dropdowns (app.py)

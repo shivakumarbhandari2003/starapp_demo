@@ -95,8 +95,7 @@ def render_capability_map(cmap: Dict[str, Any], name: str = "", user_id: str = "
     </section>"""
 
 
-def render_badges_page(active_tab: str, n_badges: int, cmap: Dict[str, Any], badges_html: str, name: str = "", user_id: str = "", tree_html: str = "", n_caps: int = 0, progress_html: str = "") -> str:
+def render_badges_page(active_tab: str, cmap: Dict[str, Any], badges_html: str, name: str = "", user_id: str = "", tree_html: str = "") -> str:
     body = badges_html if active_tab == "badges" else (tree_html if active_tab == "tree" else render_capability_map(cmap, name, user_id))
     return (f'<div class="gl-page cap-page"><h2 class="gl-page-title">Badges</h2>'
-            f'<div class="cap-toprow">{render_badges_tabs(active_tab, n_badges, cmap["summary"]["skills"], n_caps)}{progress_html}</div>'
             f'<div class="cap-body" role="tabpanel">{body}</div></div>')

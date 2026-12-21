@@ -334,16 +334,16 @@ class TestWhatEveryoneSees(Base):
     def test_set_goals_has_no_cycle_chips_and_the_window_is_in_the_self_rate_tooltip(self):
         self.set_window()
         c = _login(COSMO)
-        h = _page(c, "c_goals")
+        h = _page(c, "c_goals") + c.last_rendered_regions["topbarHtml"]               # the Self Rate button (and its tooltip) is in the title strip
         for gone in ("Cycle ends", "Cycle ended", "Rating opens", "Rating window open now", "Rating window ended"):
             self.assertNotIn(gone, h, gone)                                      # the two chips are gone: only the cycle dropdown is left
-        self.assertIn("cyp-sel", h)
+        self.assertNotIn("cyp-sel", h)                                           # the dropdowns moved to the Dashboard
         self.assertIn("opens on 20 Dec 2026", h)                                 # the window is told in the Self Rate tooltip
         for today, text in (("2026-12-22", "Rate this cycle"), ("2026-12-28", "The rating window has ended")):
             with mock.patch.dict(os.environ, {"STARAPP_FAKE_TODAY": today}):
                 c.handle_event("nav_cosmonaut", "c_goals")
                 c.render()
-                self.assertIn(text, c.last_rendered_regions["mainContentHtml"], today)
+                self.assertIn(text, c.last_rendered_regions["topbarHtml"] + c.last_rendered_regions["mainContentHtml"], today)
 
     def test_guardian_cycles_page_shows_window_close_and_edit(self):
         self.set_window()
@@ -391,9 +391,11 @@ class TestNewCycleReachesEverybody(Base):
         old, nxt = self.start_next()
         h = _page(c, "c_goals")
         self.assertEqual(c.selected_cycle_id, nxt.id)
-        self.assertIn("Cycle 3", h)
         self.assertIn("has started", c.last_flash_message)
         self.assertNotIn("not active", h)                                    # Set Goals is editable again (it was read-only on the closed cycle)
+        c.handle_event("nav_cosmonaut", "c_insights")
+        c.render()
+        self.assertIn("Cycle 3", c.last_rendered_regions["topbarHtml"])      # the Dashboard's dropdown shows the new cycle
 
     def test_a_reviewer_session_moves_too_and_the_guardian_does_not(self):
         rev = _login("m_b2_1")
