@@ -749,7 +749,7 @@ class TestGuardianSidebarHeader(unittest.TestCase):
         self.assertIn("padding: 10px 12px 14px", footer)
         self.assertNotIn("height: 164px", footer)                      # no fixed slot that could clip the buttons
         self.assertNotIn(".lg-sidebar-signout-btn", css)               # the old card-with-Sign-Out design is gone
-        self.assertIn(".app-sidebar:hover .sf-bar,", css)               # expanded = name + icon in one row
+        self.assertIn(".app-sidebar:hover .sf-bar .sf-out", css)       # the sign-out icon appears inside the bar only when the sidebar is expanded
         store.reset_to_seed()
         g = StarAppController()
         g.initialize()
@@ -1605,7 +1605,7 @@ class TestViewProfileFooterAndProfilePages(unittest.TestCase):
             band = c.current_user.band
             side = html.split('<aside id="starapp-shell-sidebar"')[1].split("</aside>")[0]
             header = side.split('<div class="sidebar-header">')[1].split("</div>")[0]
-            self.assertIn(f">{band}</a>", header, uid)                     # header: only the band number
+            self.assertIn(f">{band}</span>", header, uid)                     # header: only the band number
             for gone in ("TARAPP", "COSMONAUT PORTAL", "Learner", "role-badge-pill", "brand-title", "C1-2026", "ACTIVE"):
                 self.assertNotIn(gone, side, (uid, gone))
             footer = side.split('<div class="sidebar-footer">')[1]
@@ -1711,28 +1711,24 @@ class TestCosmonautPortalCycleMergeAndTerminology(unittest.TestCase):
             self.assertNotIn('data-nav-id="c_choose_cycle"', html, uid)
             side = html.split('<aside id="starapp-shell-sidebar"')[1].split("</aside>")[0]
             self.assertNotIn("starapp-sidebar-cycle-pill", side, uid)      # the C1 / ACTIVE pill is gone ...
-            self.assertIn("'c_choose_cycle'", side, uid)                   # ... the band chip still opens the cycle picker
+            self.assertNotIn("c_choose_cycle", side, uid)                  # ... and the band chip is a plain block, not a link
 
-    def test_choose_cycle_page_contains_the_appraisal_section_and_legacy_route_resolves(self):
+    def test_the_cycle_pages_are_gone_and_old_routes_land_on_the_dashboard(self):
         c = StarAppController()
         c.initialize()
         c.handle_event("select_demo_account", "m_b2_1")
-        c.handle_event("nav_cosmonaut", "c_cycles")                   # old bookmarks / notification links
-        self.assertEqual(c.current_view, "c_choose_cycle")
-        html = c.render()
-        self.assertIn("Performance &amp; Appraisals", html)
-        self.assertIn("My Reviewer Performance", html)
-        self.assertNotIn("Past Performance", html)
-        # a session saved on the removed page must still render
-        c.current_view = "c_cycles"
-        self.assertIn("Performance &amp; Appraisals", c.render())
-        self.assertEqual(c.current_view, "c_choose_cycle")
+        for old in ("c_cycles", "c_choose_cycle"):                    # old bookmarks / notification links
+            c.handle_event("nav_cosmonaut", old)
+            self.assertEqual(c.current_view, "c_insights", old)
+        c.current_view = "c_choose_cycle"                             # a session saved on the removed page must still render
+        self.assertNotIn("Performance &amp; Appraisals", c.render())
+        self.assertEqual(c.current_view, "c_insights")
 
     def test_no_cadet_wording_on_any_cosmonaut_or_reviewer_page(self):
         import re
         problems = []
         for uid, views in (("m_b1_1", sorted(StarAppController._COSMONAUT_VIEWS)),
-                           ("m_b2_1", ["c_badge_reviews", "c_requests", "c_choose_cycle", "c_activity"])):
+                           ("m_b2_1", ["c_badge_reviews", "c_requests", "c_activity"])):
             ctrl = StarAppController()
             ctrl.initialize()
             ctrl.handle_event("select_demo_account", uid)

@@ -462,46 +462,22 @@ body::before {
   background: rgba(236, 245, 255, 0.72);
 }
 
-.sf-bar { display: flex; flex-direction: column; gap: 6px; }
-
-.sf-bar .sf-profile,
-.sf-bar .sf-out {
-  height: 44px;
-  box-sizing: border-box;
-  border: 1px solid rgba(157, 183, 213, 0.6);
-  background: rgba(255, 255, 255, 0.9);
-  border-radius: var(--radius-md);
-}
-
-.sf-bar .sf-out {
-  width: 100%;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  color: var(--deep-frozen-midnight);
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-
-.sf-bar .sf-out:hover,
-.sf-bar .sf-out:focus-visible {
-  color: #b91c1c;
-  background: rgba(220, 38, 38, 0.08);
-  border-color: rgba(220, 38, 38, 0.35);
-}
-
+/* ONE container: the name (opens the profile) with the sign-out icon inside it at the right. The collapsed rail shows only the profile icon. */
+.sf-bar { position: relative; display: flex; align-items: center; height: 44px; box-sizing: border-box; overflow: hidden; border: 1px solid rgba(157, 183, 213, 0.6); background: rgba(255, 255, 255, 0.9); border-radius: var(--radius-md); transition: background-color 0.15s ease, border-color 0.15s ease; }
+.sf-bar .sf-profile { flex: 1 1 auto; min-width: 0; height: 100%; border: 0; background: transparent; border-radius: 0; box-shadow: none; }
 .sf-bar .sf-profile .sf-name { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
-
-.app-sidebar:hover .sf-bar,
-.app-sidebar.pinned-expanded .sf-bar { flex-direction: row; align-items: stretch; gap: 8px; }
-
-.app-sidebar:hover .sf-bar .sf-profile,
-.app-sidebar.pinned-expanded .sf-bar .sf-profile { flex: 1 1 auto; min-width: 0; }
+.sf-bar .sf-out { position: absolute; right: 0; top: 0; display: grid; width: 44px; height: 100%; padding: 0; border: 0; background: transparent; place-items: center; color: var(--deep-frozen-midnight); cursor: pointer; opacity: 0; transform: translateX(-4px); pointer-events: none; transition: opacity 0.13s ease, transform 0.13s ease, background-color 0.15s ease, color 0.15s ease; }
+.sf-bar .sf-out:hover, .sf-bar .sf-out:focus-visible { color: #b91c1c; background: rgba(220, 38, 38, 0.08); }
 
 .app-sidebar:hover .sf-bar .sf-out,
-.app-sidebar.pinned-expanded .sf-bar .sf-out { flex: 0 0 44px; width: 44px; }
+.app-sidebar.pinned-expanded .sf-bar .sf-out { opacity: 1; transform: translateX(0); pointer-events: auto; }
+.app-sidebar:hover .sf-bar .sf-name,
+.app-sidebar.pinned-expanded .sf-bar .sf-name { margin-right: 40px; }
 
-.sf-bar .sf-profile.active { color: #ffffff; background: linear-gradient(135deg, #17345C 0%, #071629 100%); border-color: var(--deep-frozen-midnight); }
+.sf-bar:has(.sf-profile.active) { background: linear-gradient(135deg, #17345C 0%, #071629 100%); border-color: var(--deep-frozen-midnight); }
+.sf-bar .sf-profile.active { color: #ffffff; background: transparent; }
+.sf-bar:has(.sf-profile.active) .sf-out { color: #ffffff; }
+.sf-bar:has(.sf-profile.active) .sf-out:hover, .sf-bar:has(.sf-profile.active) .sf-out:focus-visible { color: #fecaca; background: rgba(255, 255, 255, 0.12); }
 
 .user-name {
   font-size: 0.875rem;

@@ -97,8 +97,6 @@ from starapp.views_cosmonaut import (
     render_reviewer_badge_schedule, render_reviewer_badge_review,
     render_reviewer_badge_timeline_modal,
     render_reviewer_project_creator_modal,
-    render_cosmonaut_cycles_view,
-    render_cosmonaut_choose_cycle_view
 )
 
 # Pyodide browser bridge detection
@@ -146,7 +144,6 @@ class StarAppController:
         self.selected_viewer_tab: str = "pdf"
         self.cosmonaut_submission_badge_id: str = "badge_cur_102"
         self.cosmonaut_expanded_badge_id: Optional[str] = None
-        self.reviewer_collapsed_badge_ids: set = set()   # Badge Review Schedule: the badge cards the reviewer has closed (all start open; each toggles on its own)
         self.cosmonaut_results_badge_id: str = "badge_gov_101"
         self.reportee_id: str = ""                          # Direct Reports: the reportee whose goals are open ("" = the first one)
         self.reportee_tab: str = "learning"                 # ... and the open section of that window
@@ -285,7 +282,7 @@ class StarAppController:
     }
     _BU_VIEWS = {"b_ri", "g_cycles", "g_profile"}          # what a BU Head can open (the Guardian pages are read-only for them: the server refuses every Guardian action)
     _COSMONAUT_VIEWS = {
-        "c_choose_cycle", "c_dashboard", "c_roadmap", "c_submission", "c_badge_detail", "c_project", "c_results",
+        "c_dashboard", "c_roadmap", "c_submission", "c_badge_detail", "c_project", "c_results",
         "c_materials", "c_profile", "c_announcements", "c_extensions", "c_activity",
         "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_review", "c_badge_reviews", "c_assessment_detail", "c_cycles", "c_goals", "c_reportees", "c_insights"
     }
@@ -928,7 +925,7 @@ class StarAppController:
         "open_assessment_cosmonaut", "close_assessment_cosmonaut",
         "filter_guardian_allotment", "filter_badge_approval",
         "search_badge_approval", "open_badge_for_review", "open_badge_activity_log", "open_cosmonaut_badge_page", "open_reviewer_badge_review",
-        "toggle_cosmonaut_badge_card", "open_cosmonaut_badge_preview", "toggle_reviewer_badge_expand",
+        "toggle_cosmonaut_badge_card", "open_cosmonaut_badge_preview",
         "filter_cosmo_requests", "search_cosmo_requests", "change_submission_target_badge",
         "change_results_badge", "select_results_marksheet", "open_badge_marksheet", "open_submission_review_page", "change_viewer_tab",
         "open_reviewer_assessment_page",
@@ -1102,7 +1099,6 @@ class StarAppController:
         # --- Authentication Actions ---
         if action == "login":
             self._reset_history()
-            self.reviewer_collapsed_badge_ids = set()
             has_email_or_pwd = isinstance(payload, dict) and (
                 "email" in payload or "password" in payload or bool(payload.get("require_password"))
             )
@@ -1146,7 +1142,6 @@ class StarAppController:
 
         elif action == "select_demo_account":
             self._reset_history()
-            self.reviewer_collapsed_badge_ids = set()
             user_id = payload.get("user_id") if isinstance(payload, dict) else payload
             user = store.get_user_by_id(user_id) if _demo_mode_enabled() else None
             if not user and not _demo_mode_enabled():
@@ -1736,12 +1731,6 @@ class StarAppController:
                 self.current_view = "c_badge_detail"
             self.active_modal = None
 
-        elif action == "toggle_reviewer_badge_expand":
-            b_id = payload if isinstance(payload, str) else (payload.get("badge_id", "") if isinstance(payload, dict) else "")
-            b_id = str(b_id).strip().replace('"', '')
-            if b_id:
-                self.reviewer_collapsed_badge_ids.symmetric_difference_update({b_id})
-
         elif action == "edit_submitted_badge":
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
             badge = store.get_badge(b_id)
@@ -2023,7 +2012,6 @@ class StarAppController:
                 self.cosmonaut_expanded_badge_id = None
                 self.cosmonaut_submission_badge_id = None
                 self.cosmonaut_results_badge_id = None
-                self.reviewer_collapsed_badge_ids = set()
                 self.selected_review_sub_id = None
                 self.assessment_selected_badge_id = None
                 self.assessment_selected_cosmonaut_id = None
@@ -2339,8 +2327,8 @@ class StarAppController:
                 view_id = "c_badge_reviews"  # the Cosmonaut Assessments queue is gone: assessing happens from the Badge Review schedule
             if view_id not in self._COSMONAUT_VIEWS:
                 raise ActionDenied("That page does not exist.")
-            if view_id == "c_cycles":
-                view_id = "c_choose_cycle"  # past cycles & appraisals live on the Choose Cycle page
+            if view_id in ("c_cycles", "c_choose_cycle"):
+                view_id = "c_insights"  # the cycle is chosen on the Dashboard; old links resolve there
             if view_id == "c_insights" and self._is_guardian_user():
                 raise ActionDenied("The Guardian has no Cosmonaut dashboard.")
             if view_id in COSMONAUT_REVIEWER_VIEWS and not is_reviewer_band(getattr(self.current_user, "band", "")):
@@ -2370,7 +2358,7 @@ class StarAppController:
 
         elif action == "toggle_goals_criteria":
             self.goals_criteria_open = not self.goals_criteria_open
-            self._criteria_loc = (self.current_view, self.earning_index_tab)      # opened HERE: only leaving this place closes it
+            self._criteria_loc = (self.current_view, self.earning_index_tab, self.reportee_index_tab)      # opened HERE: only leaving this place closes it
 
         elif action == "open_rating_modal":
             me = self.current_user
@@ -4940,6 +4928,12 @@ if __name__ == "__main__":
         cid = store.get_effective_read_cycle_id()
         cyc = store.get_cycle(cid)
         sel = store.get_user_by_id(self.reportee_id) if self.reportee_id else None
+        panel = ""
+        if sel and self.goals_criteria_open and not (self.reportee_tab == "earning" and self.reportee_index_tab):
+            enr = next((e for e in store.get_cycle_enrollments(cid) if e.user_id == sel.id), None)          # the band the person had IN the cycle on screen
+            band = str(getattr(enr, "band_code", "") or getattr(sel, "band", "")).upper()
+            wts = store.get_kra_weightages().get(band, {"learning": 0, "earning": 0, "contribution": 0})
+            panel = render_band_criteria_panel(band, self._track_code(sel), self.reportee_tab, wts, cycle_slot(getattr(cyc, "start_date", "")))
         return render_direct_reports(
             reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id, cid) if sel else [], store.goal_summary(sel.id, cid) if sel else {},
             self.reportee_tab, cycle_name=getattr(cyc, "name", "") or "", cycle_end=getattr(cyc, "end_date", "") or "",
@@ -4947,7 +4941,7 @@ if __name__ == "__main__":
             query=self.reportee_q, mode=self.reportee_filter, limit=self.reportee_limit, menu_open=self.reportee_menu,
             earning_html=(self._earning_panel_html(sel.id, sel.name, getattr(sel, "band", ""), cid, cyc, "manager") if (sel and self.reportee_tab == "earning") else ""),
             rating_html=(render_rating_controls(rating_context(store, cyc, me.id, sel.id, self._today_ist_iso()), sel.id, sel.name, own=False) if sel else ""),
-            cycle_label=self._cycle_label(cyc))
+            cycle_label=self._cycle_label(cyc), criteria_panel_html=panel)
 
     def _goal_notify(self, recipient_id: str, title: str, message: str):
         if recipient_id == "guardian_1":                                   # the Guardian has no approvals to do
@@ -7022,11 +7016,11 @@ if __name__ == "__main__":
             reset_page_state(page_token)
 
     def _render_workspace_scoped(self, render_source: str, effective_cid: str) -> str:
-        # "Past Cycle & Performance" is part of the Choose Cycle page now; old links / saved sessions still resolve.
+        # old links / saved sessions still resolve: the cycle pages are gone (the Dashboard picks the cycle).
         if self.current_view == "c_assessments":
             self.current_view = "c_badge_reviews"
-        if self.current_view == "c_cycles":
-            self.current_view = "c_choose_cycle"
+        if self.current_view in ("c_cycles", "c_choose_cycle"):
+            self.current_view = "c_insights"
         # Defence in depth: reviewer pages exist only from Band 2 up (a stale session / crafted view id gets Badges).
         if (self.current_view in COSMONAUT_REVIEWER_VIEWS and not self._is_guardian_user()
                 and not is_reviewer_band(getattr(self.current_user, "band", ""))):
@@ -7055,10 +7049,11 @@ if __name__ == "__main__":
         user_notifs = store.get_notifications(self.current_user.id)
         unread_notifs = len([n for n in user_notifs if not n.is_read])
 
-        loc = (self.current_view, self.earning_index_tab)
+        loc = (self.current_view, self.earning_index_tab, self.reportee_index_tab)
         if loc != self._criteria_loc:                      # the band-criteria panel closes whenever the page changes or an index is opened / closed
             self._criteria_loc = loc
             self.goals_criteria_open = False
+            self.reportee_menu = False                     # so does the Direct Reports person menu: a page always opens with it shut
         sidebar_html = ""
         strip_mid_html = ""            # what a page shows at the right of its title line (dropdowns, cycle bar, Set Goals actions)
         main_content_html = ""
@@ -7400,23 +7395,7 @@ if __name__ == "__main__":
             summary = calculate_cosmonaut_score_summary(user_asms)
             leaderboard = calculate_batch_leaderboard(cosmonauts, all_asms)
 
-            if self.current_view == "c_choose_cycle":
-                page_title = "Choose Cycle — StarApp"
-                all_cycles = [c for c in store.get_all_cycles() if getattr(c, "status", "") != "upcoming"]
-                choose_cycle_stats = {}
-                for cyc in all_cycles:
-                    with store.cycle_scope(cyc.id):
-                        u_rows = compute_cycle_candidate_performance(cyc.id, store, users_override=[self.current_user])
-                        if u_rows:
-                            choose_cycle_stats[cyc.id] = u_rows[0]
-                main_content_html = render_cosmonaut_choose_cycle_view(
-                    current_user=self.current_user,
-                    cycles=all_cycles,
-                    selected_cycle=selected_cycle_obj,
-                    cycle_stats=choose_cycle_stats
-                )
-
-            elif self.current_view == "c_dashboard":
+            if self.current_view == "c_dashboard":
                 page_title = f"Cosmonaut Dossier — {self.current_user.name}"
                 recent_anns = store.get_announcements_for_cosmonaut(self.current_user.id)[:3]
                 u_exts = store.get_extensions_for_cosmonaut(self.current_user.id)
@@ -7539,6 +7518,8 @@ if __name__ == "__main__":
             elif self.current_view == "c_reportees":
                 page_title = "Direct Reports"
                 main_content_html = self._render_direct_reports()
+                if not (self.reportee_tab == "earning" and self.reportee_index_tab) and self.reportee_id:      # an opened index is a page of its own: no actions
+                    strip_mid_html = f'<div class="gl-head">{render_goal_actions(render_criteria_toggle(self.goals_criteria_open))}</div>'
 
             elif self.current_view == "c_extensions":
                 page_title = "Deadline Extension Requests"
@@ -7584,8 +7565,7 @@ if __name__ == "__main__":
                     current_user=self.current_user,
                     store=store,
                     badges_map=badges_map,
-                    cosmo_map=cosmo_map,
-                    collapsed_badge_ids=self.reviewer_collapsed_badge_ids
+                    cosmo_map=cosmo_map
                 )
 
             elif self.current_view == "c_assessment_detail":

@@ -168,12 +168,10 @@ def render_cosmonaut_sidebar(
     footer_html = render_sidebar_actions_footer(current_user, "nav_cosmonaut", "c_profile", active_view)
     band_lbl = escape(getattr(current_user, "band", "") or "")
     cyc_name = escape(getattr(selected_cycle, "name", "") or "")
-    # Header: just the band number (same chip as the Guardian sidebar). It also opens the cycle picker, which replaces the
-    # old "C1 / C1-2026 ACTIVE" pill, so switching cycle is still possible.
+    # Header: just the band number, a plain block (the cycle is chosen on the Dashboard).
     header_html = (
         '<div class="sidebar-header">'
-        f'<a class="sidebar-band-chip is-link" role="button" title="Band {band_lbl}{(" · " + cyc_name) if cyc_name else ""} — click to choose a cycle" '
-        "onclick=\"window.StarAppBridge.dispatchAction('nav_cosmonaut', 'c_choose_cycle')\">" + band_lbl + "</a>"
+        f'<span class="sidebar-band-chip" title="Band {band_lbl}{(" · " + cyc_name) if cyc_name else ""}">{band_lbl}</span>'
         '<button type="button" class="sidebar-collapse-btn" style="display:none;" onclick="window.StarAppBridge.toggleSidebar()" aria-hidden="true"></button>'
         "</div>"
     ) if band_lbl else '<div class="sidebar-header is-empty"></div>'
@@ -2668,13 +2666,13 @@ def render_cosmonaut_submission_workspace(
 
             # Initial collapsed card: strictly BAND, code, Allocated Project, hierarchy, and title
             badge_cards.append(f"""
-            <div class="liquid-glass-card badge-card-item collapsed-badge-card{gold_cls}" id="badge-card-{b.id}" data-badge-id="{b.id}" onclick="{open_page_onclick}" role="button" tabindex="0" style="padding:20px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); {card_border_style} display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; cursor:pointer;" onmouseover="this.style.transform='translateY(-2px)';" onmouseout="this.style.transform='none';">
+            <div class="liquid-glass-card badge-card-item collapsed-badge-card{gold_cls}" id="badge-card-{b.id}" data-badge-id="{b.id}" onclick="{open_page_onclick}" role="button" tabindex="0" style="padding:18.8px; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); {card_border_style} display:flex; flex-direction:column; justify-content:space-between; transition:transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; cursor:pointer;" onmouseover="this.style.transform='translateY(-2px)';" onmouseout="this.style.transform='none';">
                 <div>
                     <!-- Badge name first (left), status chip on the top-right -->
-                    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px;">
-                        <div style="display:flex; align-items:center; gap:11px; flex:1 1 0; min-width:0;">
-                            {f'<span class="gold-medal" style="flex-shrink:0;" title="Badge earned">{get_icon("award", 22)}</span>' if is_earned else ''}
-                            <div role="heading" aria-level="3" style="font-size:1.35rem; font-weight:800; color:var(--frost-navy); margin:0; letter-spacing:-0.3px; line-height:1.25; min-width:0;">
+                    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:11px;">
+                        <div style="display:flex; align-items:center; gap:10px; flex:1 1 0; min-width:0;">
+                            {f'<span class="gold-medal" style="flex-shrink:0;" title="Badge earned">{get_icon("award", 21)}</span>' if is_earned else ''}
+                            <div role="heading" aria-level="3" style="font-size:1.269rem; font-weight:800; color:var(--frost-navy); margin:0; letter-spacing:-0.3px; line-height:1.25; min-width:0;">
                                 {b_title}
                             </div>
                         </div>
@@ -2685,12 +2683,12 @@ def render_cosmonaut_submission_workspace(
                 </div>
 
                 <!-- Navigation to Dedicated Badge Detail Page -->
-                <div style="margin-top:18px; padding-top:11px; border-top:1px dashed var(--icy-steel-30); display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <button type="button" class="btn-metal btn-sm" onclick="{open_btn_onclick}" style="font-weight:800; font-size:0.65rem; padding:4.5px 12.5px; display:inline-flex; align-items:center; gap:5px; {btn_color_style}">
+                <div style="margin-top:17px; padding-top:10px; border-top:1px dashed var(--icy-steel-30); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <button type="button" class="btn-metal btn-sm" onclick="{open_btn_onclick}" style="font-weight:800; font-size:0.611rem; padding:4.2px 11.8px; display:inline-flex; align-items:center; gap:5px; {btn_color_style}">
                         <span>{action_btn_txt}</span>
                         <span>&rarr;</span>
                     </button>
-                    <span style="font-size:0.625rem; color:var(--frost-navy-50); font-weight:700; background:rgba(23,52,92,0.06); padding:4px 8px; border-radius:10px;">Open Page &rarr;</span>
+                    <span style="font-size:0.588rem; color:var(--frost-navy-50); font-weight:700; background:rgba(23,52,92,0.06); padding:3.8px 7.5px; border-radius:10px;">Open Page &rarr;</span>
                 </div>
             </div>
             """)
@@ -3942,7 +3940,7 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
 def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]], selected: Optional[Any], goals: List[Dict[str, Any]], summary: Dict[str, Any],
                           active_tab: str = "learning", cycle_name: str = "", cycle_end: str = "", editable: bool = True, manager_id: str = "",
                           query: str = "", mode: str = "all", limit: int = 15, rating_html: str = "", menu_open: bool = False, earning_html: str = "",
-                          cycle_label: str = "") -> str:
+                          cycle_label: str = "", criteria_panel_html: str = "") -> str:
     """
     Direct Reports (B2-B6, and the Guardian for B6 / unmapped people): pick a reportee on the left; their goals open in the window on the right,
     where the manager monitors, approves / rejects new goals, and evaluates (accept = 10 points / return) what was submitted.
@@ -4084,7 +4082,10 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
     <div class="dr-page">
         <h2 class="gl-page-title">Direct Reports</h2>
         <div class="dr-layout">{bar}
-            {window}
+            <div class="gl-split{" is-split" if criteria_panel_html and window else ""}">
+                <div class="gl-split-main">{window}</div>
+                {f'<aside class="gl-split-side" aria-label="Band criteria">{criteria_panel_html}</aside>' if criteria_panel_html and window else ""}
+            </div>
         </div>
     </div>
     """
@@ -4859,13 +4860,13 @@ def render_cosmonaut_review_requests(
                     u = store.get_user_by_id(cid)
                     names.append(u.name if u else cid)
                 people = "".join(
-                    f'<span class="inv-person"><span class="inv-av">{get_icon("user", 12)}</span>{escape(n)}</span>' for n in names[:3]
-                ) + (f'<span class="inv-person is-more">+{len(names) - 3} more</span>' if len(names) > 3 else "")
+                    f'<span class="inv-person"><span class="inv-av">{get_icon("user", 12)}</span>{escape(n)}</span>' for n in names
+                )
                 people_block = f"""
-                <div class="inv-block">
-                    <div class="inv-lbl">{get_icon("users", 14)} Mapped Cosmonauts <span class="inv-count">{len(names)}</span></div>
-                    <div class="inv-people">{people}</div>
-                </div>"""
+                <details class="inv-map">
+                    <summary class="inv-map-btn">{get_icon("users", 14)}<span>Mapped Cosmonauts</span><span class="inv-count">{len(names)}</span></summary>
+                    <div class="inv-pop inv-people">{people}</div>
+                </details>"""
         win_start, win_end = format_short_date(dates[0]) if dates else "", format_short_date(dates[-1]) if dates else ""
         if win_start and win_end and win_start != win_end:
             window_html = f'<span class="inv-dates">{escape(win_start)} <span class="inv-arrow">&rarr;</span> {escape(win_end)}</span><span class="inv-pill">{len(dates)} working day{"" if len(dates) == 1 else "s"}</span>'
@@ -4874,6 +4875,7 @@ def render_cosmonaut_review_requests(
         else:
             window_html = '<span class="inv-dates is-muted">Schedule pending</span>'
 
+        day_chips = ('<div class="inv-pop-days">' + "".join(f'<span class="inv-day">{escape(format_short_date(d))}</span>' for d in dates) + "</div>") if len(dates) > 1 else ""
         m_req_cards.append(f"""
         <div class="inv-card {card_cls}">
             <div class="inv-head">
@@ -4887,10 +4889,14 @@ def render_cosmonaut_review_requests(
                 </div>
             </div>
             <div class="inv-body">
-                <div class="inv-block">
-                    <div class="inv-lbl">{get_icon("calendar", 14)} Review window</div>
-                    <div class="inv-window">{window_html}</div>
-                </div>{people_block}
+                <details class="inv-map is-first">
+                    <summary class="inv-map-btn">{get_icon("calendar", 14)}<span>Timeline</span></summary>
+                    <div class="inv-pop inv-window" aria-label="Review window">
+                        <div class="inv-pop-title">Review window</div>
+                        <div class="inv-pop-row">{window_html}</div>
+                        {day_chips}
+                    </div>
+                </details>{people_block}
             </div>
             <div class="inv-actions">
                 {action_btns}
@@ -5209,8 +5215,7 @@ def render_reviewer_badge_schedule(
     current_user: User,
     store: Any,
     badges_map: Optional[Dict[str, Badge]] = None,
-    cosmo_map: Optional[Dict[str, User]] = None,
-    collapsed_badge_ids: Optional[set] = None
+    cosmo_map: Optional[Dict[str, User]] = None
 ) -> str:
     """
     Renders the Reviewer Badge Review Schedule Workspace.
@@ -5476,7 +5481,6 @@ def render_reviewer_badge_schedule(
         num_cadets = len(cadets_list)
         badge_obj = bg.get("badge")
 
-        is_expanded = b_id not in (collapsed_badge_ids or ())
 
         b_prompt = store.get_reviewer_project_prompts(badge_id=b_id, reviewer_id=current_user.id) if store else []
 
@@ -5543,33 +5547,32 @@ def render_reviewer_badge_schedule(
                 own_schedule = (f'<div class="rv-sub-line"><span class="rv-sub-lbl">Window</span> {escape(_nice_window_label(r_date))}</div>'
                                 f'<div class="rv-sub-line"><span class="rv-sub-lbl">Deadline</span> <b class="rv-red">{escape(format_short_date(deadline) or deadline)}</b></div>')
 
+            node_st = "accepted" if earned_row else ("returned" if sub and getattr(sub, "status", "") in ("retake_required", "resubmission_requested") else ("in_review" if sub else "pending"))
+            detail_bits = "".join(x for x in (proj_line, eval_line, own_schedule) if x)
             cadet_branches.append(f"""
-                <div class="asm-tree-cosmo-branch">
-                    <span class="asm-elbow" aria-hidden="true"></span>
-                    <div class="asm-cosmonaut-card is-static is-wide">
-                        <div class="asm-cosmo-identity">
-                            <span class="asm-cosmo-avatar rv-avatar">{get_icon("user", 16)}</span>
-                            <div style="min-width:0;">
-                                <div class="asm-cosmo-name">{escape(c_name)}</div>
-                                <div class="asm-cosmo-chip-row">
-                                    <span class="asm-cosmo-chip is-band">Band {escape(c_band)}</span>
-                                    <span class="asm-cosmo-chip">{escape(c_track)}</span>
-                                </div>
+                <div class="ctb-node is-{node_st}">
+                    <span class="ctb-elb" aria-hidden="true"></span>
+                    <details class="ctb-card is-{node_st}">
+                        <summary class="ctb-line">
+                            <span class="ctb-t">{escape(c_name)}</span>
+                            <span class="ctb-r">{status_pill}
+                                <span class="rv-line-acts">
+                                    <button type="button" class="btn-secondary btn-sm rv-act" onclick="window.StarAppBridge.dispatchAction('open_reviewer_badge_timeline_modal', '{escape(b_id)}')">
+                                        {get_icon("calendar", 13)}<span>Timeline</span>
+                                    </button>
+                                    {action_btn}
+                                </span>
+                                <span class="lgl-chev">{get_icon("chevron_down", 16)}</span>
+                            </span>
+                        </summary>
+                        <div class="ctb-det">
+                            <div class="asm-cosmo-chip-row">
+                                <span class="asm-cosmo-chip is-band">Band {escape(c_band)}</span>
+                                <span class="asm-cosmo-chip">{escape(c_track)}</span>
                             </div>
+                            {detail_bits}
                         </div>
-                        <div class="asm-cosmo-progress">
-                            <div>{status_pill}</div>
-                            {proj_line}
-                            {eval_line}
-                            {own_schedule}
-                        </div>
-                        <div class="asm-cosmo-action">
-                            <button type="button" class="btn-secondary btn-sm rv-act" onclick="window.StarAppBridge.dispatchAction('open_reviewer_badge_timeline_modal', '{escape(b_id)}')">
-                                {get_icon("calendar", 13)}<span>Timeline</span>
-                            </button>
-                            {action_btn}
-                        </div>
-                    </div>
+                    </details>
                 </div>""")
 
         n_pending_projects = num_cadets - n_project_sent
@@ -5592,31 +5595,32 @@ def render_reviewer_badge_schedule(
             f'<button type="button" class="btn-metal btn-sm rv-create" onclick="window.StarAppBridge.dispatchAction(\'open_create_reviewer_project_modal\', \'{escape(b_id)}\')">'
             f'{create_ico}<span>{create_label}</span></button>')
 
-        tree_html = (
-            f'<div class="rv-tree"><div class="asm-tree-cosmo-list">{"".join(cadet_branches)}</div></div>'
-            if is_expanded else ""
-        )
+        n_earned = sum(1 for i in cadets_list if i.get("_done"))
+        pct = round(n_earned * 100 / num_cadets) if num_cadets else 0
+        tree_html = f'<div class="rv-tree ctb-tree">{"".join(cadet_branches)}</div>'
         title_dom_id = f"rv-title-{escape(b_id)}"
+        mapped_txt = f"{num_cadets} mapped cosmonaut{'s' if num_cadets != 1 else ''}"
 
         (completed_cards_html if group_done else upcoming_cards_html).append(f"""
         <div class="rv-badge-card">
-            <div class="rv-badge-head">
-                <div class="rv-badge-id">
-                    <button type="button" class="rv-arrow" aria-expanded="{"true" if is_expanded else "false"}" aria-labelledby="{title_dom_id}" title="{"Hide" if is_expanded else "Show"} mapped cosmonauts"
-                            onclick="window.StarAppBridge.dispatchAction('toggle_reviewer_badge_expand', '{escape(b_id)}')">{get_icon("chevron_down", 18)}</button>
-                    <div class="rv-badge-title" id="{title_dom_id}" role="heading" aria-level="3">{escape(bg["badge_title"])}</div>
-                </div>
-                <div class="rv-badge-facts">
-                    <div class="rv-fact"><div class="rv-fact-lbl">Review window</div><div class="rv-fact-val">{escape(_nice_window_label(bg["review_date"]))}</div></div>
-                    <div class="rv-fact"><div class="rv-fact-lbl">Submission deadline</div><div class="rv-fact-val rv-red">{escape(format_short_date(bg["deadline"]) or bg["deadline"])}</div></div>
-                    {window_cell}
-                </div>
-                <div class="rv-badge-actions">
+            <details class="ctb-sec rv-sec">
+                <summary class="ctb-sh">
+                    <span class="lgl-pw">{get_icon("award", 22)}</span>
+                    <span class="ctb-name" id="{title_dom_id}" role="heading" aria-level="3">{escape(bg["badge_title"])}</span>
+                    <span class="lgl-prog{" is-all" if group_done else ""}" title="{n_earned} of {num_cadets} badges earned"><b>{mapped_txt}</b><span class="ctb-sv">{n_earned} earned</span>
+                        <span class="lgl-pbar" aria-hidden="true"><i style="width:{pct}%"></i></span></span>
                     {create_btn_html}
-                    <span class="rv-mapped">{get_icon("users", 14)}<span>{num_cadets} mapped cosmonaut{'s' if num_cadets != 1 else ''}</span></span>
+                    <span class="lgl-chev">{get_icon("chevron_down", 16)}</span>
+                </summary>
+                <div class="ctb-body">
+                    <div class="rv-badge-facts rv-sec-facts">
+                        <div class="rv-fact"><div class="rv-fact-lbl">Review window</div><div class="rv-fact-val">{escape(_nice_window_label(bg["review_date"]))}</div></div>
+                        <div class="rv-fact"><div class="rv-fact-lbl">Submission deadline</div><div class="rv-fact-val rv-red">{escape(format_short_date(bg["deadline"]) or bg["deadline"])}</div></div>
+                        {window_cell}
+                    </div>
+                    {tree_html}
                 </div>
-            </div>
-            {tree_html}
+            </details>
         </div>
         """)
 
@@ -6436,255 +6440,3 @@ def render_reviewer_project_creator_modal(badge: Optional[Badge], current_user: 
         </form>
     </div>
     """
-
-
-def render_cosmonaut_appraisal_cards(
-    selected_cycle: Any,
-    user_perf_per_cycle: List[Dict[str, Any]]
-) -> str:
-    """Per-cycle appraisal cards (dual-role performance, tier, compensation) shown on the Choose Cycle page."""
-    cards = []
-    for entry in user_perf_per_cycle:
-        cyc = entry["cycle"]
-        row = entry["row"]
-        is_sel = (selected_cycle and cyc.id == selected_cycle.id)
-        border_style = "border:2px solid var(--deep-frozen-midnight);" if is_sel else "border:1px solid var(--icy-steel-50);"
-        st_lbl = (cyc.status or "active").upper()
-        st_pill = (
-            '<span style="background:rgba(16,185,129,0.14); color:#047857; padding:3px 9px; border-radius:999px; font-size:0.65625rem; font-weight:800;">ACTIVE CYCLE</span>'
-            if cyc.status == "active" else
-            f'<span style="background:rgba(100,116,139,0.14); color:#334155; padding:3px 9px; border-radius:999px; font-size:0.65625rem; font-weight:800;">{escape(st_lbl)}</span>'
-        )
-        sal_html = ""
-        if row.get("base_salary", 0) > 0:
-            sal_html = f'<div style="font-size:0.75rem; color:#047857; margin-top:4px;">Compensation Update: {row["base_salary"]:,.0f} &rarr; <strong>{row["new_salary"]:,.0f}</strong> (+{row["approved_hike_pct"]:.1f}%)</div>'
-        elif row.get("approved_hike_pct", 0) > 0:
-            sal_html = f'<div style="font-size:0.75rem; color:#047857; margin-top:4px;">Recommended Hike: <strong>+{row["approved_hike_pct"]:.1f}%</strong></div>'
-
-        promo_html = f'<span style="background:rgba(79,70,229,0.12); color:#4F46E5; padding:2px 8px; border-radius:4px; font-size:0.6875rem; font-weight:800;">Promotion Rec: Band {escape(row["recommended_promotion_band"])}</span>' if row.get("recommended_promotion_band") else ""
-
-        cards.append(f"""
-        <div class="liquid-glass-card" style="padding:18px 22px; margin-bottom:16px; {border_style}">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding-bottom:12px; border-bottom:1px solid var(--icy-steel-30); margin-bottom:14px;">
-                <div>
-                    <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
-                        <span style="font-family:var(--font-family-mono); font-size:0.6875rem; font-weight:800; background:var(--deep-frozen-midnight); color:#fff; padding:2px 8px; border-radius:var(--radius-xs);">{escape(cyc.code)}</span>
-                        <span style="font-size:0.75rem; color:var(--frost-navy-50); font-weight:700;">{escape(cyc.start_date)} &rarr; {escape(cyc.end_date)}</span>
-                        {st_pill}
-                    </div>
-                    <h3 style="margin:0; font-size:1.2rem; font-weight:800; color:var(--frost-navy);">{escape(cyc.name)}</h3>
-                </div>
-                <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                    <div style="text-align:right;">
-                        <div style="font-family:var(--font-family-mono); font-size:1.35rem; font-weight:900; color:var(--deep-frozen-midnight);">{row["composite_score"]:.1f} / 100</div>
-                        <div style="font-size:0.71875rem; font-weight:800; color:var(--frost-navy-50);">{escape(row["performance_tier"])}</div>
-                    </div>
-                </div>
-            </div>
-
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap:14px;">
-                <div style="padding:12px 14px; border-radius:var(--radius-sm); background:rgba(234,244,255,0.6); border:1px solid var(--icy-steel-30);">
-                    <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:var(--deep-frozen-midnight); margin-bottom:6px;">🎓 My Cosmonaut Performance</div>
-                    <div style="font-size:0.78125rem; color:var(--frost-navy); line-height:1.6;">
-                        <div>Badges Earned: <strong>{row["badges_earned"]} / {row["badges_assigned"]}</strong> ({row["cosmo_completion_pct"]}%)</div>
-                        <div>Average Score: <strong>{row["avg_marks"]} / 50</strong> ({row["avg_percentage"]}%)</div>
-                        <div>First-Attempt Passes: <strong>{row["first_attempt_passes"]}</strong> &bull; Cosmonaut Index: <strong>{row["cosmo_score"]}%</strong></div>
-                    </div>
-                </div>
-                <div style="padding:12px 14px; border-radius:var(--radius-sm); background:rgba(240,253,250,0.75); border:1px solid rgba(13,148,136,0.28);">
-                    <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; color:#0F766E; margin-bottom:6px;">⚖️ My Reviewer Performance</div>
-                    <div style="font-size:0.78125rem; color:var(--frost-navy); line-height:1.6;">
-                        <div>Badge Proposals Reviewed: <strong>{row["badge_reviews_completed"]} / {row["badge_reviews_assigned"]}</strong></div>
-                        <div>Projects Released: <strong>{row["projects_released"]}</strong> &bull; Cadet Grades Submitted: <strong>{row["submissions_graded"]} / {row["submissions_assigned_to_review"]}</strong></div>
-                        <div>Reviewer Index: <strong>{row["reviewer_score"]}%</strong></div>
-                    </div>
-                </div>
-            </div>
-
-            <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <div>
-                    {promo_html}
-                    {sal_html}
-                    {f'<div style="font-size:0.75rem; color:var(--frost-navy-75); margin-top:4px;"><strong>Guardian Remarks:</strong> {escape(row["guardian_remarks"])}</div>' if row.get("guardian_remarks") else ""}
-                </div>
-                <span style="font-size:0.6875rem; font-weight:800; color:var(--frost-navy-50); text-transform:uppercase;">Appraisal Status: {escape(row["status"])}</span>
-            </div>
-        </div>
-        """)
-
-    return "".join(cards) if cards else '<div class="liquid-glass-card" style="padding:36px; text-align:center; color:var(--frost-navy-50);">No cycles recorded yet.</div>'
-
-
-def render_cosmonaut_cycles_view(
-    current_user: User,
-    cycles: List[Any],
-    selected_cycle: Any,
-    user_perf_per_cycle: List[Dict[str, Any]]
-) -> str:
-    """Compatibility wrapper: the old 'Past Cycle & Performance' page is now part of Choose Cycle."""
-    return f"""
-    <div>
-        <h2 style="font-size:1.4rem; font-weight:800; color:var(--frost-navy); margin:0 0 16px 0;">Performance &amp; Appraisals</h2>
-        {render_cosmonaut_appraisal_cards(selected_cycle, user_perf_per_cycle)}
-    </div>
-    """
-
-
-def _fmt_cosmo_cycle_window(start_iso: str, end_iso: str) -> str:
-    """Formats ISO start/end dates into compact readable date ranges."""
-    import datetime as _dt
-    try:
-        s = _dt.date.fromisoformat((start_iso or "")[:10])
-        e = _dt.date.fromisoformat((end_iso or "")[:10])
-        if s.year == e.year:
-            return f"{s.strftime('%b %d')} \u2013 {e.strftime('%b %d, %Y')}"
-        return f"{s.strftime('%b %d, %Y')} \u2013 {e.strftime('%b %d, %Y')}"
-    except Exception:
-        return f"{start_iso} \u2013 {end_iso}" if (start_iso or end_iso) else "Unscheduled"
-
-
-def render_cosmonaut_choose_cycle_view(
-    current_user: User,
-    cycles: List[Any],
-    selected_cycle: Any,
-    cycle_stats: Optional[Dict[str, Dict[str, Any]]] = None
-) -> str:
-    """Renders compact, responsive Performance Cycle selector for Cosmonauts and Reviewers."""
-    sel_id = getattr(selected_cycle, "id", "cycle_1") if selected_cycle else "cycle_1"
-    sel_name = getattr(selected_cycle, "name", "Cycle 1") if selected_cycle else "Cycle 1"
-    sel_window = _fmt_cosmo_cycle_window(
-        getattr(selected_cycle, "start_date", "") if selected_cycle else "",
-        getattr(selected_cycle, "end_date", "") if selected_cycle else "",
-    )
-
-    u_band = getattr(current_user, "band", "")
-    is_reviewer = (u_band in ("B2", "B3", "B4", "B5", "B6")) or current_user.has_role("badge_reviewer")
-    cal_svg = get_icon("calendar", 14)
-    stats_map = cycle_stats or {}
-
-    cycle_cards = []
-    for cyc in cycles:
-        is_sel = (cyc.id == sel_id)
-        st_raw = (getattr(cyc, "status", "active") or "active").lower()
-        st_label = "Active" if st_raw == "active" else ("Evaluating" if st_raw == "evaluating" else "Closed")
-        st_pill_cls = "status-active" if st_raw == "active" else ("status-pending" if st_raw == "evaluating" else "status-locked")
-        cyc_window = _fmt_cosmo_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
-        row = stats_map.get(cyc.id) or {}
-
-        earned = int(row.get("badges_earned", 0) or 0)
-        assigned = int(row.get("badges_assigned", 0) or 0)
-        avg_marks = float(row.get("avg_marks", 0) or 0)
-        comp_pct = max(0.0, min(100.0, float(row.get("cosmo_completion_pct", 0) or 0)))
-        marks_str = f"{avg_marks:.1f} / 50" if avg_marks > 0 else "No scores"
-
-        sub_graded = int(row.get("submissions_graded", 0) or 0)
-        sub_assigned = int(row.get("submissions_assigned_to_review", 0) or 0)
-        prop_done = int(row.get("badge_reviews_completed", 0) or 0)
-        prop_assigned = int(row.get("badge_reviews_assigned", 0) or 0)
-        comp_score = float(row.get("composite_score", 0) or 0)
-        perf_tier = row.get("performance_tier") or ("In Progress" if st_raw == "active" else "Closed")
-
-        rev_metric_box = ""
-        if is_reviewer or (sub_assigned + prop_assigned) > 0:
-            rev_metric_box = f"""
-            <div class="cosmo-cycle-metric-box">
-                <span class="cosmo-cycle-metric-k">Reviews</span>
-                <span class="cosmo-cycle-metric-v">{sub_graded}/{sub_assigned} Graded</span>
-                <span class="cosmo-cycle-metric-sub">{prop_done}/{prop_assigned} Proposals</span>
-            </div>
-            """
-
-        card_cls = "liquid-glass-card interactive cosmo-cycle-card is-selected" if is_sel else "liquid-glass-card interactive cosmo-cycle-card"
-        action_chip = (
-            '<span class="cosmo-cycle-selected-pill">Selected</span>'
-            if is_sel else
-            '<span class="cosmo-cycle-switch-pill">Select Cycle &rarr;</span>'
-        )
-
-        cycle_cards.append(f"""
-        <div class="{card_cls}" onclick="window.StarAppBridge.dispatchAction('select_cycle', '{escape(cyc.id)}')">
-            <div class="cosmo-cycle-card-head">
-                <div style="min-width:0;">
-                    <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:5px;">
-                        <span class="cosmo-cycle-code">{escape(cyc.code)}</span>
-                        <span class="cosmo-cycle-date-chip">{cal_svg}<span>{escape(cyc_window)}</span></span>
-                    </div>
-                    <h3 class="cosmo-cycle-card-title">{escape(cyc.name)}</h3>
-                </div>
-                <span class="status-pill {st_pill_cls}" style="font-size:0.6875rem; flex-shrink:0;">{st_label}</span>
-            </div>
-
-            <div class="cosmo-cycle-metrics">
-                <div class="cosmo-cycle-metric-box">
-                    <span class="cosmo-cycle-metric-k">Badges</span>
-                    <span class="cosmo-cycle-metric-v">{earned} / {assigned}</span>
-                    <div class="cycle-meter-track" style="margin-top:4px;">
-                        <div class="cycle-meter-fill emerald" style="width:{comp_pct:.0f}%;"></div>
-                    </div>
-                    <span class="cosmo-cycle-metric-sub">{marks_str}</span>
-                </div>
-                {rev_metric_box}
-                <div class="cosmo-cycle-metric-box">
-                    <span class="cosmo-cycle-metric-k">Standing</span>
-                    <span class="cosmo-cycle-metric-v">{comp_score:.1f} / 100</span>
-                    <span class="cosmo-cycle-metric-sub">{escape(perf_tier)}</span>
-                </div>
-            </div>
-
-            <div class="cosmo-cycle-foot">
-                <span style="font-size:0.71875rem; font-weight:700; color:var(--frost-navy-50);">{escape(st_label)} Cycle</span>
-                {action_chip}
-            </div>
-        </div>
-        """)
-
-    # Past cycles & appraisals now live on this page (the separate sidebar item was removed).
-    appraisal_rows = [{"cycle": c, "row": stats_map[c.id]} for c in cycles if c.id in stats_map]
-    appraisal_section = ""
-    if appraisal_rows:
-        appraisal_section = f"""
-        <h3 style="display:flex; align-items:center; gap:8px; font-size:1.1rem; font-weight:800; color:var(--frost-navy); margin:26px 0 14px 0;">
-            {get_icon("analytics", 18)}<span>Performance &amp; Appraisals</span>
-        </h3>
-        {render_cosmonaut_appraisal_cards(selected_cycle, appraisal_rows)}
-        """
-
-    rev_quick_btn = (
-        """
-        <button type="button" class="btn-secondary btn-sm" style="font-weight:700; padding:0 12px;"
-                onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', 'c_badge_reviews')">
-            Badge Reviews &rarr;
-        </button>
-        <button type="button" class="btn-secondary btn-sm" style="font-weight:700; padding:0 12px;"
-                onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', 'c_requests')">
-            Review Requests &rarr;
-        </button>
-        """
-        if is_reviewer else ""
-    )
-
-    return f"""
-    <div class="cosmo-cycle-container">
-        <div class="liquid-glass-card cosmo-cycle-hero">
-            <div class="cosmo-cycle-hero-left">
-                <h2 class="cosmo-cycle-hero-title">Performance Cycles</h2>
-                <span class="cycle-window-chip">{cal_svg}<span>{escape(sel_name)} &middot; {escape(sel_window)}</span></span>
-            </div>
-            <div class="cosmo-cycle-hero-actions">
-                {rev_quick_btn}
-                <button type="button" class="btn-metal btn-sm" style="font-weight:800; padding:0 14px;"
-                        onclick="window.StarAppBridge.dispatchAction('nav_cosmonaut', 'c_submission')">
-                    Open Badges &rarr;
-                </button>
-            </div>
-        </div>
-
-        <div class="cosmo-cycle-grid">
-            {"".join(cycle_cards) if cycle_cards else '<div class="liquid-glass-card" style="padding:28px; text-align:center;">No performance cycles available yet.</div>'}
-        </div>
-        {appraisal_section}
-    </div>
-    """
-
-
-

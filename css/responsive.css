@@ -423,9 +423,8 @@ div[style*="min-width:300px"] {
   .app-sidebar .nav-link span { opacity: 1 !important; transform: none !important; pointer-events: auto; }
   .app-sidebar .sidebar-brand-name { opacity: 1 !important; }
   .app-sidebar .nav-badge { opacity: 1; }
-  .app-sidebar .sf-bar { flex-direction: row; align-items: stretch; gap: 8px; }
-  .app-sidebar .sf-bar .sf-profile { flex: 1 1 auto; min-width: 0; }
-  .app-sidebar .sf-bar .sf-out { flex: 0 0 44px; width: 44px; }
+  .app-sidebar .sf-bar .sf-out { opacity: 1; transform: none; pointer-events: auto; }
+  .app-sidebar .sf-bar .sf-name { margin-right: 40px; }
 
   .modal-backdrop { padding: 8px; align-items: flex-start; }
   .modal-dialog { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }

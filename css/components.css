@@ -2208,13 +2208,6 @@
 }
 
 .rv-badge-id { display: flex; align-items: center; gap: 12px; min-width: 0; }
-/* the arrow opens / closes only its own card; the card's tree stays open until the arrow is pressed again */
-.rv-arrow { flex: 0 0 auto; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 12px; border: 1px solid rgba(157, 183, 213, 0.7); background: #ffffff; color: var(--frost-navy); cursor: pointer; transition: background 0.18s ease-out, border-color 0.18s ease-out, box-shadow 0.18s ease-out; }
-.rv-arrow:hover { background: #eaf4ff; border-color: #9db7d5; box-shadow: 0 2px 8px rgba(23, 52, 92, 0.12); }
-.rv-arrow:focus-visible { outline: 2px solid var(--frost-navy); outline-offset: 2px; }
-.rv-arrow svg { transition: transform 0.2s ease-out; }
-.rv-arrow[aria-expanded="true"] svg { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) { .rv-arrow, .rv-arrow svg { transition: none; } }
 .rv-badge-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .rv-badge-title { font-size: 1.5rem; font-weight: 800; line-height: 1.2; letter-spacing: -0.2px; overflow-wrap: anywhere; }
 
@@ -3036,10 +3029,34 @@
 }
 
 .inv-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 14px;
 }
+
+.inv-map { position: relative; }
+.inv-map:not(.is-first) .inv-pop { left: auto; right: 0; }
+.inv-map-btn {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer; list-style: none;
+  padding: 5px 6px 5px 12px; border-radius: 999px; font-size: 0.78125rem; font-weight: 800;
+  color: var(--frost-navy); background: #ffffff; border: 1.5px solid var(--icy-steel-50);
+  transition: background 0.2s ease-out, border-color 0.2s ease-out;
+}
+.inv-map-btn::-webkit-details-marker { display: none; }
+.inv-map-btn:hover, .inv-map[open] > .inv-map-btn { background: #EAF4FF; border-color: var(--deep-frozen-midnight); }
+.inv-map-btn:focus-visible { outline: 2px solid var(--deep-frozen-midnight); outline-offset: 2px; }
+.inv-map .inv-pop {
+  position: absolute; left: 0; top: calc(100% + 8px); z-index: 20; width: max-content; max-width: min(340px, 80vw);
+  padding: 12px; border-radius: var(--radius-md); background: #ffffff; border: 1.5px solid var(--icy-steel-50);
+  box-shadow: 0 14px 32px rgba(7, 22, 41, 0.18);
+}
+.inv-card:has(.inv-map[open]) { position: relative; z-index: 6; }
+.inv-pop-title { font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: var(--frost-navy); opacity: 0.7; margin-bottom: 6px; }
+.inv-pop-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.inv-pop-days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(157, 183, 213, 0.4); }
+.inv-day { padding: 3px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; color: var(--frost-navy); background: #EAF4FF; border: 1px solid rgba(157, 183, 213, 0.7); }
 
 .inv-block {
   display: flex;
@@ -11904,3 +11921,20 @@ button.pi-cc:hover { transform: translateY(-1px); box-shadow: 0 8px 16px rgba(11
   .cycle-year-pick { margin-left: 0; flex-shrink: 1; min-width: 0; max-width: 100%; }
   .cycle-year-pick .liquid-select-wrapper { min-width: 0; flex: 1 1 auto; }
 }
+
+/* Badge Review Schedule: badge section > cosmonaut line > details, on the same accordion tree as the goal pages. */
+.rv-sec .rv-badge-facts { margin-bottom: 16px; }
+.rv-sec .rv-tree { padding: 0 0 0 var(--gap); border: 0; }
+.rv-sec .ctb-sh .rv-create { flex-shrink: 0; white-space: nowrap; }
+.rv-sec .ctb-sh .ctb-name { flex: 1 1 auto; overflow-wrap: anywhere; }
+.rv-line-acts { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.rv-sec .ctb-line .rv-pill { max-width: 260px; }
+.rv-sec .ctb-det .asm-cosmo-chip-row { margin-bottom: 2px; }
+@media (max-width: 720px) {
+  .rv-sec .ctb-sh .lgl-prog { margin-left: 0; }
+  .rv-sec .ctb-line .rv-pill { max-width: 100%; }
+  .rv-sec .rv-badge-facts { flex-direction: column; }
+  .rv-sec .rv-fact + .rv-fact { border-left: 0; border-top: 1px solid rgba(157, 183, 213, 0.45); }
+}
+.cosmo-cycle-card-head > div:first-child { display: grid; gap: 8px; }
+.cosmo-cycle-tags { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }

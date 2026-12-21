@@ -461,6 +461,37 @@ class TestDirectReportsAtScale(GoalCase):
         m.render()
         self.assertNotIn('class="dr-menu"', m.last_rendered_regions["mainContentHtml"])
 
+    def test_menu_is_shut_after_leaving_and_returning(self):
+        m = _login(MGR)
+        m.handle_event("nav_cosmonaut", "c_reportees")
+        m.handle_event("toggle_reportee_menu", "open")
+        m.render()
+        m.handle_event("nav_cosmonaut", "c_goals")
+        m.render()
+        m.handle_event("nav_cosmonaut", "c_reportees")
+        m.render()
+        self.assertNotIn('class="dr-menu"', m.last_rendered_regions["mainContentHtml"])
+
+    def test_band_criteria_follows_the_selected_reportee_and_tab(self):
+        m = _login(MGR)
+        m.handle_event("nav_cosmonaut", "c_reportees")
+        m.render()
+        self.assertIn("Band criteria", m.last_rendered_regions["topbarHtml"])           # the button sits on the title line
+        self.assertNotIn("bc-panel", m.last_rendered_regions["mainContentHtml"])
+        m.handle_event("toggle_goals_criteria", "{}")
+        m.handle_event("select_reportee", self.people[0].id)
+        m.render()
+        h = m.last_rendered_regions["mainContentHtml"]
+        self.assertIn("gl-split-side", h)
+        self.assertIn(f"{str(self.people[0].band).upper()} &middot;", h)               # that person's band
+        m.handle_event("select_reportee_tab", "contribution")
+        m.render()
+        self.assertIn("gl-split-side", m.last_rendered_regions["mainContentHtml"])
+        m.handle_event("nav_cosmonaut", "c_goals")
+        m.handle_event("nav_cosmonaut", "c_reportees")
+        m.render()
+        self.assertNotIn("gl-split-side", m.last_rendered_regions["mainContentHtml"])  # leaving the page closes it
+
     def test_needs_attention_come_first_and_the_list_is_paged(self):
         late = sorted(self.people, key=lambda u: u.name.lower())[-1]                  # alphabetically last
         _add(_login(late.id))

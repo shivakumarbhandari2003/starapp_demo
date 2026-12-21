@@ -4,7 +4,7 @@ Unit & Integration Test Suite:
    - Reviewer mapped to 4 cadets sees ONLY their 4 mapped cadets, NOT all 7 cohort cadets.
 2. Hierarchical Badge Reviews UI:
    - Level 1 Badge Name Card -> Level 2/3 Dedicated Cadet Card matching UI.
-   - Expand/collapse toggle via toggle_reviewer_badge_expand.
+   - Badge sections and cosmonaut lines open and close on their own (native details).
 3. Lifecycle state progression:
    - 3-Day Prep -> Project Given -> Submitted -> Evaluated (50-mark) -> Awarded.
 """
@@ -124,8 +124,8 @@ class TestReviewerCosmonautIsolationAndSchedule(unittest.TestCase):
         self.assertIn("Create Project", html_expanded)                 # one Create Project for the badge (sent to the mapped cosmonauts)
         self.assertIn("rv-assess is-locked", html_expanded)            # nobody submitted yet: the Assessment button is disabled
         self.assertNotIn("Assessments", html_expanded)                 # and there is no link to a separate assessments page
-        self.assertIn("asm-tree-cosmo-branch", html_expanded)          # cosmonauts hang off the same connected-dot tree as the Assessment Dashboard
-        self.assertIn("asm-elbow", html_expanded)
+        self.assertIn("ctb-node", html_expanded)                       # cosmonauts hang off the same accordion tree as the goal pages
+        self.assertIn("ctb-elb", html_expanded)
 
         # 3. Reviewer B logs in: must see strictly 3 cadets, none from cadets_a
         self.app.handle_event("select_demo_account", self.rev_b.id)

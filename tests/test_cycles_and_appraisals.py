@@ -242,11 +242,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         #     the legacy `c_cycles` route resolves to the same page.
         self.ctrl.handle_event("select_demo_account", "m_b2_1")
         self.ctrl.handle_event("nav_cosmonaut", "c_cycles")
-        self.assertEqual(self.ctrl.current_view, "c_choose_cycle")
-        cosmo_cycles_html = self.ctrl.render()
-        self.assertIn("Performance &amp; Appraisals", cosmo_cycles_html)
-        self.assertIn("Cycle 1", cosmo_cycles_html)
-        self.assertIn("Cycle 2 (Jan-Jun 2027)", cosmo_cycles_html)
+        self.assertEqual(self.ctrl.current_view, "c_insights")        # the cycle pages are gone: the Dashboard picks the cycle
 
     def test_03_fastapi_cycles_rest_api_endpoints(self):
         """Verify FastAPI /api/v1/cycles endpoints work cleanly over HTTP."""

@@ -618,7 +618,7 @@ def render_cycle_context_bar(
         """
 
     cycles_nav_btn = ""
-    if current_view != cycles_view:
+    if is_guardian and current_view != cycles_view:
         cycles_nav_btn = f"""
         <button type="button" class="btn-secondary btn-sm" onclick="window.StarAppBridge.dispatchAction('{nav_action}', '{cycles_view}')"
                 style="font-size:0.71875rem; font-weight:700; padding:5px 11px; white-space:nowrap; color:var(--deep-frozen-midnight);">
