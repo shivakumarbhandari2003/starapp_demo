@@ -43,10 +43,10 @@ def _whole(c):
 
 
 def _dashboard_strip(c):
-    """The year / cycle dropdowns sit in the Dashboard's top strip (and nowhere else)."""
+    """The year / cycle dropdowns sit on the Dashboard's scope-switch line (and nowhere else)."""
     c.handle_event("nav_cosmonaut", "c_insights")
     c.render()
-    return c.last_rendered_regions["topbarHtml"]
+    return c.last_rendered_regions["mainContentHtml"]
 
 
 def _modal(c):

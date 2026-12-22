@@ -157,12 +157,14 @@ class TestLedgerAndViews(StarCase):
         c.handle_event("nav_cosmonaut", "c_insights")
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
-        for part in ("Cycle points", "Learning", "Earning", "Contribution", "Extra points", "sm-gauge", "sm-arrow", "sm-tag", "<b>8</b><span>points</span>"):
+        for part in ("Cycle points", "Learning", "Earning", "Contribution", "Extra points: 8", "db-g-needle"):
             self.assertIn(part, h)
         for gone in ("Latest extra stars", "db-ev-chip", "share of the cycle", "Reviewed B1"):                         # no events strip, no explanation line
             self.assertNotIn(gone, h)
-        self.assertIn("/ 40 points", h)                                                  # a B2's Learning target
-        self.assertIn("/ 20 points", h)                                                  # and Contribution target
+        for scope, target in (("learning", "/ 40 points"), ("contribution", "/ 20 points")):                         # the single gauge follows the scope: a B2's targets
+            c.handle_event("set_dashboard_view", "scope=" + scope)
+            c.render()
+            self.assertIn(target, c.last_rendered_regions["mainContentHtml"], scope)
 
 
 if __name__ == "__main__":

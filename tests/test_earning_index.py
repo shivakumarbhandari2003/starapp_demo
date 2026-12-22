@@ -763,7 +763,7 @@ class TestPhase5EarningRollup(Base):
     def test_dashboard_shows_the_earning_indexes_and_the_ri_target(self):
         c = _login(RAJIV)
         c.handle_event("nav_cosmonaut", "c_insights")
-        c.handle_event("select_dashboard_progress", "earning")
+        c.handle_event("set_dashboard_view", "scope=earning")
         html = _main(c)
         for needle in ("Revenue Index", "Quality Index", "Productivity Index", "RI target 1.9", "59.7"):
             self.assertIn(needle, html)

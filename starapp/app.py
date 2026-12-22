@@ -55,7 +55,7 @@ from starapp.views_common import (
     render_status_pill, render_standard_marksheet, render_9point_timeline, iconize_html, cosmonaut_terms,
     is_reviewer_band, COSMONAUT_REVIEWER_VIEWS
 )
-from starapp.views_dashboard import build_dashboard_data, render_cosmonaut_insights
+from starapp.views_dashboard import DASHBOARD_OPTIONS, DASHBOARD_VIEW_DEFAULT, build_dashboard_data, render_cosmonaut_insights
 from starapp.views_guardian import (
     render_decision_revoke_confirm_modal,
     _bi_render_raw_prompt, _fmt_nice_date, render_badge_edit_assignees, _extract_badge_mapping_details,
@@ -160,7 +160,7 @@ class StarAppController:
         self.pi_month: str = ""                             # the month on the timesheet calendar ("YYYY-MM", "" = the month of the day)
         self.bu_selected_id: str = ""                       # BU Head page: reserved, the person in focus
         self.reportee_menu: bool = False                    # ... the person-switcher menu (list + search + filter) is open
-        self.dashboard_progress_kind: str = "learning"      # what the Dashboard's Global progress panel shows (learning | earning | contribution)
+        self.dashboard_view: Dict[str, str] = dict(DASHBOARD_VIEW_DEFAULT)      # Dashboard scope (All / Learning / Earning / Contribution) and the badge-score filter
         self.cosmonaut_badges_tab: str = "badges"    # the open tab of the Badges page (badges | capabilities); the Badges tab (with the previous cycle badges inside it) is where every sign-in lands
         self.goals_criteria_open: bool = False              # Set Goals: the band-criteria panel beside the form (toggle_goals_criteria)
         self._criteria_loc = None                            # (view, opened index) the criteria panel was opened on: any other place closes it
@@ -910,7 +910,7 @@ class StarAppController:
 
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back", "go_forward", "crumb_to",
-        "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "select_dashboard_progress", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
+        "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "set_dashboard_view", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
@@ -2351,10 +2351,10 @@ class StarAppController:
             if tab in ("capabilities", "badges", "tree"):
                 self.cosmonaut_badges_tab = tab
 
-        elif action == "select_dashboard_progress":
-            kind = str(payload if isinstance(payload, str) else (payload.get("kind", "") if isinstance(payload, dict) else "")).strip().strip('"')
-            if kind in ("learning", "earning", "contribution"):
-                self.dashboard_progress_kind = kind
+        elif action == "set_dashboard_view":
+            key, _, value = str(payload if isinstance(payload, str) else "").strip().strip('"').partition("=")
+            if value in DASHBOARD_OPTIONS.get(key, ()):                                   # allow-list: anything else is ignored
+                self.dashboard_view[key] = value
 
         elif action == "toggle_goals_criteria":
             self.goals_criteria_open = not self.goals_criteria_open
@@ -7513,7 +7513,8 @@ if __name__ == "__main__":
 
             elif self.current_view == "c_insights":
                 page_title = "Dashboard"
-                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user), self.dashboard_progress_kind)
+                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user, self.dashboard_view["scope"], _demo_mode_enabled()), self.dashboard_view,
+                                                              render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id(), with_chip=False, compact=True, year_caption="Year", icons=False))      # the ONLY place with the year / cycle dropdowns, on the scope switch's line; every cosmonaut page reads the cycle chosen here
 
             elif self.current_view == "c_reportees":
                 page_title = "Direct Reports"
@@ -7634,9 +7635,7 @@ if __name__ == "__main__":
         crumbs = build_crumbs(self, strip_title)
         if not is_guardian_view:
             crumbs = [(cosmonaut_terms(label), act) for label, act in crumbs]
-        if self.current_view == "c_insights":              # the ONLY place with the year / cycle dropdowns; every cosmonaut page reads the cycle chosen here
-            strip_mid_html = render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id(), with_chip=False, compact=True, year_caption="Year", icons=False)
-        topbar_html = render_global_back_bar(strip_title, crumbs, strip_mid_html, bool(self.forward_history))
+        topbar_html = render_global_back_bar(strip_title, crumbs, strip_mid_html, show_back=self.current_view != self.COSMONAUT_HOME_VIEW)
 
         full_html = f"""
         {sidebar_html}

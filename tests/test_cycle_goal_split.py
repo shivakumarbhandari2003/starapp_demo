@@ -107,13 +107,15 @@ class TestGoalsFollowTheSplit(unittest.TestCase):
         self.assertEqual(c["pct"], round(c["weights"]["learning"] * c["learning"]["pct"] / sum(c["weights"].values())))   # weighted by the band
         self.assertIn("lgl-btn is-done", _page(me))                                             # Completed in green once verified
 
-    def test_the_dashboard_has_the_year_picker_in_its_strip_and_no_cycle_cards(self):
+    def test_the_dashboard_has_the_year_picker_on_the_scope_switch_line_and_no_cycle_cards(self):
         c = _login(ME)
         h = _page(c, "c_insights")
-        self.assertNotIn('aria-label="Performance year"', h)                                       # the dropdowns are in the top strip, not in the page body
         top = c.last_rendered_regions["topbarHtml"]
-        self.assertIn('aria-label="Performance year"', top)
-        self.assertIn('aria-label="Cycle of the performance year"', top)
+        self.assertNotIn('aria-label="Performance year"', top)                                      # the dropdowns are not in the top strip ...
+        toolbar = h.split('class="db-toolbar"', 1)[1].split("db-kpis", 1)[0]                         # ... but on the line of the All / Learning / Earning / Contribution switch
+        self.assertIn('aria-label="Performance year"', toolbar)
+        self.assertIn('aria-label="Cycle of the performance year"', toolbar)
+        self.assertIn(">Contribution<", toolbar)
         self.assertIn("Cycle progress", h)                                                          # the bar is a card of the Dashboard now
         self.assertNotIn("Cycle progress", top)
         self.assertNotIn("Progress by cycle", h)

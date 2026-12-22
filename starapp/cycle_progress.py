@@ -8,6 +8,7 @@
 The cycle's progress is the three percentages weighted by the band's weightages (Learning / Earning / Contribution), so it only moves when the manager accepts a goal.
 Everything is derived from `cosmonaut_goals` (nothing is stored): one small grouped query per cycle."""
 import datetime as _dt
+import zlib
 from typing import Any, Dict, List, Optional
 
 from starapp.band_criteria import POWERS, BAND_LABELS, cycle_slot, cycle_slot_label, power_group, split_badges
@@ -138,3 +139,153 @@ def learning_plan(store: Any, user: Any, cycle_id: str) -> Dict[str, Any]:
     nxt = next(s for s in prog["slots"] if s["slot"] != prog["current"])
     return {"label": me["label"], "band": me["band"], "target": me["learning"]["target"], "set": me["learning"]["set"], "other_label": nxt["label"],
             "other_target": nxt["learning"]["target"], "total": me["learning"]["target_total"], "set_total": me["learning"]["set_total"]}
+
+
+SAMPLE_MONTHS = ("May", "Jun", "Jul")          # the calendar months that get sample bars in demo mode
+
+
+SAMPLE_RANGE = (25, 95)            # the lowest and highest sample bar, so the chart shows lows, highs and averages instead of a wall of 100s
+
+
+def _sample_value(user_id: str, kind: str, month_no: int) -> int:
+    """A repeatable pseudo-random value (SAMPLE_RANGE) for one person, section and month: it differs from month to month and section to section, and a reload never changes it."""
+    lo, hi = SAMPLE_RANGE
+    return lo + zlib.crc32(f"{user_id}|{kind}|{month_no}".encode()) % (hi - lo + 1)
+
+
+def _month_frame(cycle: Any, today: str) -> Any:
+    """(months, last, status): the six month buckets of the cycle and the index of the latest month that has begun (-1 for an upcoming cycle). The cycle's own status decides
+    whether it runs; its dates only place "today" inside it."""
+    from starapp import earning_index as _ei
+    months = _ei.cycle_months(cycle.start_date, cycle.end_date)
+    status = getattr(cycle, "status", "")
+    t = _ei.effective_today(cycle.start_date, cycle.end_date, today)
+    last = -1 if status == "upcoming" else max((i for i, m in enumerate(months) if m["start"] <= t), default=-1)
+    return months, last, status
+
+
+def month_progress(store: Any, user: Any, cycle: Any, stars: Dict[str, Any], kinds: Any, today: str, sample: bool = False) -> List[Dict[str, Any]]:
+    """The six months of the cycle, each with the percentage of the band's target reached by the END of that month, per section in `kinds` (cumulative, so it only
+    moves when a badge is approved / a goal is accepted / an index is entered): [{no, label, state: past|now|future, vals: {kind: pct | None}}].
+    Learning = badges approved by the Guardian x STARS_PER_BADGE, Contribution = accepted goal points, Earning = the RI / QI / PI progress using only the data up to that month.
+    The latest month reached shows the figure of `stars` (the same number as the gauge), earlier months can never exceed it for Learning / Contribution.
+    `sample` (demo mode only) fills the months of SAMPLE_MONTHS that have not happened yet with varied SAMPLE bars (flagged `sample: True`, never stored) so the chart can be seen with data."""
+    from starapp import earning_index as _ei
+    from starapp.band_criteria import STARS_PER_BADGE
+    conn, uid, cid = store.db.conn, user.id, cycle.id
+    months, last, status = _month_frame(cycle, today)
+    kinds = [k for k in kinds if (stars.get(k) or {}).get("target")]
+    dated: Dict[str, List[Any]] = {}
+    if "learning" in kinds:
+        dated["learning"] = [(str(r[1])[:10], STARS_PER_BADGE) for r in conn.execute(
+            "SELECT badge_id, MIN(reviewed_at) FROM assessment_marksheets WHERE cosmonaut_id = ? AND assessor_role = 'guardian' AND LOWER(decision) IN ('approve', 'approved') GROUP BY badge_id", (uid,))]
+    if "contribution" in kinds:
+        dated["contribution"] = [(str(r[0])[:10], int(r[1] or 0)) for r in conn.execute(
+            "SELECT COALESCE(NULLIF(evaluated_at, ''), NULLIF(decided_at, ''), updated_at), points FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? AND category = 'contribution' AND status = 'accepted'", (uid, cid))]
+    band = str(stars.get("band") or getattr(user, "band", "") or "").upper()
+    w = _ei.weights(band)
+    use_index = "earning" in kinds and _ei.uses_indexes(conn, cycle)
+    ri, qi, pi = ((_ei.get_ri(conn, cid, uid), _ei.qi_rows(conn, cid, uid, cycle.start_date, cycle.end_date, today), _ei.pi_month_ratings(conn, cid, uid)) if use_index else (None, None, None))
+    out, prev = [], {}
+    for i, m in enumerate(months):
+        end_iso, vals = m["end"].isoformat(), {}
+        for k in kinds:
+            final = int(stars[k].get("pct") or 0)
+            if i > last:
+                vals[k] = None
+            elif i == last:
+                vals[k] = final
+            elif k == "earning":
+                if use_index and w:
+                    ri_m = {**ri, "values": {n: v for n, v in ri["values"].items() if n <= m["no"]}}
+                    pts = (_ei.ri_progress(ri_m, w["RI"])["pts"] if w["RI"] else 0) + (_ei.qi_progress(qi[:2 * m["no"]], w["QI"])["pts"] if w["QI"] else 0) \
+                        + (_ei.pi_progress({n: r for n, r in pi.items() if n <= m["no"]}, w["PI"])["pts"] if w["PI"] else 0)
+                    vals[k] = _pct(pts, sum(w.values()))
+                else:
+                    vals[k] = None
+            else:
+                got = sum(p for d, p in dated[k] if d <= end_iso)
+                vals[k] = min(final, _pct(got, stars[k]["target"]))
+        prev.update({k: v for k, v in vals.items() if v is not None})
+        is_sample = sample and m["start"].strftime("%b") in SAMPLE_MONTHS and i > last and all(v is None for v in vals.values()) and status != "upcoming" and bool(prev)
+        if is_sample:
+            vals = {k: _sample_value(uid, k, m["no"]) for k in kinds if k in prev}
+        state = "sample" if is_sample else ("now" if i == last and status in ("active", "evaluating") else ("past" if i <= last else "future"))
+        out.append({"no": m["no"], "label": m["start"].strftime("%b"), "full": m["start"].strftime("%b %Y"), "state": state, "sample": is_sample, "vals": vals})
+    return out
+
+def _cumulative(rows: List[Any], end_iso: str) -> float:
+    """The sum of the weights of the dated rows that fall on or before `end_iso` (ISO dates compare as text)."""
+    return sum(w for d, w in rows if d <= end_iso)
+
+
+def _sample_between(user_id: str, tag: str, month_no: int, lo: int, hi: int) -> int:
+    return lo + zlib.crc32(f"{user_id}|{tag}|{month_no}".encode()) % (hi - lo + 1)
+
+
+def trend_series(store: Any, user: Any, cycle: Any, scope: str, today: str, sample: bool = False) -> Dict[str, Any]:
+    """The monthly trend the Dashboard draws as an area chart, by scope: {title, unit, vmax (None = pick), months: [{no, label, full, state, sample}], series: [{key, name, vals}]}.
+    All = goals set vs completed, Learning = badges submitted vs earned, Contribution = contribution points set vs earned (cumulative counts at the end of each month);
+    Earning = the band's RI / QI / PI indexes, each as a percentage of its maximum (the month's Revenue value over the target, the month's average Quality rating and
+    the manager's Productivity rating, out of 10). A month that has not begun is None. `sample` (demo mode) fills SAMPLE_MONTHS like `month_progress` does."""
+    from starapp import earning_index as _ei
+    conn, uid, cid = store.db.conn, user.id, cycle.id
+    months, last, status = _month_frame(cycle, today)
+    n = len(months)
+    frame = [{"no": m["no"], "label": m["start"].strftime("%b"), "full": m["start"].strftime("%b %Y"), "state": "future", "sample": False} for m in months]
+    for i in range(last + 1):
+        frame[i]["state"] = "past"
+    if last >= 0 and status in ("active", "evaluating"):
+        frame[last]["state"] = "now"
+    sample_slots = [i for i in range(last + 1, n) if sample and last >= 0 and status != "upcoming" and months[i]["start"].strftime("%b") in SAMPLE_MONTHS]
+    for i in sample_slots:
+        frame[i].update(state="sample", sample=True)
+    out: Dict[str, Any] = {"months": frame, "series": [], "unit": "", "vmax": None, "title": ""}
+
+    def cumulative(key_a: str, name_a: str, key_b: str, name_b: str, wide: List[Any], done: List[Any], unit: str, title: str) -> None:
+        """Two cumulative series: `wide` (set / submitted) and `done` (completed / earned), the second never above the first."""
+        a: List[Any] = [None] * n
+        b: List[Any] = [None] * n
+        for i in range(last + 1):
+            end_iso = months[i]["end"].isoformat()
+            b[i] = _cumulative(done, end_iso)
+            a[i] = max(_cumulative(wide, end_iso), b[i])
+        for i in sample_slots:
+            b[i] = (b[i - 1] or 0) + _sample_between(uid, scope + "d", months[i]["no"], 0, 2)
+            a[i] = max((a[i - 1] or 0) + _sample_between(uid, scope + "w", months[i]["no"], 0, 2), b[i])
+        out.update(title=title, unit=unit, series=[{"key": key_a, "name": name_a, "vals": a}, {"key": key_b, "name": name_b, "vals": b}])
+
+    if scope == "learning":
+        earned = [(str(r[1])[:10], 1) for r in conn.execute(
+            "SELECT badge_id, MIN(reviewed_at) FROM assessment_marksheets WHERE cosmonaut_id = ? AND assessor_role = 'guardian' AND LOWER(decision) IN ('approve', 'approved') GROUP BY badge_id", (uid,))]
+        submitted = [(str(r[1])[:10], 1) for r in conn.execute("SELECT badge_id, MIN(submitted_at) FROM project_submissions WHERE cosmonaut_id = ? GROUP BY badge_id", (uid,))]
+        cumulative("submitted", "Badges submitted", "earned", "Badges earned", submitted, earned, "badges", "Badge progress")
+    elif scope == "contribution":
+        goals = conn.execute("SELECT status, created_at, COALESCE(NULLIF(evaluated_at, ''), NULLIF(decided_at, ''), updated_at), COALESCE(points, 0), COALESCE(point_value, 0) FROM cosmonaut_goals "
+                             "WHERE cosmonaut_id = ? AND cycle_id = ? AND category = 'contribution' AND status != 'rejected'", (uid, cid)).fetchall()
+        cumulative("set", "Points set", "earned", "Points earned", [(str(g[1])[:10], g[4]) for g in goals],
+                   [(str(g[2])[:10], g[3]) for g in goals if g[0] == "accepted"], "points", "Contribution points")
+    elif scope == "earning":
+        out.update(title="Earning indexes", unit="%", vmax=100)
+        band = str(getattr(user, "band", "") or "").upper()
+        active = _ei.active_indexes(band) if _ei.uses_indexes(conn, cycle) else []
+        ri, qi, pi = _ei.get_ri(conn, cid, uid), _ei.qi_rows(conn, cid, uid, cycle.start_date, cycle.end_date, today), _ei.pi_month_ratings(conn, cid, uid)
+        for key in active:
+            vals: List[Any] = [None] * n
+            for i in range(last + 1):
+                no = months[i]["no"]
+                if key == "RI":
+                    v = ri["values"].get(no)
+                    vals[i] = min(100, round(v * 100 / ri["target"])) if (v is not None and ri.get("target")) else None
+                elif key == "QI":
+                    rated = [r["sub"]["rating"] for r in qi if r["no"] in (2 * no - 1, 2 * no) and r.get("sub") and r["sub"].get("rating") is not None]
+                    vals[i] = round(sum(rated) * 10 / len(rated)) if rated else None
+                else:
+                    vals[i] = pi[no]["rating"] * 10 if no in pi else None
+            for i in sample_slots:
+                vals[i] = _sample_between(uid, key, months[i]["no"], 40, 95)
+            out["series"].append({"key": key, "name": _ei.INDEX_LABELS[key], "vals": vals})
+    else:
+        goals = conn.execute("SELECT status, created_at, COALESCE(NULLIF(evaluated_at, ''), NULLIF(decided_at, ''), updated_at) FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? AND status != 'rejected'", (uid, cid)).fetchall()
+        cumulative("set", "Goals set", "done", "Goals completed", [(str(g[1])[:10], 1) for g in goals], [(str(g[2])[:10], 1) for g in goals if g[0] == "accepted"], "goals", "Goals progress")
+    return out

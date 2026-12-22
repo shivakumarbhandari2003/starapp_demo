@@ -395,7 +395,7 @@ class TestNewCycleReachesEverybody(Base):
         self.assertNotIn("not active", h)                                    # Set Goals is editable again (it was read-only on the closed cycle)
         c.handle_event("nav_cosmonaut", "c_insights")
         c.render()
-        self.assertIn("Cycle 3", c.last_rendered_regions["topbarHtml"])      # the Dashboard's dropdown shows the new cycle
+        self.assertIn("Cycle 3", c.last_rendered_regions["mainContentHtml"])      # the Dashboard's dropdown shows the new cycle
 
     def test_a_reviewer_session_moves_too_and_the_guardian_does_not(self):
         rev = _login("m_b2_1")

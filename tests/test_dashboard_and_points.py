@@ -149,8 +149,8 @@ class TestCosmonautDashboard(unittest.TestCase):
 
     def test_everyone_gets_the_core_insights_reviewers_and_managers_get_more(self):
         h = self.page("m_b1_1")
-        for part in ("Badges earned", "Average score", "Goal points", "First-try passes", "In review", "Badge journey", "Global progress",
-                     "Goals and points", "Contribution by category", "Learning goals", "Earning goals", "Contribution goals", "Cycle progress"):
+        for part in ("Badges earned", "Average score", "Goal points", "First-try passes", "In review", "Cycle points", "Cycle progress",
+                     "Overall cycle progress", "Goals progress", "Learning", "Earning", "Contribution", "Extra points: 0"):
             self.assertIn(part, h, part)
         self.assertNotIn("Upcoming deadlines", h)                                                    # removed
         self.assertNotIn("Recent activity", h)
@@ -163,8 +163,8 @@ class TestCosmonautDashboard(unittest.TestCase):
         c.render()
         main, top = c.last_rendered_regions["mainContentHtml"], c.last_rendered_regions["topbarHtml"]
         self.assertIn('<h2 class="app-title-hoisted db-title">' + store.get_user_by_id("m_b1_1").name + "</h2>", main)      # the person's name is the page title
-        self.assertIn("app-strip-mid", top)                                                                               # the year / cycle dropdowns sit beside it, in the title strip
-        self.assertIn("cyp-sel", top)
+        self.assertNotIn("cyp-sel", top)                                                                                  # the year / cycle dropdowns are on the scope switch's line, in the page
+        self.assertIn("cyp-sel", main.split("db-kpis", 1)[0])
         self.assertIn("Cycle progress", main)                                                                             # the bar is a Dashboard card
         self.assertNotIn("Rank in", main)
         self.assertEqual(main.count('class="db-kpi '), 5)
@@ -174,13 +174,144 @@ class TestCosmonautDashboard(unittest.TestCase):
         gid = _earn(ME, MGR, "Dashboard goal", "learning")
         h = self.page(ME)
         self.assertIn('<div class="db-kpi-val">10<small> / 10</small></div>', h)                     # goal points
-        self.assertIn("1 of 1 goals completed", h)
+        for part in ("db-vb-yt", "Goals (cumulative)", "Month of the cycle", "Goals set", "Goals completed"):          # the goals trend: grouped columns with named axes and its two series
+            self.assertIn(part, h, part)
         self.assertIn("<svg", h)                                                                      # the charts are drawn
-        self.assertIn("db-ring", h)                                                                    # each section card has its progress ring
+        self.assertIn("db-g-needle", h)                                                                # the gauge meters
         self.assertNotIn("Points earned this cycle", h)                                                # the headline strip is gone
         s = store.goal_summary(ME)
         self.assertEqual(s["points"], 10)
         self.assertEqual(store.goal_breakdown(ME)["by_status"]["learning"], {"accepted": 1})
+
+    def test_scope_switch_filters_the_dashboard_on_the_server_and_the_kpi_cards_have_no_meter(self):
+        _earn(ME, MGR, "Dashboard goal", "learning")
+        c = _login(ME)
+        c.handle_event("nav_cosmonaut", "c_insights")
+
+        def main():
+            c.render()
+            return c.last_rendered_regions["mainContentHtml"]
+        h = main()
+        for part in ("db-g-needle", "db-vb-col", 'aria-pressed="true"', "Overall cycle progress"):
+            self.assertIn(part, h, part)
+        self.assertNotIn("Badge scores", h)                                                            # on All the lower-left panel is the overall cycle progress ...
+        ov = h.split("Overall cycle progress", 1)[1].split("Goals progress", 1)[0]
+        for part in ("Learning", "Earning", "Contribution", "gp-gauge"):                               # ... with the three sections as separate rows
+            self.assertIn(part, ov, part)
+        for part in (">All<", ">Learning<", ">Earning<", ">Contribution<"):
+            self.assertIn(part, h, part)                                                               # the four scope options on top
+        self.assertEqual(h.count('class="db-g" role="img"'), 1)                                        # ONE gauge beside the monthly chart: All = Cycle progress
+        pw = h.split('class="db-pw"', 1)[1].split("</ul>", 1)[0]                                       # All: the global gauge with its three sections under it
+        for part in ("Learning", "Earning", "Contribution"):
+            self.assertIn(part, pw, part)
+        self.assertIn('aria-label="Cycle progress ', h)
+        for part in ("Jul", "Aug", "Sep", "Oct", "Nov", "Dec"):
+            self.assertIn(f'title="{part}">{part}</span>', h, part)                                     # the six months of the cycle
+        self.assertNotIn("db-kpi-meter", h)                                                            # KPI cards carry no progress bar
+        c.handle_event("set_dashboard_view", "scope=bogus")                                            # the server accepts only its own options
+        c.handle_event("set_dashboard_view", "variant=points")
+        self.assertEqual(c.dashboard_view, {"scope": "all", "scores": "all"})
+        c.handle_event("set_dashboard_view", "scope=learning")
+        h = main()
+        self.assertEqual(h.count('class="db-g" role="img"'), 1)                                        # the gauge follows the scope
+        self.assertIn('aria-label="Learning ', h)
+        self.assertNotIn('aria-label="Cycle progress ', h)
+        for part in ("Badge scores", "Badge progress", "Badges submitted", "Badges earned"):
+            self.assertIn(part, h, part)                                                               # Learning: the badges
+        c.handle_event("set_dashboard_view", "scope=earning")
+        h = main()
+        for part in ("Earning progress", "Earning indexes"):
+            self.assertIn(part, h, part)                                                               # the badge scores give way to the section's own progress; the trend shows the indexes
+        self.assertNotIn("Badge scores", h)
+        c.handle_event("set_dashboard_view", "scope=contribution")
+        h = main()
+        self.assertIn("Contribution progress", h)
+        self.assertIn("Contribution points", h)
+
+    def test_the_monthly_chart_and_gauge_follow_the_scope(self):
+        cid = store.get_effective_read_cycle_id()
+        store.db.conn.execute(
+            "INSERT INTO cosmonaut_goals (id, cosmonaut_id, category, title, status, created_at, updated_at, cycle_id, points, point_value, evaluated_at) "
+            "VALUES ('g_month', ?, 'contribution', 'Monthly', 'accepted', '2026-07-01T00:00:00', '2026-08-10T00:00:00', ?, 2, 2, '2026-08-10T10:00:00')", (ME, cid))
+        store.db.conn.commit()
+        c = _login(ME)
+        c.handle_event("nav_cosmonaut", "c_insights")
+        c.handle_event("set_dashboard_view", "scope=contribution")
+        c.render()
+        h = c.last_rendered_regions["mainContentHtml"]
+        self.assertEqual(h.count("<em>40%</em>"), 5)                                                   # 2 of the B1 target of 5 points: Aug to Dec (Dec = the gauge's figure)
+        self.assertIn("<em>0%</em>", h)                                                                # July: nothing accepted yet
+        self.assertIn("2 / 5 points", h)                                                               # the gauge shows the same section
+        self.assertIn("Contribution: 40%", h)                                                          # tooltip
+        self.assertNotIn("Learning: ", h)                                                              # only the chosen section is drawn
+        c.handle_event("set_dashboard_view", "scope=all")
+        c.render()
+        h = c.last_rendered_regions["mainContentHtml"]
+        for part in ("Learning: 0%", "Contribution: 40%", "db-chip"):
+            self.assertIn(part, h, part)                                                               # All draws the sections together, with a legend
+
+    def test_sample_bars_fill_only_the_not_yet_reached_may_june_july_in_demo_mode(self):
+        from types import SimpleNamespace
+        from starapp.cycle_progress import month_progress
+        cycle = SimpleNamespace(id="sample_cycle", start_date="2027-04-01", end_date="2027-09-24", status="active")
+        stars = {"band": "B1", "learning": {"target": 40, "pct": 50}, "earning": {"target": 0, "pct": None}, "contribution": {"target": 20, "pct": 20}}
+        user = store.get_user_by_id(ME)
+        real = month_progress(store, user, cycle, stars, ("learning", "contribution"), "2026-12-22")
+        self.assertEqual([m["vals"]["learning"] for m in real], [50] + [None] * 5)                   # without demo mode the future months stay empty
+        demo = month_progress(store, user, cycle, stars, ("learning", "contribution"), "2026-12-22", sample=True)
+        self.assertEqual([m["state"] for m in demo], ["now", "sample", "sample", "sample", "future", "future"])      # Apr real; May, Jun, Jul sample; Aug, Sep empty
+        self.assertEqual(demo[0]["vals"], real[0]["vals"])                                            # the real month is untouched
+        samples = [m["vals"][k] for m in demo[1:4] for k in ("learning", "contribution")]
+        self.assertTrue(all(25 <= v <= 95 for v in samples), samples)                                  # lows, highs and averages, not a wall of 100s
+        self.assertGreater(len(set(samples)), 3, samples)                                              # they differ from month to month and section to section
+        self.assertEqual(demo, month_progress(store, user, cycle, stars, ("learning", "contribution"), "2026-12-22", sample=True))      # repeatable
+
+    def test_the_trend_follows_the_scope_and_the_dates_of_the_records(self):
+        from starapp.cycle_progress import trend_series
+        cid = store.get_effective_read_cycle_id()
+        cycle, user = store.get_cycle(cid), store.get_user_by_id(ME)
+        conn = store.db.conn
+        for gid, status, created, evaluated, pts in (("g_t1", "accepted", "2026-07-10T09:00:00", "2026-08-10T09:00:00", 2), ("g_t2", "approved", "2026-09-05T09:00:00", "", 0)):
+            conn.execute("INSERT INTO cosmonaut_goals (id, cosmonaut_id, category, title, status, created_at, updated_at, cycle_id, points, point_value, evaluated_at) "
+                         "VALUES (?, ?, 'contribution', 'T', ?, ?, ?, ?, ?, 3, ?)", (gid, ME, status, created, created, cid, pts, evaluated))
+        conn.execute("INSERT INTO pi_month_ratings (cycle_id, cosmonaut_id, month_no, rating, note, rated_by, rated_at) VALUES (?, ?, 2, 8, '', ?, '2026-08-30T09:00:00')", (cid, ME, MGR))
+        conn.commit()
+        today = "2026-12-22"
+        con = trend_series(store, user, cycle, "contribution", today)
+        by = {s["key"]: s["vals"] for s in con["series"]}
+        self.assertEqual(by["set"], [3, 3, 6, 6, 6, 6])                                               # points set, cumulative: 3 in July, 3 more in September
+        self.assertEqual(by["earned"], [0, 2, 2, 2, 2, 2])                                            # points earned, cumulative: 2 accepted in August
+        self.assertEqual(con["unit"], "points")
+        allg = trend_series(store, user, cycle, "all", today)
+        self.assertEqual({s["key"]: s["vals"][1] for s in allg["series"]}, {"set": 1, "done": 1})      # goals set / completed by the end of August
+        earn = trend_series(store, user, cycle, "earning", today)
+        pi = next(s for s in earn["series"] if s["key"] == "PI")
+        self.assertEqual(pi["vals"], [None, 80, None, None, None, None])                               # the manager's 8 / 10 in August, as a percentage
+        self.assertEqual([s["key"] for s in earn["series"]], ["QI", "PI"])                             # a B1 is measured on two indexes only
+        self.assertEqual(earn["vmax"], 100)
+        learn = trend_series(store, user, cycle, "learning", today)
+        self.assertEqual([s["key"] for s in learn["series"]], ["submitted", "earned"])
+        c = _login(ME)
+        c.handle_event("nav_cosmonaut", "c_insights")
+        c.handle_event("set_dashboard_view", "scope=earning")
+        c.render()
+        h = c.last_rendered_regions["mainContentHtml"]
+        self.assertIn("Quality Index: -", h)                                                          # a month without a rating is a gap, not a zero
+        self.assertIn("Productivity Index: 80 %", h)
+
+    def test_the_badge_score_filter_keeps_only_its_outcome(self):
+        from starapp.views_dashboard import _scores_chart
+        d = {"scores": [{"code": "P1", "title": "Passed", "pct": 90.0, "final": True, "pass": 75.0, "attempt": 1},
+                        {"code": "B1", "title": "Below", "pct": 50.0, "final": True, "pass": 75.0, "attempt": 1},
+                        {"code": "V1", "title": "Provisional", "pct": 80.0, "final": False, "pass": 75.0, "attempt": 1}]}
+        for flt, shown, hidden in (("all", ("P1", "B1", "V1"), ()), ("passed", ("P1",), ("B1", "V1")), ("below", ("B1",), ("P1", "V1")), ("provisional", ("V1",), ("P1", "B1"))):
+            h = _scores_chart(d, flt)
+            for code in shown:
+                self.assertIn(f">{code}</span>", h, (flt, code))
+            for code in hidden:
+                self.assertNotIn(f">{code}</span>", h, (flt, code))
+        self.assertIn("is-prov", _scores_chart(d, "provisional"))                                      # provisional scores are hatched, not only tinted
+        self.assertIn("No badge matches this filter.", _scores_chart({"scores": d["scores"][:1]}, "below"))
 
     def test_the_guardian_has_no_cosmonaut_dashboard(self):
         g = _login("guardian_1")

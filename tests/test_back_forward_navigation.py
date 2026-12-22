@@ -1,4 +1,4 @@
-"""Back / Forward arrows: the controller keeps a forward trail that Back fills, Forward consumes and any new navigation empties."""
+"""Back arrow only in the top strip; the controller keeps a forward trail that Back fills, Forward consumes and any new navigation empties."""
 import unittest
 
 from starapp.app import StarAppController
@@ -21,14 +21,11 @@ class TestBackForward(unittest.TestCase):
         c = _login()
         c.handle_event("nav_cosmonaut", "c_insights")
         c.handle_event("nav_cosmonaut", "c_goals")
-        self.assertIn("app-global-fwd-btn", _top(c))
-        self.assertIn(" disabled", _top(c).split("app-global-fwd-btn", 1)[1].split(">", 1)[0])             # nothing to go forward to yet
+        self.assertNotIn("app-global-fwd-btn", _top(c))                                                    # only Back is shown
         c.handle_event("go_back", "{}")
         self.assertEqual(c.current_view, "c_insights")
-        self.assertNotIn(" disabled", _top(c).split("app-global-fwd-btn", 1)[1].split(">", 1)[0])         # Back filled the forward trail
         c.handle_event("go_forward", "{}")
         self.assertEqual(c.current_view, "c_goals")
-        self.assertIn(" disabled", _top(c).split("app-global-fwd-btn", 1)[1].split(">", 1)[0])
         c.handle_event("go_back", "{}")
         self.assertEqual(c.current_view, "c_insights")                                                   # Back again still works after a Forward
 
@@ -41,13 +38,20 @@ class TestBackForward(unittest.TestCase):
         c.handle_event("go_forward", "{}")
         self.assertEqual(c.current_view, "c_reportees")                                                  # Forward had nowhere to go
 
+    def test_the_landing_page_has_no_back_button_other_pages_do(self):
+        c = _login()
+        self.assertEqual(c.current_view, "c_insights")
+        self.assertNotIn("app-global-back-btn", _top(c))                                                  # the Dashboard is the landing page: nothing to go back to
+        c.handle_event("nav_cosmonaut", "c_goals")
+        self.assertIn("app-global-back-btn", _top(c))
+
     def test_forward_does_nothing_without_a_trail_and_the_arrows_sit_above_the_title(self):
         c = _login()
         c.handle_event("nav_cosmonaut", "c_goals")
         c.handle_event("go_forward", "{}")
         self.assertEqual(c.current_view, "c_goals")
         top = _top(c)
-        self.assertLess(top.index("app-nav-pair"), top.index("app-strip-title"))                         # arrows first (a row above), then the title
+        self.assertLess(top.index("app-nav-pair"), top.index("app-strip-title"))                         # arrow first (a row above), then the title
         self.assertIn("dispatchAction(\x27go_back\x27", top)
 
 
