@@ -21,6 +21,7 @@ def _login(uid):
 def _login_on_map(uid):
     """Signs in (lands on the Badges tab) and opens the Capabilities tab."""
     c = _login(uid)
+    c.handle_event("nav_cosmonaut", "c_submission")          # the landing page is the Dashboard; the map lives on the Badges page
     c.handle_event("select_badges_tab", "capabilities")
     return c
 
@@ -124,16 +125,18 @@ class TestBadgesPage(CapabilityCase):
     def test_a_cosmonaut_lands_on_the_badges_tab_and_can_switch_tabs(self):
         self.timeline(self.badges[0], "completed")
         c = _login(UID)
-        self.assertEqual(c.current_view, "c_submission")
+        self.assertEqual(c.current_view, "c_insights")                                   # the landing page is the Dashboard ...
+        c.handle_event("nav_cosmonaut", "c_submission")                                   # ... the Badges page opens on the Badges tab
+        c.render()
         self.assertEqual(c.cosmonaut_badges_tab, "badges")
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertNotIn("cap-tree", h)
-        self.assertRegex(h, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Badges')
+        self.assertRegex(c.last_rendered_regions["topbarHtml"], r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Badges')      # the tabs sit in the title strip
         c.handle_event("select_badges_tab", "capabilities")
         h2 = c.last_rendered_regions["mainContentHtml"]
         for part in ('class="gl-page cap-page"', "cap-tree", "capability map", "kind-power", self.badges[0].power):
             self.assertIn(part, h2)
-        self.assertRegex(h2, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Capabilities')
+        self.assertRegex(c.last_rendered_regions["topbarHtml"], r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Capabilities')
         c.handle_event("select_badges_tab", "nonsense")                                # an unknown tab is ignored
         self.assertEqual(c.cosmonaut_badges_tab, "capabilities")
 

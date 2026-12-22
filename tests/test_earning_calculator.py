@@ -39,11 +39,11 @@ class TestEarningCalculator(unittest.TestCase):
         self.assertNotIn(' disabled', h.split('id="ea-month"')[1].split("</select>")[0])                                  # never a script-dependent disabled select
         self.assertIn(cyc.name, h)
 
-    def test_the_pillar_page_title_in_the_back_row_is_the_larger_one(self):
+    def test_the_pillar_page_title_in_the_back_row_is_the_same_size_as_every_title(self):
         c, _h = _earning_page()
         top = c.last_rendered_regions.get("topbarHtml", "") or c.last_rendered_regions.get("mainContentHtml", "")
-        self.assertIn("app-strip-title is-pillar-title", top)
-        self.assertIn(".app-strip-title.is-pillar-title { font-size: 2.75rem;", open("css/components.css", encoding="utf-8").read())
+        self.assertIn('class="app-strip-title"', top)
+        self.assertNotIn("is-pillar-title", top + open("css/components.css", encoding="utf-8").read())             # one title size on every page
 
     def test_the_fields_are_stacked_in_one_column(self):
         css = open("css/components.css", encoding="utf-8").read()

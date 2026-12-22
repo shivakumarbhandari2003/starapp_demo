@@ -16,5 +16,6 @@ Non-negotiables (details in `memory/RULES_AND_CRITERIA.md`):
 Token discipline (owner's standing rule, 2026-12-06 — applies to every change):
 - Small UI / CSS / wording change: make exactly the change; no tests, no screenshots, no extra docs; one line in the change log.
 - Logic change: run only the affected test files, once, at the end (`python tests/run_tests.py "<file>"`).
+- Tests (owner's standing rule, 2026-12-21): run ONLY the tests the change can affect, i.e. the files that cover the code or markup you touched, plus any test that asserts what you changed (update those first). No full suite, no unrelated files, no re-run without a new change; if a failure is unrelated to the change, say so and move on.
 - Full suite, e2e scripts and the bundle rebuild: only when asked, or once at the end of a multi-file / logic change.
 - Don't re-read files already read; don't open screenshots unless the task is visual and the result is truly uncertain.

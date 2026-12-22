@@ -261,11 +261,11 @@ class TestUIRemediation(unittest.TestCase):
 
         index_html = (ROOT_DIR / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("glass-svg-defs", index_html)
-        self.assertIn("js/bridge.js?v=257", index_html)
+        self.assertIn("js/bridge.js?v=259", index_html)
         self.assertIn("js/starapp_bundle.js?v=238", index_html)
 
         sw_js = (ROOT_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("starapp-runtime-cache-v277", sw_js)
+        self.assertIn("starapp-runtime-cache-v318", sw_js)
         self.assertIn("./css/liquid_glass.css?v=238", sw_js)
 
     def test_fastapi_ssr_login_and_no_eager_bundle(self):
@@ -300,21 +300,8 @@ class TestUIRemediation(unittest.TestCase):
         self.assertIn("lg-hier-branch is-skill-node", hier_html)
         self.assertNotIn("<details open", hier_html)
 
-    def test_cosmonaut_choose_cycle_compact_and_glass_zoom_hygiene(self):
-        """Cosmonaut Choose Cycle omits global filter bloat and shows concise cycle data; Glass CSS prevents zoom clipping."""
-        self._login("astraea")
-        self.ctrl.handle_event("nav_cosmonaut", "c_choose_cycle")
-        cyc_html = self.captured_regions[-1]["mainContentHtml"]
-        self.assertIn("cosmo-cycle-hero", cyc_html)
-        self.assertIn("cosmo-cycle-grid", cyc_html)
-        self.assertIn("cosmo-cycle-card", cyc_html)
-        self.assertIn("cosmo-cycle-metrics", cyc_html)
-        self.assertIn("Badges", cyc_html)
-        self.assertIn("Standing", cyc_html)
-        self.assertNotIn("Global Portal Filter", cyc_html)
-        self.assertNotIn("Currently Applied Global Filter", cyc_html)
-        self.assertNotIn("Selecting a cycle applies it globally", cyc_html)
-
+    def test_glass_css_prevents_zoom_clipping(self):
+        """Glass CSS prevents zoom clipping."""
         lg_css = (ROOT_DIR / "css" / "liquid_glass.css").read_text(encoding="utf-8")
         comp_css = (ROOT_DIR / "css" / "components.css").read_text(encoding="utf-8")
         self.assertIn("contain: layout style;", lg_css)

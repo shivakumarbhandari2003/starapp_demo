@@ -145,8 +145,7 @@ class TestCosmonautBadgesView(unittest.TestCase):
         self.assertIn("open_cosmonaut_reviewer_modal", html)
         self.assertIn("open_cosmonaut_timeline_modal", html)
 
-        # Location Breadcrumb Chips inside the dedicated page
-        self.assertIn("Badge Location", html)
+        # the location row (Badge Location) was removed from the dedicated page; the badge's name and path stay in the document
         self.assertIn("Signals Foundations", html)
         self.assertIn("Signals", html)
         self.assertIn("Data &amp; Machine", html)

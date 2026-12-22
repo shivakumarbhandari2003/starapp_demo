@@ -101,9 +101,9 @@ class TestReviewerCountdown(PublishedBadgeBase):
         html = self.schedule("m_b2_2")
         n = len(self.mapped("m_b2_2"))
         self.assertGreaterEqual(n, 1)
-        self.assertEqual(html.count("asm-tree-cosmo-branch"), n)
-        self.assertEqual(html.count("asm-elbow"), n)
-        self.assertIn("asm-cosmonaut-card is-static is-wide", html)
+        self.assertEqual(html.count('class="ctb-node '), n)
+        self.assertEqual(html.count('class="ctb-elb"'), n)
+        self.assertIn("ctb-card", html)
         for gone in ("liquid-glass-card\" style=\"padding:18px 22px; border:1.5px solid var(--icy-steel)", "Cadet Assessments"):
             self.assertNotIn(gone, html)
 

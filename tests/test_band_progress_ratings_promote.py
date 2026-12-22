@@ -34,7 +34,19 @@ def _login(uid):
 def _view(c, view, **_):
     c.handle_event("nav_guardian" if view.startswith("g_") else "nav_cosmonaut", view)
     c.render()
-    return c.last_rendered_regions["mainContentHtml"]
+    return _whole(c)
+
+
+def _whole(c):
+    """The page body plus the top strip: Self Rate / Band criteria sit in the strip, on the title's line."""
+    return c.last_rendered_regions["topbarHtml"] + c.last_rendered_regions["mainContentHtml"]
+
+
+def _dashboard_strip(c):
+    """The year / cycle dropdowns sit in the Dashboard's top strip (and nowhere else)."""
+    c.handle_event("nav_cosmonaut", "c_insights")
+    c.render()
+    return c.last_rendered_regions["topbarHtml"]
 
 
 def _modal(c):
@@ -80,6 +92,24 @@ class TestCriteriaData(unittest.TestCase):
 
 
 class TestCriteriaBesideGoals(Base):
+    def test_the_criteria_close_when_the_page_changes_or_an_index_opens(self):
+        c = _login(COSMO)
+        _view(c, "c_goals")
+        c.handle_event("toggle_goals_criteria", "{}")
+        c.render()
+        self.assertTrue(c.goals_criteria_open)
+        _view(c, "c_insights")                                                     # another page: closed
+        self.assertFalse(c.goals_criteria_open)
+        _view(c, "c_goals")
+        self.assertFalse(c.goals_criteria_open)                                    # and still closed when we come back
+        c.handle_event("toggle_goals_criteria", "{}")
+        c.handle_event("select_goals_tab", "earning")
+        c.render()
+        self.assertTrue(c.goals_criteria_open)                                     # switching Learning / Earning / Contribution keeps it open
+        c.handle_event("select_earning_index", json.dumps({"value": "QI"}))
+        c.render()
+        self.assertFalse(c.goals_criteria_open)                                    # inside an index it is closed
+
     def test_closed_by_default_and_the_toggle_opens_and_closes_it(self):
         c = _login(COSMO)
         h = _view(c, "c_goals")
@@ -87,17 +117,18 @@ class TestCriteriaBesideGoals(Base):
         self.assertNotIn('class="bc-panel"', h)
         c.handle_event("toggle_goals_criteria", "{}")
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertIn('class="bc-panel"', h)
         self.assertIn('aria-pressed="true"', h)
         self.assertIn("gl-split is-split", h)
         self.assertIn("B1 &middot; Trainee", h)
         c.handle_event("toggle_goals_criteria", "{}")
         c.render()
-        self.assertNotIn('class="bc-panel"', c.last_rendered_regions["mainContentHtml"])
+        self.assertNotIn('class="bc-panel"', _whole(c))
 
     def test_the_panel_follows_the_section_the_person_is_on(self):
         c = _login(COSMO)
+        c.handle_event("nav_cosmonaut", "c_goals")                                  # the Band criteria button lives on this page
         c.handle_event("toggle_goals_criteria", "{}")
         h = _view(c, "c_goals")
         self.assertIn("12 badges", h)                                   # B1: 5 Tech + 5 Domain + 2 Leadership
@@ -107,19 +138,20 @@ class TestCriteriaBesideGoals(Base):
         self.assertIn("75%+", h)
         c.handle_event("select_goals_tab", "earning")
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertIn("Project tasks within timelines", h)
         self.assertIn("Utilization %", h)
         self.assertIn("6%", h)                                          # each of the 5 B1 Earning KPIs
         c.handle_event("select_goals_tab", "contribution")
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertIn("Participate in knowledge-sharing sessions", h)
         self.assertIn("1.25%", h)
 
     def test_the_role_order_comes_from_the_persons_track(self):
         b2 = next(u for u in store.get_all_cosmonauts() if u.band == "B2" and getattr(u, "learning_track", "") == "Solutions Designer")
         c = _login(b2.id)
+        c.handle_event("nav_cosmonaut", "c_goals")                                  # the Band criteria button lives on this page
         c.handle_event("toggle_goals_criteria", "{}")
         h = _view(c, "c_goals")
         self.assertIn("Suggested order for a Solutions Designer", h)
@@ -128,6 +160,7 @@ class TestCriteriaBesideGoals(Base):
 
     def test_b6_has_no_learning_requirement(self):
         c = _login(B6)
+        c.handle_event("nav_cosmonaut", "c_goals")                                  # the Band criteria button lives on this page
         c.handle_event("toggle_goals_criteria", "{}")
         h = _view(c, "c_goals")
         self.assertIn("no Learning weightage at B6", h)
@@ -455,7 +488,7 @@ class TestProgressFromTheData(Base):
         old = next(c for c in store.get_all_cycles() if c.id != self.cid and c.status == "closed")
         self.g.handle_event("select_cycle", old.id)
         self.g.render()
-        self.assertNotIn("open_promote_confirm", self.g.last_rendered_regions["mainContentHtml"])
+        self.assertNotIn("open_promote_confirm", _whole(self.g))
 
     def test_the_dialog_warns_when_badges_are_missing_but_lets_the_guardian_decide(self):
         self.g.handle_event("open_promote_confirm", json.dumps({"user_id": COSMO}))
@@ -502,10 +535,10 @@ class TestSetGoalsLayout(Base):
         c = _login(COSMO)
         with _day(DURING):
             h = _view(c, "c_goals")
-        head = h[h.index('<div class="gl-head">'):h.index('<div class="gl-tabs is-seg"')]         # ONE toolbar line: picker on the left, the two actions on the right
-        for needle in ("Performance year", "Self Rate", "Band criteria"):
+        head = c.last_rendered_regions["topbarHtml"]
+        for needle in ("Self Rate", "Band criteria"):
             self.assertIn(needle, head, needle)
-        self.assertLess(head.index("Performance year"), head.index("Self Rate"))
+        self.assertNotIn("cyp-sel", head)
         self.assertLess(head.index("Self Rate"), head.index("Band criteria"))
         self.assertEqual(head.count('class="gl-tab gl-act'), 2)
         tabs = h[h.index('<div class="gl-tabs is-seg"'):h.index('class="gl-split')]
@@ -530,7 +563,7 @@ class TestSetGoalsLayout(Base):
         self.assertNotIn("gl-split-side", h)
         c.handle_event("toggle_goals_criteria", "{}")
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertIn('class="gl-split is-split"', h)
         self.assertLess(h.index("gl-split-main"), h.index('class="gl-panel"'))
         self.assertLess(h.index('class="gl-panel"'), h.index("gl-split-side"))     # goals on the left, criteria on the right
@@ -539,7 +572,7 @@ class TestSetGoalsLayout(Base):
         self.assertIn("open_goal_add_modal", h)                                  # the Add goal button is still there beside the criteria
         c.handle_event("toggle_goals_criteria", "{}")
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertNotIn("is-split", h)
         self.assertNotIn("bc-panel", h)
         self.assertIn('aria-pressed="false"', h)
@@ -549,7 +582,7 @@ class TestSetGoalsCyclePicker(Base):
     def test_the_picker_is_a_performance_year_and_a_cycle_dropdown(self):
         c = _login(COSMO)
         _start_next(self.g)
-        h = _view(c, "c_goals")
+        h = _dashboard_strip(c)
         years = h[h.index('aria-label="Performance year"'):]
         years = years[:years.index("</select>")]
         self.assertTrue(all(re.fullmatch(r"\d{4} - \d{4}", o) for o in re.findall(r"<option[^>]*>(.*?)</option>", years)), years)      # years, not cycle names
@@ -576,17 +609,19 @@ class TestSetGoalsCyclePicker(Base):
         self.assertIn("open_goal_add_modal", h)                                    # a goal can be added in the running cycle
         c.handle_event("select_cycle", old)                                        # the dropdown's action
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertEqual(c.selected_cycle_id, old)
         self.assertIn("Finish the Signals modules", h)                             # that cycle's goal is back, in its place
         self.assertIn("view-only", h)
         self.assertNotIn("open_goal_add_modal", h)                                 # nothing can be added to an ended cycle
         self.assertNotIn("Cycle ended", h)                                         # no chip any more: the dropdown says "(Previous)"
-        self.assertIn(f'value="{old}" selected', h)                                              # the cycle dropdown shows the chosen cycle
+        self.assertNotIn("cyp-sel", h)                                                           # no dropdowns on Set Goals
+        self.assertIn(f'value="{old}" selected', _dashboard_strip(c))                            # the Dashboard's cycle dropdown shows the chosen cycle
+        c.handle_event("nav_cosmonaut", "c_goals")
         self.assertIn("Learning Goals", h)
         c.handle_event("select_cycle", nxt.id)                                     # back to the active cycle
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertNotIn("Finish the Signals modules", h)
         self.assertIn("open_goal_add_modal", h)
 
@@ -599,11 +634,11 @@ class TestSetGoalsCyclePicker(Base):
         _view(c, "c_goals")
         c.handle_event("select_cycle", old)
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertIn("Submitted and locked", h)                                   # the old cycle's own rating, still there
         c.handle_event("select_cycle", store.get_active_cycle_id())
         c.render()
-        self.assertNotIn("Submitted and locked", c.last_rendered_regions["mainContentHtml"])
+        self.assertNotIn("Submitted and locked", _whole(c))
 
     def test_the_criteria_use_the_band_the_person_had_in_that_cycle(self):
         c = _login(COSMO)
@@ -616,7 +651,7 @@ class TestSetGoalsCyclePicker(Base):
         c.handle_event("select_cycle", old)
         c.handle_event("toggle_goals_criteria", "{}")
         c.render()
-        h = c.last_rendered_regions["mainContentHtml"]
+        h = _whole(c)
         self.assertIn("B3 &middot; Expert", h)
         self.assertIn("8 badges", h)
 

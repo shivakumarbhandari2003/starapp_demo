@@ -36,8 +36,9 @@ class TestTreeTab(unittest.TestCase):
         c = _login(ME)
         h = _tree_page(c)
         self.assertEqual(c.cosmonaut_badges_tab, "tree")
-        self.assertEqual(h.count('role="tab"'), 3)
-        self.assertRegex(h, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Tree')
+        top = c.last_rendered_regions["topbarHtml"]                                    # the tabs sit in the title strip
+        self.assertEqual(top.count('role="tab"'), 3)
+        self.assertRegex(top, r'class="gl-tab is-active"[^>]*>\s*<span class="gl-tab-ico">.*?Tree')
         self.assertIn('class="ctree-svg"', h)
         self.assertIn("Your capability tree", h)
         c.handle_event("select_badges_tab", "capabilities")

@@ -423,16 +423,8 @@ div[style*="min-width:300px"] {
   .app-sidebar .nav-link span { opacity: 1 !important; transform: none !important; pointer-events: auto; }
   .app-sidebar .sidebar-brand-name { opacity: 1 !important; }
   .app-sidebar .nav-badge { opacity: 1; }
-  .app-sidebar .lg-sidebar-profile { display: flex; }
-  .app-sidebar .sidebar-nav-bottom { flex-direction: row; gap: 8px; }
-  .app-sidebar .sidebar-nav-bottom .nav-item { flex: 1 1 0; }
-  .app-sidebar .sidebar-nav-bottom .nav-item.is-wide { flex: 1.12 1 0; }
-  .app-sidebar .sidebar-nav-bottom .nav-link {
-    justify-content: center; gap: 6px; padding: 0 6px; font-size: 0.8125rem; height: 42px;
-    border: 1px solid rgba(157, 183, 213, 0.6); background: rgba(255, 255, 255, 0.9);
-  }
-  .app-sidebar .sidebar-nav-bottom .nav-link.active { background: #17345c; border-color: #17345c; }
-  .app-sidebar .sidebar-nav-bottom .nav-link span { flex: 0 0 auto; max-width: none; overflow: visible; text-overflow: clip; }
+  .app-sidebar .sf-bar .sf-out { opacity: 1; transform: none; pointer-events: auto; }
+  .app-sidebar .sf-bar .sf-name { margin-right: 40px; }
 
   .modal-backdrop { padding: 8px; align-items: flex-start; }
   .modal-dialog { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }

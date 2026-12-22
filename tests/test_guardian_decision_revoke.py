@@ -1,8 +1,11 @@
 """The Guardian's final decision (Earn Badge / Re-attempt / Reject) is saved and locked; only the Guardian can revoke it, after which they can decide again."""
+import datetime
 import json
 import unittest
+from html import escape
 
 from starapp.app import StarAppController
+from starapp.models import BadgeTimeline
 from starapp.storage import store
 
 BADGE = "b1_int_01"
@@ -46,6 +49,39 @@ class TestDecisionRevoke(unittest.TestCase):
         g.handle_event("submit_guardian_final_assessment", _marks(self.sub_id, each, decision))
         return g
 
+    def test_deadline_extension_button_and_modal_follow_the_badge_state(self):
+        store.save_timeline(BadgeTimeline(BADGE, CID, "2026-12-01", "2026-12-01", "2026-12-02", "2026-12-10", "2026-12-11", "2026-12-20", "2027-01-15", "2027-01-20", "2027-01-31",
+                                          status="active", reviewer_id=REV))        # the Guardian's allotment of this badge to this cosmonaut
+        c = _login(CID)
+        c.handle_event("open_cosmonaut_badge_page", BADGE)
+        c.render()
+        page = c.last_rendered_regions["mainContentHtml"]
+        self.assertNotIn("Badge Location", page)                                   # the location row is gone from the badge page
+        self.assertIn("open_cosmonaut_extension_modal", page)                      # before completion the button is usable
+        c.handle_event("open_cosmonaut_extension_modal", BADGE)
+        self.assertEqual(c.active_modal, "cosmonaut_extension_view")
+        modal = c.render_active_modal()
+        self.assertIn(store.get_user_by_id(REV).name, modal)                       # this badge's mapped reviewer
+        self.assertIn("xm-form", modal)
+        deadline = store.get_timeline(BADGE, CID).submission_deadline
+        later = (datetime.date.fromisoformat(deadline) + datetime.timedelta(days=5)).isoformat()
+        c.handle_event("submit_deadline_extension_request", json.dumps({"badge_id": BADGE, "proposed_deadline": later, "reason": "Need more time for the tests"}))
+        self.assertEqual([e.status for e in store.get_extensions_for_cosmonaut(CID) if e.badge_id == BADGE], ["pending"])
+        modal = c.render_active_modal()
+        self.assertIn("waiting for the Guardian", modal)                           # one open request at a time, shown in this badge's pop-up
+        self.assertNotIn("xm-form", modal)
+        stranger = _login(REV)                                                     # only the badge's own cosmonaut can open it
+        stranger.handle_event("open_cosmonaut_extension_modal", BADGE)
+        self.assertIsNone(stranger.active_modal)
+        self.decide("approve")                                                     # completed: the button stays but cannot be used
+        done = _login(CID)
+        done.handle_event("open_cosmonaut_badge_page", BADGE)
+        done.render()
+        page = done.last_rendered_regions["mainContentHtml"]
+        self.assertIn("Deadline extension", page)
+        self.assertNotIn("open_cosmonaut_extension_modal", page)
+        self.assertIn('disabled aria-disabled="true"', page)
+
     def test_decision_is_saved_and_cannot_be_redone_until_revoked(self):
         self.decide("approve")
         self.assertEqual(self.sub().status, "approved")
@@ -69,6 +105,28 @@ class TestDecisionRevoke(unittest.TestCase):
     def test_revoking_a_badge_takes_it_back_and_allows_a_new_decision(self):
         self.decide("approve")
         self.assertTrue(any(a.decision == "approve" for a in store.get_assessments_for_cosmonaut(CID, BADGE)))
+        earned = _login(CID)                                                       # an earned badge is the gold card
+        earned.handle_event("nav_cosmonaut", "c_submission")
+        earned.render()
+        h = earned.last_rendered_regions["mainContentHtml"]
+        self.assertIn("gold-card", h)
+        self.assertIn("Badge Earned", h)
+        earned.handle_event("open_cosmonaut_badge_page", BADGE)                    # the achievement card carries the badge's name
+        earned.render()
+        page = earned.last_rendered_regions["mainContentHtml"]
+        self.assertIn('<div class="mbe-title">' + escape(store.get_badge(BADGE).title) + "</div>", page)
+        self.assertIn("open_cosmonaut_marksheet_modal", page)                       # the Marksheet button beside the final score
+        earned.handle_event("open_cosmonaut_marksheet_modal", BADGE)
+        self.assertEqual(earned.active_modal, "cosmonaut_marksheet_view")
+        modal = earned.render_active_modal()
+        self.assertIn("Marksheet - " + escape(store.get_badge(BADGE).title), modal)
+        self.assertIn("Rubric breakdown", modal)                                  # the official marksheet of THIS badge (tabs appear when it has several evaluations)
+        earned.handle_event("close_modal", "{}")
+        stranger = _login(REV)                                                      # nobody else can open this cosmonaut's marksheet
+        stranger.handle_event("open_cosmonaut_marksheet_modal", BADGE)
+        self.assertIsNone(stranger.active_modal)
+        self.assertEqual(stranger.flash_type, "error")
+        earned.handle_event("go_back", "{}")
         g = _login("guardian_1")
         g.handle_event("open_revoke_decision_confirm", self.sub_id)
         self.assertEqual(g.active_modal, "decision_revoke_confirm")

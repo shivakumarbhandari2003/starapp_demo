@@ -742,14 +742,14 @@ class TestGuardianSidebarHeader(unittest.TestCase):
         self.assertEqual(side.count(">B1</span>"), 1)           # shown once, not mini + expanded copies
         self.assertIn("sidebar-collapse-btn", side)             # the (hidden) toggle hook is kept
 
-    def test_footer_is_a_name_card_above_two_side_by_side_buttons(self):
+    def test_footer_is_one_bar_with_the_name_and_a_sign_out_icon(self):
         css = open(os.path.join(os.path.dirname(__file__), "..", "css", "layout.css"), encoding="utf-8").read()
         footer = css[css.index(".sidebar-footer {"):]
         footer = footer[:footer.index("}")]
         self.assertIn("padding: 10px 12px 14px", footer)
         self.assertNotIn("height: 164px", footer)                      # no fixed slot that could clip the buttons
         self.assertNotIn(".lg-sidebar-signout-btn", css)               # the old card-with-Sign-Out design is gone
-        self.assertIn(".app-sidebar:hover .sidebar-nav-bottom,", css)   # expanded = one row
+        self.assertIn(".app-sidebar:hover .sf-bar .sf-out", css)       # the sign-out icon appears inside the bar only when the sidebar is expanded
         store.reset_to_seed()
         g = StarAppController()
         g.initialize()
@@ -758,10 +758,11 @@ class TestGuardianSidebarHeader(unittest.TestCase):
         g.render()
         side = g.last_rendered_regions["sidebarHtml"]
         foot = side.split('<div class="sidebar-footer">')[1]
-        self.assertIn("lg-sidebar-profile", foot.split("<ul")[0])       # name card first ...
-        self.assertEqual(foot.count('<li class="nav-item'), 2)          # ... then View Profile + Sign Out in one list
-        self.assertIn("View Profile", foot)
-        self.assertIn("Sign Out", foot)
+        self.assertIn('class="nav-link sf-profile', foot)               # the person's name, which opens the profile ...
+        self.assertIn('class="sf-out"', foot)                           # ... and the sign-out icon
+        self.assertNotIn("View Profile", foot)
+        self.assertNotIn("Sign Out", foot)                              # no text buttons any more
+        self.assertNotIn("Academy Guardian", foot)                      # and no role / band line
 
 
 class TestMappingPageCards(unittest.TestCase):
@@ -1337,18 +1338,18 @@ class TestCosmonautSidebarOrderAndReviewerBands(unittest.TestCase):
         c.handle_event("select_demo_account", uid)
         return c, re.findall(r'data-nav-id="([a-z_]+)"', c.render())
 
-    def test_b1_sidebar_has_five_items_and_lands_on_badges(self):
+    def test_b1_sidebar_has_four_items_and_lands_on_the_dashboard(self):
         c, ids = self._nav_ids("m_b1_1")
-        self.assertEqual(c.current_view, "c_submission")
-        self.assertEqual(ids, ["c_goals", "c_submission", "c_results", "c_extensions", "c_insights", "c_profile"])
+        self.assertEqual(c.current_view, "c_insights")
+        self.assertEqual(ids, ["c_insights", "c_goals", "c_submission", "c_profile"])
 
     def test_every_higher_band_gets_the_reviewer_tools_and_profile_last(self):
         for band in ("B2", "B3", "B4", "B5", "B6"):
             uid = f"m_{band.lower()}_1"
             c, ids = self._nav_ids(uid)
-            self.assertEqual(ids, ["c_goals", "c_submission", "c_results", "c_extensions",
+            self.assertEqual(ids, ["c_insights", "c_reportees", "c_goals", "c_submission",
                                    "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_reviews",
-                                   "c_reportees", "c_insights", "c_profile"], band)
+                                   "c_profile"], band)
 
     def test_sidebar_is_grouped_and_the_group_with_the_open_page_starts_open(self):
         import re
@@ -1358,9 +1359,12 @@ class TestCosmonautSidebarOrderAndReviewerBands(unittest.TestCase):
         self.assertEqual(heads, ["Cosmonaut", "Badge review", "Project reviewer"])
         groups = re.findall(r'<li class="nav-item nav-group([^"]*)" data-group="([a-z-]+)"', side)
         self.assertEqual([g for _, g in groups], ["cosmonaut", "badge-review", "project-reviewer"])
-        self.assertIn("is-open", groups[0][0])                                   # the Badges page is open -> the Cosmonaut group
+        self.assertNotIn("is-open", groups[0][0])                                # the landing page is the Dashboard -> every group starts closed
         self.assertNotIn("is-open", groups[1][0])
-        self.assertLess(side.index('data-group="project-reviewer"'), side.index('data-nav-id="c_reportees"'))   # Direct Reports + Dashboard stay single items
+        self.assertLess(side.index('data-nav-id="c_reportees"'), side.index('data-group="cosmonaut"'))   # Dashboard + Direct Reports are single items ABOVE the groups
+        c.handle_event("nav_cosmonaut", "c_submission")
+        c.render()
+        self.assertRegex(c.last_rendered_regions["sidebarHtml"], r'nav-group is-open has-active" data-group="cosmonaut"')   # the group of the open page opens
         self.assertNotIn('nav-group" data-group="reportees"', side)
         c.handle_event("nav_cosmonaut", "c_badge_review_history")
         c.render()
@@ -1384,7 +1388,7 @@ class TestCosmonautSidebarOrderAndReviewerBands(unittest.TestCase):
             self.assertEqual(c.current_view, "c_submission", view)
         c.current_view = "c_requests"          # a stale / crafted session must not render the page either
         c.render()
-        self.assertEqual(c.current_view, "c_submission")
+        self.assertEqual(c.current_view, "c_insights")
 
     def test_there_is_no_cosmonaut_assessments_page_any_more(self):
         c, _ = self._nav_ids("m_b2_1")
@@ -1584,12 +1588,12 @@ class TestViewProfileFooterAndProfilePages(unittest.TestCase):
         for uid, view in (("guardian_1", "g_profile"), ("m_b1_1", "c_profile"), ("m_b2_1", "c_profile"), ("m_b6_1", "c_profile")):
             c = self._login(uid)
             html = c.render()
-            self.assertIn("View Profile", html, uid)
+            self.assertIn("Open your profile", html, uid)
             link = f'data-nav-id="{view}"'
             self.assertEqual(html.count(link), 1, uid)
             footer = html.split('<div class="sidebar-footer">')[1].split("</aside>")[0]
             self.assertIn(link, footer, uid)                       # the link lives in the footer, below the nav list
-            self.assertIn("Sign Out", footer, uid)
+            self.assertIn("Sign out", footer, uid)
             nav_part = html.split('<ul class="sidebar-nav">')[1].split("</ul>")[0]
             self.assertNotIn(link, nav_part, uid)                  # ... and not inside the main nav list
             self.assertNotIn(f'class="nav-link active" {link}', html, uid)
@@ -1601,26 +1605,26 @@ class TestViewProfileFooterAndProfilePages(unittest.TestCase):
             band = c.current_user.band
             side = html.split('<aside id="starapp-shell-sidebar"')[1].split("</aside>")[0]
             header = side.split('<div class="sidebar-header">')[1].split("</div>")[0]
-            self.assertIn(f">{band}</a>", header, uid)                     # header: only the band number
+            self.assertIn(f">{band}</span>", header, uid)                     # header: only the band number
             for gone in ("TARAPP", "COSMONAUT PORTAL", "Learner", "role-badge-pill", "brand-title", "C1-2026", "ACTIVE"):
                 self.assertNotIn(gone, side, (uid, gone))
             footer = side.split('<div class="sidebar-footer">')[1]
-            self.assertIn("lg-sidebar-profile is-card", footer, uid)                 # the user's name card is back ...
-            self.assertIn(c.current_user.name, footer.split("<ul")[0], uid)
-            self.assertEqual(footer.count('<li class="nav-item'), 2, uid)            # ... above exactly two side-by-side buttons
-            self.assertIn("View Profile", footer, uid)
-            self.assertIn("Sign Out", footer, uid)
+            self.assertIn("sf-profile", footer, uid)                                 # one bar: the person's name (opens the profile) ...
+            self.assertIn(c.current_user.name, footer, uid)
+            self.assertIn('class="sf-out"', footer, uid)                             # ... and the sign-out icon
+            self.assertNotIn("View Profile", footer, uid)
+            self.assertNotIn("Sign Out", footer, uid)                                # icon only, no text
 
     def test_profile_link_is_highlighted_on_the_profile_page(self):
         c = self._login("m_b2_1")
         c.handle_event("nav_cosmonaut", "c_profile")
         self.assertEqual(c.current_view, "c_profile")
-        self.assertIn('class="nav-link active" data-nav-id="c_profile"', c.render())
+        self.assertIn('class="nav-link sf-profile active" data-nav-id="c_profile"', c.render())
         g = self._login("guardian_1")
         g.handle_event("nav_guardian", "g_profile")
         self.assertEqual(g.current_view, "g_profile")
         ghtml = g.render()
-        self.assertIn('class="nav-link active" data-nav-id="g_profile"', ghtml)
+        self.assertIn('class="nav-link sf-profile active" data-nav-id="g_profile"', ghtml)
         self.assertIn('data-pillar-mode="pillars"', ghtml)
 
     def test_cosmonaut_profile_shows_the_users_real_details_and_no_demo_text(self):
@@ -1628,11 +1632,30 @@ class TestViewProfileFooterAndProfilePages(unittest.TestCase):
         user = store.get_user_by_id("m_b2_1")
         c.handle_event("nav_cosmonaut", "c_profile")
         html = c.render()
-        for expected in (user.name, user.email, "Associate", "Badges Earned", "Reporting Manager", "Current Cycle Standing", "Reviewer"):
+        for expected in (user.name, user.email, "Associate", "Reporting manager", "Mentor", "Cohort", "Skills", "Certificates"):
             self.assertIn(expected, html)
+        for dashboard_only in ("Badges Earned", "Average Score", "Current Cycle Standing", "Current Milestone", "Rank"):
+            self.assertNotIn(dashboard_only, html)                                  # the Profile is about the person; the numbers are on the Dashboard
         for fake in self.FAKE_TEXT:
             self.assertNotIn(fake, html)
         self.assertNotRegex(html, r"(?i)\bcadets?\b")
+
+    def test_profile_skills_and_certificates_can_be_added_and_removed(self):
+        c = self._login("m_b2_1")
+        c.handle_event("nav_cosmonaut", "c_profile")
+        c.handle_event("add_skill", "Kubernetes")
+        c.handle_event("add_certification", json.dumps({"name": "CKA", "issuer": "CNCF", "year": "2026"}))
+        c.render()
+        html = c.last_rendered_regions["mainContentHtml"]
+        self.assertIn("Kubernetes", html)
+        self.assertIn("CKA", html)
+        self.assertIn("CNCF &middot; 2026", html)
+        c.handle_event("remove_skill", "Kubernetes")
+        c.handle_event("remove_certification", "0")
+        c.render()
+        html = c.last_rendered_regions["mainContentHtml"]
+        self.assertNotIn("Kubernetes", html)
+        self.assertNotIn("CKA", html)
 
     def test_guardian_profile_shows_real_identity_and_live_overview(self):
         g = self._login("guardian_1")
@@ -1688,28 +1711,24 @@ class TestCosmonautPortalCycleMergeAndTerminology(unittest.TestCase):
             self.assertNotIn('data-nav-id="c_choose_cycle"', html, uid)
             side = html.split('<aside id="starapp-shell-sidebar"')[1].split("</aside>")[0]
             self.assertNotIn("starapp-sidebar-cycle-pill", side, uid)      # the C1 / ACTIVE pill is gone ...
-            self.assertIn("'c_choose_cycle'", side, uid)                   # ... the band chip still opens the cycle picker
+            self.assertNotIn("c_choose_cycle", side, uid)                  # ... and the band chip is a plain block, not a link
 
-    def test_choose_cycle_page_contains_the_appraisal_section_and_legacy_route_resolves(self):
+    def test_the_cycle_pages_are_gone_and_old_routes_land_on_the_dashboard(self):
         c = StarAppController()
         c.initialize()
         c.handle_event("select_demo_account", "m_b2_1")
-        c.handle_event("nav_cosmonaut", "c_cycles")                   # old bookmarks / notification links
-        self.assertEqual(c.current_view, "c_choose_cycle")
-        html = c.render()
-        self.assertIn("Performance &amp; Appraisals", html)
-        self.assertIn("My Reviewer Performance", html)
-        self.assertNotIn("Past Performance", html)
-        # a session saved on the removed page must still render
-        c.current_view = "c_cycles"
-        self.assertIn("Performance &amp; Appraisals", c.render())
-        self.assertEqual(c.current_view, "c_choose_cycle")
+        for old in ("c_cycles", "c_choose_cycle"):                    # old bookmarks / notification links
+            c.handle_event("nav_cosmonaut", old)
+            self.assertEqual(c.current_view, "c_insights", old)
+        c.current_view = "c_choose_cycle"                             # a session saved on the removed page must still render
+        self.assertNotIn("Performance &amp; Appraisals", c.render())
+        self.assertEqual(c.current_view, "c_insights")
 
     def test_no_cadet_wording_on_any_cosmonaut_or_reviewer_page(self):
         import re
         problems = []
         for uid, views in (("m_b1_1", sorted(StarAppController._COSMONAUT_VIEWS)),
-                           ("m_b2_1", ["c_badge_reviews", "c_requests", "c_choose_cycle", "c_activity"])):
+                           ("m_b2_1", ["c_badge_reviews", "c_requests", "c_activity"])):
             ctrl = StarAppController()
             ctrl.initialize()
             ctrl.handle_event("select_demo_account", uid)

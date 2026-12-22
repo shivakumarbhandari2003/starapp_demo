@@ -47,13 +47,21 @@ def render_self_rate_button(ctx: Dict[str, Any], subject_id: str) -> str:
     return _pill("bc-rate-btn", "lock", "Self Rate", ctx.get("why") or "Rating is not open", disabled=True)
 
 
+def render_goal_add_button(tab: str, editable: bool) -> str:
+    """Set Goals: the Add button of the Learning (Add goal) and Contribution (Add contribution) sections, shown in the title strip right of Band criteria."""
+    if not editable or tab not in ("learning", "contribution"):
+        return ""
+    action, label = ("open_goal_add_modal", "Add goal") if tab == "learning" else ("open_contribution_picker", "Add contribution")
+    return f'<button type="button" class="btn-metal lgl-add" onclick="window.StarAppBridge.dispatchAction(\'{action}\', \'{{}}\')">{get_icon("plus", 15)}<span>{label}</span></button>'
+
+
 def render_goal_actions(*buttons: str) -> str:
     """Self Rate + Band criteria, in the same line as the Learning / Earning / Contribution pills."""
     inner = "".join(b for b in buttons if b)
     return f'<div class="gl-acts" role="group" aria-label="Rating and band criteria">{inner}</div>' if inner else ""
 
 
-def render_year_cycle_picker(cycles: List[Any], selected_id: str, with_chip: bool = True, compact: bool = False, year_caption: str = "Performance year") -> str:
+def render_year_cycle_picker(cycles: List[Any], selected_id: str, with_chip: bool = True, compact: bool = False, year_caption: str = "Performance year", icons: bool = True) -> str:
     """Set Goals and Dashboard: two dropdowns. 'Performance year' (2026 - 2027 ...) and 'Cycle' = the cycles created for that year, e.g. 'H1 - Apr-Sep - Cycle 1 (Jul-Dec 2026)'.
     Choosing a year opens its ongoing cycle (or, for a finished year, its last one); choosing a cycle opens it. Both use the `select_cycle` action, so the choice
     filters every cosmonaut page (they all read the same effective cycle). Cycles that have not started are never offered."""
@@ -76,7 +84,8 @@ def render_year_cycle_picker(cycles: List[Any], selected_id: str, with_chip: boo
 
     def field(cap: str, icon: str, aria: str, opts: str, wrap_cls: str = "") -> str:
         fit = ""                                                                            # compact: the CSS shrink-wraps each dropdown to its longest option
-        return (f'<label class="cyp-year"><span class="cyp-ico">{get_icon(icon, 16)}</span><span class="cyp-cap">{cap}</span>'
+        ico = f'<span class="cyp-ico">{get_icon(icon, 16)}</span>' if icons else ""
+        return (f'<label class="cyp-year">{ico}<span class="cyp-cap">{cap}</span>'
                 f'<span class="liquid-select-wrapper cyp-wrap {wrap_cls}"{fit}><select class="liquid-glass-control liquid-glass-select cyp-sel" aria-label="{aria}" '
                 f'onchange="window.StarAppBridge.dispatchAction(\'select_cycle\', this.value)">{opts}</select></span></label>')
 
