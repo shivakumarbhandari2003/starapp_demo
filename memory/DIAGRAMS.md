@@ -8,7 +8,15 @@ Mermaid renders on GitHub, in the VS Code Markdown preview (with a Mermaid exten
 
 # Part 1. Entity-relationship diagrams
 
-## The full HD diagram (all 46 tables, every column, every key)
+## The interactive ER diagram website (current: all 53 tables, 68 foreign keys, 52 verified logical links)
+
+Open **`ER diagram/index.html`** in a browser (double-click, no server needed, works offline). It is the up-to-date ER diagram of `data/starapp.db`: seven colour-coded domains, a card per table with its key columns (switch to *All* for every column), orthogonal crow's-foot lines routed through the gaps between cards by `js/er-route.js` (solid = declared foreign key, dashed = logical link that has no constraint; coloured by the child's domain; links from another domain into the shared tables `users` / `badges` / `bands` / `performance_cycles` are a tag on the column and a line on hover, *Lines: Smart*), row counts, hover tooltips on tables / columns / lines, click a table for the details drawer (columns, relations, indexes, `CREATE TABLE`), search (`/`), legend toggles, ApexCharts-style toolbar (zoom, selection zoom, pan, reset, download SVG / PNG / schema JSON), draggable cards (positions are remembered). Deep link: `ER diagram/index.html#users`.
+
+* **Generated from the live schema:** after any table or column change run `python scripts/gen_er_site.py` (reads a temporary copy of the database; writes `ER diagram/js/schema-data.js`). `python scripts/gen_er_site.py --check` exits 1 when the file is out of date, and `tests/test_er_site.py` fails the same way. Table descriptions and the domain layout live in `scripts/gen_er_site.py` (`TABLE_INFO`, `DOMAINS`); a new table that is not placed there still appears, under "Other".
+* **Logical links** (an id column that points at a table without a FOREIGN KEY) come from `LOGICAL_LINKS` and the id-by-convention map `INFERRED_COLUMNS`, and **each is checked against the data**: a link with even one orphan value is not drawn (for example `users.track_code` = `BU` is a label, not a track; `contribution_catalog.created_by` = `system` and `cosmonaut_goal_events.actor_id` = `auto` are labels, not users).
+* The old 29-table mind map (a PostgreSQL design, not this database) is kept in `ER diagram/archive_29_table_mindmap/`.
+
+## The static HD picture (older: 46 tables, before the Earning indexes)
 
 ![StarApp ER diagram](diagrams/starapp_er_diagram.png)
 

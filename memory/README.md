@@ -37,7 +37,7 @@ offline **Pyodide** bundle. One authoritative database: `data/starapp.db`.
 | 7 | [DATABASE.md](DATABASE.md) | You touch SQL / tables / seed data |
 | 8 | [WORK_DONE_AND_STATUS.md](WORK_DONE_AND_STATUS.md) | You want history, measured results, known limits and the backlog |
 | 9 | [RUNBOOK.md](RUNBOOK.md) | Setting up a new machine, running, testing, env vars, troubleshooting |
-| 10 | [DIAGRAMS.md](DIAGRAMS.md) | You want the **ER diagrams** (all 46 tables; HD image in `diagrams/starapp_er_diagram.png`, regenerate with `python scripts/gen_er_diagram.py`) or the **sequence diagrams** (badge, mapping, project, assessment, goals, cycles, dispatch) |
+| 10 | [DIAGRAMS.md](DIAGRAMS.md) | You want the **ER diagram** (interactive website `ER diagram/index.html`, all 53 tables, regenerate with `python scripts/gen_er_site.py`; the older static picture is `diagrams/starapp_er_diagram.png`) or the **sequence diagrams** (badge, mapping, project, assessment, goals, cycles, dispatch) |
 | 11 | [PLAN_V2_CYCLE_BAND_PROGRESS.md](PLAN_V2_CYCLE_BAND_PROGRESS.md) | You are asked to work on cycles, ratings, KPIs / goals by band, band progress or band moves: the owner's **main plan** (requirements verbatim, today-vs-plan table, phases, data model, open questions). **Planned, not built** |
 | 13 | [EARNING_INDEXES.md](EARNING_INDEXES.md) | You touch Earning (RI / QI / PI KPIs), the BU Heads, their Revenue Index page, timesheets or the Earning rollup |
 | 12 | [BAND_CRITERIA_REFERENCE.md](BAND_CRITERIA_REFERENCE.md) | You need the band numbers of the owner's PDF: weightages, mandatory badge slots, Earning / Contribution KPIs with weights, success-measurement zones |
