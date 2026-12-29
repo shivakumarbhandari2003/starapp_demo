@@ -9,8 +9,7 @@ Every band has ONE KPI per index (B1 has no RI), each worth a fixed share of the
 
 * RI - the BU Head sets one target per mapped person and enters one value (RI_MIN..RI_MAX) per month; progress = average of the entered months / target
   (capped at 100 %) x the band's RI share.
-* QI - the cosmonaut sends one note / image / document in each of 12 fixed periods of the cycle (late is allowed); the reporting manager rates each 1-10;
-  progress = average rating / 10 x the band's QI share. A period nobody submitted or rated is empty (null) and is not in the average.
+* QI - each task of the month is approved, completed with proof and accepted on its own; the reporting manager then rates the month 1-10 (qi_plan.py).
 * PI - the cosmonaut fills one timesheet per day (several rows: work type, hours as a number, note) - any past day of the cycle, never a future one; the manager only reads it; each month of the cycle the reporting manager gives
   one rating 1-10 and the AVERAGE of the monthly ratings is the index's points; progress = rating / 10 x the band's PI share.
 
@@ -37,7 +36,6 @@ INDEX_WEIGHTS: Dict[str, Dict[str, int]] = {
     "B6": {"RI": 30, "QI": 30, "PI": 10},
 }
 RI_MIN, RI_MAX = 1.0, 2.0              # the RI value range for now (target and monthly values)
-QI_PERIODS = 12                        # fixed number of submissions per cycle
 RATING_MAX = 10
 PI_LOCK_FUTURE_DAYS = False            # Productivity Index only: False = every day of the cycle can be viewed and filled (the machine's date does not lock days); True = no future day
 TS_CATEGORIES = ("Development", "POC", "Meeting", "Upskilling", "Idle")        # the kinds of work of the timesheet / pie chart
@@ -96,6 +94,39 @@ CREATE TABLE IF NOT EXISTS qi_submissions (
     rating_note TEXT NOT NULL DEFAULT '',
     UNIQUE (cycle_id, cosmonaut_id, period_no)
 );
+CREATE TABLE IF NOT EXISTS qi_months (
+    cycle_id TEXT NOT NULL,
+    cosmonaut_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    month_no INTEGER NOT NULL,
+    rating INTEGER,
+    rated_by TEXT NOT NULL DEFAULT '',
+    rated_at TEXT NOT NULL DEFAULT '',
+    rating_note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (cycle_id, cosmonaut_id, month_no)
+);
+CREATE TABLE IF NOT EXISTS qi_tasks (
+    id TEXT PRIMARY KEY,
+    cycle_id TEXT NOT NULL,
+    cosmonaut_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    month_no INTEGER NOT NULL,
+    category TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'planned',
+    note TEXT NOT NULL DEFAULT '',
+    manager_comment TEXT NOT NULL DEFAULT '',
+    flag TEXT NOT NULL DEFAULT '',
+    submitted_at TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_qi_tasks_month ON qi_tasks(cycle_id, cosmonaut_id, month_no);
+CREATE TABLE IF NOT EXISTS qi_task_files (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES qi_tasks(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL,
+    file_payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_qi_task_files_task ON qi_task_files(task_id);
 CREATE TABLE IF NOT EXISTS timesheet_entries (
     id TEXT PRIMARY KEY,
     cosmonaut_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -126,7 +157,7 @@ CREATE TABLE IF NOT EXISTS pi_ratings (
     PRIMARY KEY (cycle_id, cosmonaut_id)
 );
 """
-EARNING_TABLES = ("pi_month_ratings", "pi_ratings", "timesheet_entries", "qi_submissions", "ri_values", "ri_targets", "bu_head_map")   # child tables first (used by clear_all_tables)
+EARNING_TABLES = ("pi_month_ratings", "pi_ratings", "timesheet_entries", "qi_task_files", "qi_tasks", "qi_months", "qi_submissions", "ri_values", "ri_targets", "bu_head_map")   # child tables first (used by clear_all_tables)
 
 
 # ---------------------------------------------------------------- weights
@@ -163,20 +194,6 @@ def cycle_months(start: Any, end: Any) -> List[Dict[str, Any]]:
         ms = _add_months(s, i)
         me = e if i == 5 else _add_months(s, i + 1) - _dt.timedelta(days=1)
         out.append({"no": i + 1, "start": ms, "end": min(me, e), "label": ms.strftime("%b %Y")})
-    return out
-
-
-def qi_periods(start: Any, end: Any) -> List[Dict[str, Any]]:
-    """The 12 fixed entries of a cycle: two in each of its six months (the first half and the second half of the month), so every entry lies inside its month.
-    Both entries of a month are open from the month's first day (`opens`); `start` / `end` are the half of the month the entry covers (late = after `end`)."""
-    out = []
-    for m in cycle_months(start, end):
-        ms, me = m["start"], max(m["end"], m["start"])
-        n = (me - ms).days + 1
-        first_end = ms + _dt.timedelta(days=max(n // 2, 1) - 1)
-        second_start = min(first_end + _dt.timedelta(days=1), me)
-        out.append({"no": len(out) + 1, "start": ms, "end": first_end, "opens": ms})            # both entries of a month open on the month's first day
-        out.append({"no": len(out) + 1, "start": second_start, "end": me, "opens": ms})
     return out
 
 
@@ -317,83 +334,36 @@ def ri_progress(ri: Dict[str, Any], weight: int) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------- QI
-def qi_rows(conn: Any, cycle_id: str, cosmonaut_id: str, cycle_start: Any, cycle_end: Any, today: Any, with_payload: bool = False) -> List[Dict[str, Any]]:
-    """The 12 periods of a cycle with the submission (if any) of one person: state is open / upcoming, `sub` is None while it is null."""
-    subs = {}
-    for r in conn.execute(
-            "SELECT id, period_no, note, file_name, submitted_at, is_late, rating, rated_by, rated_at, rating_note, "
-            f"{'file_payload' if with_payload else chr(39) + chr(39)} FROM qi_submissions WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall():
-        subs[int(r[1])] = {"id": r[0], "note": r[2], "file_name": r[3], "submitted_at": r[4], "is_late": bool(r[5]), "rating": r[6],
-                           "rated_by": r[7], "rated_at": r[8], "rating_note": r[9], "file_payload": r[10]}
+def qi_rows(conn: Any, cycle_id: str, cosmonaut_id: str, cycle_start: Any, cycle_end: Any, today: Any) -> List[Dict[str, Any]]:
+    """The six months of a cycle with what one person has of each: `sub` is None while nothing is rated, else {rating} (None until rated).
+    A month rated before the monthly plan existed (two entries a month) keeps the average of those two ratings."""
+    own = {int(r[0]): r[1] for r in conn.execute("SELECT month_no, rating FROM qi_months WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall()}
+    old: Dict[int, List[int]] = {}
+    for period, rating in conn.execute("SELECT period_no, rating FROM qi_submissions WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall():
+        marks = old.setdefault((int(period) + 1) // 2, [])
+        if rating is not None:
+            marks.append(int(rating))
     t = effective_today(cycle_start, cycle_end, today)
     out = []
-    for p in qi_periods(cycle_start, cycle_end):
-        out.append({**p, "state": "open" if p["opens"] <= t else "upcoming", "overdue": t > p["end"], "sub": subs.get(p["no"])})
+    for m in cycle_months(cycle_start, cycle_end):
+        n = m["no"]
+        rating = own.get(n)
+        if rating is None and old.get(n):
+            rating = sum(old[n]) / len(old[n])
+        out.append({**m, "state": "open" if m["start"] <= t else "upcoming", "sub": {"rating": rating} if n in own or n in old else None})
     return out
 
 
-def qi_submit(conn: Any, cycle_id: str, cosmonaut_id: str, period_no: Any, note: str, file_name: str, file_payload: str,
-              cycle_start: Any, cycle_end: Any, today: Any) -> str:
-    try:
-        k = int(period_no)
-    except (TypeError, ValueError):
-        raise ValueError("Pick a period.")
-    if not 1 <= k <= QI_PERIODS:
-        raise ValueError("Pick a period.")
-    note = " ".join(str(note or "").split())[:1000]
-    file_name, file_payload = str(file_name or "")[:200], str(file_payload or "")
-    if len(file_payload) > BU_MAX_FILE_CHARS:
-        raise ValueError("That file is too large (5 MB maximum).")
-    if not note and not (file_name and file_payload):
-        raise ValueError("Add a note, an image or a document.")
-    period = qi_periods(cycle_start, cycle_end)[k - 1]
-    t = effective_today(cycle_start, cycle_end, today)
-    if period["opens"] > t:
-        raise ValueError("That entry has not opened yet.")
-    row = conn.execute("SELECT id, rating FROM qi_submissions WHERE cycle_id = ? AND cosmonaut_id = ? AND period_no = ?", (cycle_id, cosmonaut_id, k)).fetchone()
-    late = 1 if t > period["end"] else 0
-    if row:
-        if row[1] is not None:
-            raise ValueError("This submission is already rated, so it is locked.")
-        conn.execute("UPDATE qi_submissions SET note = ?, file_name = ?, file_payload = ?, submitted_at = ?, is_late = ? WHERE id = ?",
-                     (note, file_name, file_payload, _now(), late, row[0]))
-        sid = row[0]
-    else:
-        sid = "qi_" + uuid.uuid4().hex[:12]
-        conn.execute("INSERT INTO qi_submissions (id, cycle_id, cosmonaut_id, period_no, note, file_name, file_payload, submitted_at, is_late) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (sid, cycle_id, cosmonaut_id, k, note, file_name, file_payload, _now(), late))
-    conn.commit()
-    return sid
-
-
-def qi_rate(conn: Any, submission_id: str, rating: Any, by: str, note: str = "") -> Dict[str, Any]:
-    try:
-        r = int(str(rating).strip())
-    except (TypeError, ValueError):
-        raise ValueError(f"The rating must be a whole number from 1 to {RATING_MAX}.")
-    if not 1 <= r <= RATING_MAX:
-        raise ValueError(f"The rating must be a whole number from 1 to {RATING_MAX}.")
-    row = conn.execute("SELECT cycle_id, cosmonaut_id FROM qi_submissions WHERE id = ?", (submission_id,)).fetchone()
-    if not row:
-        raise ValueError("That submission does not exist.")
-    conn.execute("UPDATE qi_submissions SET rating = ?, rated_by = ?, rated_at = ?, rating_note = ? WHERE id = ?",
-                 (r, by, _now(), " ".join(str(note or "").split())[:300], submission_id))
-    conn.commit()
-    return {"cycle_id": row[0], "cosmonaut_id": row[1]}
-
-
-def qi_file(conn: Any, submission_id: str) -> Optional[Dict[str, Any]]:
-    r = conn.execute("SELECT id, cosmonaut_id, note, file_name, file_payload FROM qi_submissions WHERE id = ?", (submission_id,)).fetchone()
+def qi_file(conn: Any, file_id: str) -> Optional[Dict[str, Any]]:
+    """A task's file (qf_...) or the file of an entry sent before the monthly plan existed."""
+    r = conn.execute("SELECT f.id, t.cosmonaut_id, t.note, f.file_name, f.file_payload FROM qi_task_files f JOIN qi_tasks t ON t.id = f.task_id WHERE f.id = ?", (file_id,)).fetchone()
+    if not r:
+        r = conn.execute("SELECT id, cosmonaut_id, note, file_name, file_payload FROM qi_submissions WHERE id = ?", (file_id,)).fetchone()
     return {"id": r[0], "owner": r[1], "note": r[2], "name": r[3], "payload": r[4]} if r and r[4] else None
 
 
-def qi_owner(conn: Any, submission_id: str) -> str:
-    row = conn.execute("SELECT cosmonaut_id FROM qi_submissions WHERE id = ?", (submission_id,)).fetchone()
-    return row[0] if row else ""
-
-
 def qi_progress(rows: List[Dict[str, Any]], weight: int) -> Dict[str, Any]:
-    """progress = (average rating of the rated submissions / 10) x the band's QI share; unsubmitted / unrated periods stay null."""
+    """progress = (average rating of the rated months / 10) x the band's QI share; months without a rating are not in the average."""
     ratings = [r["sub"]["rating"] for r in rows if r.get("sub") and r["sub"].get("rating") is not None]
     avg = (sum(ratings) / len(ratings)) if ratings else None
     ratio = (avg / RATING_MAX) if avg is not None else 0.0
@@ -587,7 +557,7 @@ def uses_indexes(conn: Any, cycle: Any) -> bool:
     if getattr(cycle, "status", "") in ("active", "evaluating", "upcoming"):
         return True
     cid = cycle.id
-    for t in ("ri_targets", "qi_submissions", "pi_month_ratings"):
+    for t in ("ri_targets", "qi_submissions", "qi_months", "qi_tasks", "pi_month_ratings"):
         if conn.execute(f"SELECT 1 FROM {t} WHERE cycle_id = ? LIMIT 1", (cid,)).fetchone():
             return True
     return False

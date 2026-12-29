@@ -198,7 +198,7 @@ def month_progress(store: Any, user: Any, cycle: Any, stars: Dict[str, Any], kin
             elif k == "earning":
                 if use_index and w:
                     ri_m = {**ri, "values": {n: v for n, v in ri["values"].items() if n <= m["no"]}}
-                    pts = (_ei.ri_progress(ri_m, w["RI"])["pts"] if w["RI"] else 0) + (_ei.qi_progress(qi[:2 * m["no"]], w["QI"])["pts"] if w["QI"] else 0) \
+                    pts = (_ei.ri_progress(ri_m, w["RI"])["pts"] if w["RI"] else 0) + (_ei.qi_progress(qi[:m["no"]], w["QI"])["pts"] if w["QI"] else 0) \
                         + (_ei.pi_progress({n: r for n, r in pi.items() if n <= m["no"]}, w["PI"])["pts"] if w["PI"] else 0)
                     vals[k] = _pct(pts, sum(w.values()))
                 else:
@@ -278,7 +278,7 @@ def trend_series(store: Any, user: Any, cycle: Any, scope: str, today: str, samp
                     v = ri["values"].get(no)
                     vals[i] = min(100, round(v * 100 / ri["target"])) if (v is not None and ri.get("target")) else None
                 elif key == "QI":
-                    rated = [r["sub"]["rating"] for r in qi if r["no"] in (2 * no - 1, 2 * no) and r.get("sub") and r["sub"].get("rating") is not None]
+                    rated = [r["sub"]["rating"] for r in qi if r["no"] == no and r.get("sub") and r["sub"].get("rating") is not None]
                     vals[i] = round(sum(rated) * 10 / len(rated)) if rated else None
                 else:
                     vals[i] = pi[no]["rating"] * 10 if no in pi else None

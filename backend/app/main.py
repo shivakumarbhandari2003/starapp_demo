@@ -143,6 +143,15 @@ _LOADED_CORE_VER, _LOADED_UI_VER = _compute_starapp_versions()
 
 _SESSION_ATTRS = (
     "current_view",
+    # which section / index / person is open inside that page, so a refresh lands on the same spot after a restart or hot reload
+    "cosmonaut_goals_tab",
+    "earning_index_tab",
+    "qi_period",
+    "pi_date",
+    "pi_month",
+    "reportee_id",
+    "reportee_tab",
+    "reportee_index_tab",
     "selected_cycle_id",
     "create_badge_band",
     "create_badge_power",

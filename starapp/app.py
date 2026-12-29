@@ -25,7 +25,8 @@ from starapp.cycles import (
 )
 from starapp.clock import today_ist_iso
 from starapp import earning_actions, earning_index
-from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, render_pi_chart_modal, render_pi_ratings_modal, uses_indexes
+from starapp.views_qi import render_qi_form
+from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, render_pi_chart_modal, render_pi_ratings_modal, uses_indexes, index_points
 from starapp.cycle_progress import learning_plan
 from starapp.band_criteria import cycle_slot, power_group
 from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_moves_by_user,
@@ -156,6 +157,7 @@ class StarAppController:
         self.earning_index_tab: str = ""                    # Set Goals > Earning: which index window is open (RI | QI | PI; "" = the band's first one)
         self.reportee_index_tab: str = ""                   # Direct Reports > Earning: the same for the reportee on screen
         self.qi_period: int = 0                             # the Quality Index month (1-6) on show (0 = the current month)
+        self.qi_seen: dict = {}                             # task id -> New / Edited mark the manager is being shown on this visit
         self.pi_date: str = ""                              # the day on the timesheet form ("" = today)
         self.pi_month: str = ""                             # the month on the timesheet calendar ("YYYY-MM", "" = the month of the day)
         self.bu_selected_id: str = ""                       # BU Head page: reserved, the person in focus
@@ -863,8 +865,12 @@ class StarAppController:
         from types import SimpleNamespace
         bu = store.get_user_by_id(earning_index.bu_head_of(conn, uid))
         editable = cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")
+        if tab == "QI":
+            items = earning_index.earning_breakdown(conn, band, cyc.id, uid, cyc.start_date, cyc.end_date, self._today_ist_iso())["items"]
+            self._strip_points = next((index_points(i) for i in items if i["key"] == "QI"), "")
         return render_earning_panel(conn, SimpleNamespace(id=uid, name=name, band=band), cyc, self._today_ist_iso(), viewer,
-                                    tab, editable, qi_period=self.qi_period, pi_date=self.pi_date, pi_month=self.pi_month, names={"bu": bu.name if bu else ""})
+                                    tab, editable, qi_period=self.qi_period, pi_date=self.pi_date, pi_month=self.pi_month, names={"bu": bu.name if bu else ""},
+                                    qi_seen=self.qi_seen)
 
     @staticmethod
     def _cycle_label(cyc: Any) -> str:
@@ -6692,6 +6698,17 @@ if __name__ == "__main__":
                 title = "Ratings"
                 body = "<p style='padding:20px; text-align:center;'>Not available.</p>"
 
+        elif self.active_modal == "qi_form":
+            _fp = self.modal_payload or {}
+            _fc = store.get_cycle(_fp.get("cycle_id") or store.get_active_cycle_id())
+            _owner = store.get_user_by_id(_fp.get("cosmonaut_id", ""))
+            title, body = "Quality Index", "<p style='padding:20px; text-align:center;'>Not available.</p>"
+            if _fc and _owner and self.current_user and (_owner.id == self.current_user.id or earning_actions.manages(self.current_user, _owner.id)):
+                try:
+                    title, body = render_qi_form(store.db.conn, _fc, _fp, {_owner.id: _owner.name})
+                except ValueError:
+                    pass                                              # the task was deleted while the popup was open
+
         elif self.active_modal == "qi_proof":
             title = "Submitted File"
             _q = earning_index.qi_file(store.db.conn, (self.modal_payload or {}).get("sid", ""))
@@ -7055,6 +7072,7 @@ if __name__ == "__main__":
             self.goals_criteria_open = False
             self.reportee_menu = False                     # so does the Direct Reports person menu: a page always opens with it shut
         sidebar_html = ""
+        self._strip_points = ""       # set while the page renders an open Quality Index
         strip_mid_html = ""            # what a page shows at the right of its title line (dropdowns, cycle bar, Set Goals actions)
         main_content_html = ""
         page_title = "StarApp Workspace"
@@ -7635,6 +7653,7 @@ if __name__ == "__main__":
         crumbs = build_crumbs(self, strip_title)
         if not is_guardian_view:
             crumbs = [(cosmonaut_terms(label), act) for label, act in crumbs]
+        strip_mid_html = self._strip_points or strip_mid_html
         topbar_html = render_global_back_bar(strip_title, crumbs, strip_mid_html, show_back=self.current_view != self.COSMONAUT_HOME_VIEW)
 
         full_html = f"""

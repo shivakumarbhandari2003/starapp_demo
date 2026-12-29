@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from starapp import earning_index as ei
 from starapp.star_ui import star_color
 from starapp.views_common import format_ist, get_icon
+from starapp.views_qi import render_qi_page
 
 D = "window.StarAppBridge.dispatchAction"
 _KPI_ICON = {"RI": "bar_chart", "QI": "badge_check", "PI": "gauge"}
@@ -251,203 +252,6 @@ def _ri_window(conn: Any, person: Any, cycle: Any, prog: Dict[str, Any], names: 
             <div class="eir-side"><div class="eir-card"><div class="eir-lbl">Progress</div><div class="eir-gauge">{_gauge_only(pct, "Revenue Index")}</div></div>
                 <div class="eir-card">{kv}</div></div>
             <div class="eir-card eir-tcard"><table class="eir-tbl"><thead><tr><th>Month</th><th>RI value</th><th>Vs target</th><th>Progress</th><th>Status</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>
-        </div>"""
-
-
-def _qi_short(iso: Any) -> str:
-    """'2026-07-14T10:42:00+00:00' -> '14 Jul' (IST); '' when empty."""
-    return format_ist(iso, year=False).split(",")[0] if iso else ""
-
-
-def _qi_ring(v: int, size: int = 66) -> str:
-    """The score as a ring with the number inside (navy on a pale track)."""
-    r = size / 2 - 7
-    c = 2 * 3.14159 * r
-    return (f'<svg class="qi-ring" width="{size}" height="{size}" viewBox="0 0 {size} {size}" role="img" aria-label="{v} out of {ei.RATING_MAX}">'
-            f'<circle cx="{size / 2}" cy="{size / 2}" r="{r}" fill="none" stroke="#dbe7f5" stroke-width="7"/>'
-            f'<circle cx="{size / 2}" cy="{size / 2}" r="{r}" fill="none" stroke="#17345c" stroke-width="7" stroke-linecap="round" stroke-dasharray="{c * v / ei.RATING_MAX:.1f} {c:.1f}" '
-            f'transform="rotate(-90 {size / 2} {size / 2})"/><text x="50%" y="53%" text-anchor="middle" dominant-baseline="middle" font-family="var(--font-family-mono)" '
-            f'font-weight="800" font-size="{size * 0.3:.0f}" fill="#071629">{v}</text></svg>')
-
-
-def _qi_group(icon: str, title: str, right: str, body: str, grow: bool = False) -> str:
-    """A field group: a tinted title bar (icon, title, a note at the right) over its content. `grow`: the one group of the card that takes the spare height."""
-    return (f'<section class="qi-fg{" is-grow" if grow else ""}"><div class="qi-fh">{get_icon(icon, 14)}<span>{title}</span><span class="qi-fr">{right}</span></div>'
-            f'<div class="qi-fb">{body}</div></section>')
-
-
-def _qi_file_card(sub: Dict[str, Any]) -> str:
-    ext = (sub["file_name"].rsplit(".", 1)[-1] if "." in sub["file_name"] else "file")[:4].upper()
-    return (f'<div class="qi-file"><span class="qi-ft">{get_icon("file_text", 20)}</span><div class="qi-fi"><b title="{escape(sub["file_name"])}">{escape(sub["file_name"])}</b>'
-            f'<span>{ext} &middot; sent {_qi_short(sub["submitted_at"])}</span></div>'
-            f'<button type="button" class="qi-view" onclick="{D}(\'open_qi_file\', JSON.stringify({{value:\'{escape(sub["id"])}\'}}))">{get_icon("eye", 14)}<span>View</span></button></div>')
-
-
-def _qi_dropzone(k: int, replace: bool) -> str:
-    hint = "Choose a new file to replace it" if replace else "PDF, image, DOC or ZIP &middot; 5 MB max"
-    return (f'<label class="qi-dz" ondragover="event.preventDefault(); this.classList.add(\'is-over\')" ondragleave="this.classList.remove(\'is-over\')" '
-            f'ondrop="window.StarAppBridge.qiDrop(event, {k})">'
-            f'<input id="qi-file-{k}" type="file" accept="image/*,.pdf,.doc,.docx,.txt,.zip" onchange="window.StarAppBridge.qiPick(this)">'
-            f'<span class="qi-dzi">{get_icon("upload", 22)}</span><span class="qi-dzt"><b>Drop a file or browse</b><small class="qi-dzn" data-empty="{hint}">{hint}</small></span>'
-            f'<span class="qi-dzb">{get_icon("paperclip", 14)}<span>Browse</span></span></label>')
-
-
-def _qi_rate_form(sub: Dict[str, Any], k: int, hidden: bool = False) -> str:
-    """The reporting manager's rating: a 1-10 scale to pick and a justification note; the footer's button saves both together (picking a number saves nothing)."""
-    cur = sub.get("rating")
-    chips = "".join(f'<button type="button" class="ei-rate{" is-on" if cur == n else ""}" aria-pressed="{"true" if cur == n else "false"}" '
-                    f'onclick="window.StarAppBridge.pickQiRating(this, {n})">{n}</button>' for n in range(1, ei.RATING_MAX + 1))
-    return (f'<div id="qi-rform-{k}" class="qi-rform"{" hidden" if hidden else ""}>'
-            f'<div id="qi-rates-{k}" class="ei-rates qi-rates" role="group" aria-label="Rating 1 to {ei.RATING_MAX}" data-value="{cur or ""}">{chips}</div>'
-            f'<label class="qi-lbl" for="qi-rnote-{k}">Note / justification</label>'
-            f'<textarea id="qi-rnote-{k}" class="liquid-glass-control" rows="3" maxlength="300" oninput="window.StarAppBridge.qiSync(this.closest(\'.qi-card\'))" placeholder="Why this rating? The cosmonaut will see it.">{escape(sub.get("rating_note") or "")}</textarea>'
-            f'<p id="qi-error-{k}" class="ei-err" hidden></p></div>')
-
-
-def _qi_rating_view(sub: Dict[str, Any], who: str) -> str:
-    """The rating read only, side by side: at the left the score (ring, the 10-segment bar, who gave it), at the right the justification in a section of its own
-    (it scrolls inside itself only when the note is very long)."""
-    v = int(sub["rating"])
-    why = sub.get("rating_note") or ""
-    meter = "".join(f'<i class="{"is-on" if n <= v else ""}"></i>' for n in range(1, ei.RATING_MAX + 1))
-    return (f'<div class="qi-rated"><div class="qi-rscore" title="{v} out of {ei.RATING_MAX}">{_qi_ring(v, 64)}<div class="qi-meter" aria-hidden="true">{meter}</div>'
-            f'<b>{escape(who)}</b></div>'
-            f'<div class="qi-rnote"><span class="qi-rnl">{get_icon("chat", 18)}{"Your note" if who == "You" else "Note by manager"}</span><p>{escape(why) if why else "No note was added."}</p></div></div>')
-
-
-def _qi_wait(title: str, text: str, idle: bool = False) -> str:
-    return f'<div class="qi-wait{" is-idle" if idle else ""}">{get_icon("clock", 20)}<div><b>{title}</b><span>{text}</span></div></div>'
-
-
-def _qi_steps(viewer: str, sub: Optional[Dict[str, Any]], rated: bool, can_edit: bool) -> str:
-    """The timeline of an entry (four equal sections, full height). Cosmonaut: Note, Document, Sent, Rated. Reporting manager: Received, Rate, Note, Share (which
-    reads Sent once the rating is shared). A done step carries its date; the current one is ringed."""
-    sent, rated_at = (sub or {}).get("submitted_at"), (sub or {}).get("rated_at")
-    if viewer == "manager":
-        labels = ["Received", "Rate", "Note", "Sent" if rated else "Share"]
-        if rated:
-            states, dates = ["done"] * 4, [sent, rated_at, rated_at, rated_at]
-        elif sub:
-            states, dates = ["done", "cur", "todo", "todo"], [sent, "", "", ""]
-        else:
-            states, dates = ["cur", "todo", "todo", "todo"], [""] * 4
-    else:
-        labels = ["Note", "Document", "Sent", "Rated"]
-        if rated:
-            states, dates = ["done"] * 4, [sent, sent if sub["file_name"] else "", sent, rated_at]
-        elif sub:
-            states, dates = ["done", "done", "done", "cur"], [sent, sent if sub["file_name"] else "", sent, ""]
-        else:
-            states, dates = ["cur" if can_edit else "todo", "todo", "todo", "todo"], [""] * 4
-    items = []
-    for i, (label, st, when) in enumerate(zip(labels, states, dates), 1):
-        mark = get_icon("check", 14) if st == "done" else str(i)
-        cap = f"<small>{_qi_short(when)}</small>" if when else ("<small>No file</small>" if label == "Document" and st == "done" else "")
-        items.append(f'<li class="qi-st is-{st}"><span class="qi-dot">{mark}</span><div><b>{label}</b>{cap}</div></li>')
-    return f'<ol class="qi-rail" aria-label="Progress of this entry">{"".join(items)}</ol>'
-
-
-def _qi_entry(r: Dict[str, Any], k_in_month: int, mgr: str, viewer: str, editable: bool) -> str:
-    """One entry as a card: a full-height timeline on the left; at the right the Note, the Document and the Rating as field groups; a footer bar with the action.
-    Cosmonaut: write a note, drop a document, Send. Reporting manager: the cosmonaut's note and document, then the rating with its justification, Share rating.
-    Both cards of a month are the same size whatever their state (the footer bar is always there)."""
-    sub, k = r["sub"], r["no"]
-    rated = bool(sub and sub["rating"] is not None)
-    span = f'{_d_short(r["start"])} &ndash; {_d_short(r["end"])}'
-    pills = []
-    if rated:
-        pills.append(_pill(f'{"Sent" if viewer == "manager" else "Rated"} {sub["rating"]}/{ei.RATING_MAX}', "is-done"))
-    elif sub:
-        pills.append(_pill("To rate" if viewer == "manager" else "Waiting for rating", "is-wait"))
-    elif r["state"] == "upcoming":
-        pills.append(_pill("Upcoming"))
-    elif r["overdue"]:
-        pills.append(_pill("Not submitted", "is-wait"))
-    else:
-        pills.append(_pill("Open"))
-    if sub and sub["is_late"]:
-        pills.append(_pill("Late"))
-    can_edit = viewer == "self" and editable and r["state"] == "open" and not rated
-    note_txt = (sub or {}).get("note") or ""
-    sent_on = _qi_short(sub["submitted_at"]) if sub else ""
-    file_card = _qi_file_card(sub) if sub and sub["file_name"] else ""
-    if can_edit:
-        note = _qi_group("edit", "Note", f'<span id="qi-cnt-{k}">{len(note_txt)}</span> / 1000',
-                         f'<textarea id="qi-note-{k}" class="liquid-glass-control" rows="5" maxlength="1000" oninput="window.StarAppBridge.qiCount(this, {k})" '
-                         f'placeholder="What did you deliver? Add a note.">{escape(note_txt)}</textarea><span class="qi-hint">Tell your manager what you delivered.</span>', grow=True)
-        doc = _qi_group("paperclip", "Document", "optional", f'{file_card}{_qi_dropzone(k, bool(file_card))}<p id="qi-error-{k}" class="ei-err" hidden></p>', grow=True)
-        rating = _qi_group("points", "Rating", "", _qi_rating_view(sub, mgr) if rated else (_qi_wait("Waiting for rating", f"{escape(mgr)} has not rated this yet.") if sub
-                           else _qi_wait("Not rated yet", "The rating opens once the entry is sent.", True)))
-        bar = (f'<span class="qi-bl">{get_icon("user", 14)}<span>{"Sent " + sent_on + " &middot; " if sub else ""}Goes to {escape(mgr)}</span></span>'
-               f'<button type="button" class="btn-metal qi-btn" onclick="window.StarAppBridge.submitQi({k})">{get_icon("send", 15)}<span>{"Update entry" if sub else "Send entry"}</span></button>')
-    else:
-        who_lbl = "Cosmonaut&rsquo;s note" if viewer == "manager" else "Note"
-        if r["state"] == "upcoming" and not sub:
-            note_body = f'<p class="qi-text">This entry opens on {_d_short(r["opens"])}.</p>'
-        else:
-            note_body = f'<p class="qi-text">{escape(note_txt) if note_txt else "No note was sent."}</p>'
-        note = _qi_group("edit", who_lbl, f"Sent {sent_on}" if sub else "", note_body)
-        doc = _qi_group("paperclip", "Document", "1 file" if file_card else "", file_card or '<p class="qi-text">No document was sent.</p>')
-        if viewer == "manager":
-            if sub and editable:
-                body = (_qi_rating_view(sub, "You") if rated else "") + _qi_rate_form(sub, k, hidden=rated)
-                rating = _qi_group("points", "Your rating", f"Saved {_qi_short(sub['rated_at'])}" if rated else f"1 to {ei.RATING_MAX}", body, grow=True)
-                if rated:
-                    bar = (f'<span class="qi-bl">{get_icon("send", 14)}<span>Shared with the cosmonaut &middot; {_qi_short(sub["rated_at"])}</span></span>'
-                           f'<button type="button" id="qi-edit-{k}" class="qi-btn is-out" onclick="window.StarAppBridge.editQiRating({k})">{get_icon("edit", 14)}<span>Edit rating</span></button>'
-                           f'<button type="button" id="qi-upd-{k}" class="btn-metal qi-btn" hidden onclick="window.StarAppBridge.rateQi(\'{escape(sub["id"])}\', {k})">{get_icon("send", 15)}<span>Update rating</span></button>')
-                else:
-                    bar = (f'<span class="qi-bl"><span>Shared with the cosmonaut once you press Share.</span></span>'
-                           f'<button type="button" class="btn-metal qi-btn" onclick="window.StarAppBridge.rateQi(\'{escape(sub["id"])}\', {k})">{get_icon("send", 15)}<span>Share rating</span></button>')
-            else:
-                rating = _qi_group("points", "Your rating", "", _qi_rating_view(sub, "You") if rated else _qi_wait("Nothing to rate yet", "The cosmonaut has not sent this entry.", True), grow=True)
-                bar = f'<span class="qi-bl"><span>{"Shared with the cosmonaut" if rated else "Waiting for the cosmonaut"}</span></span>'
-        else:
-            rating = _qi_group("points", "Rating", f"{escape(mgr)} &middot; {_qi_short(sub['rated_at'])}" if rated else "",
-                               _qi_rating_view(sub, mgr) if rated else (_qi_wait("Waiting for rating", f"{escape(mgr)} has not rated this yet.") if sub
-                               else _qi_wait("Not rated yet", "The rating opens once the entry is sent.", True)), grow=True)
-            if rated:
-                bar = f'<span class="qi-bl">{get_icon("lock", 14)}<span>Rated by {escape(mgr)} &middot; locked</span></span><span class="qi-tag">Sent {sent_on}</span>'
-            elif sub:
-                bar = f'<span class="qi-bl">{get_icon("clock", 14)}<span>Waiting for {escape(mgr)}</span></span><span class="qi-tag">Sent {sent_on}</span>'
-            elif r["state"] == "upcoming":
-                bar = f'<span class="qi-bl"><span>Opens {_d_short(r["opens"])}</span></span>'
-            else:
-                bar = '<span class="qi-bl"><span>Not submitted</span></span>'
-    live = "self" if can_edit else ("mgr" if viewer == "manager" and sub and editable and not rated else "")      # the timeline of these cards follows the typing / picking (bridge.js qiSync)
-    return (f'<article class="qi-card{" is-rated" if rated else ""}" data-k="{k}" data-live="{live}" data-sent="{1 if sub else 0}" data-file="{1 if sub and sub["file_name"] else 0}"><header class="qi-ch"><h4 class="qi-ct">Entry {k_in_month}</h4>'
-            f'<span class="qi-span">{get_icon("calendar", 13)}{span}</span><span class="qi-cp">{"".join(pills)}</span></header>'
-            f'<div class="qi-main">{_qi_steps(viewer, sub, rated, can_edit)}<div class="qi-cb">{note}{doc}{rating}</div></div>'
-            f'<footer class="qi-bar">{bar}</footer></article>')
-
-
-def _qi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, editable: bool, qi_period: int, prog: Dict[str, Any]) -> str:
-    """The Quality Index page: the cycle's six months as one row of pills; the chosen month shows its two entries (12 in all) side by side as cards of the same
-    size (see _qi_entry)."""
-    from starapp.storage import store as _store
-    mid = _store.resolve_goal_manager(person.id)
-    mrow = conn.execute("SELECT name FROM users WHERE id = ?", (mid,)).fetchone() if mid else None
-    mgr = mrow[0] if mrow else "your manager"
-    rows = ei.qi_rows(conn, cycle.id, person.id, cycle.start_date, cycle.end_date, today)
-    months = ei.cycle_months(cycle.start_date, cycle.end_date)
-    t = ei.effective_today(cycle.start_date, cycle.end_date, today)
-    sel = qi_period if 1 <= qi_period <= len(months) else next((m["no"] for m in months if m["start"] <= t <= m["end"]), 1)
-    tabs = []
-    for m in months:
-        pair = rows[(m["no"] - 1) * 2: m["no"] * 2]
-        sent = sum(1 for r in pair if r["sub"])
-        waiting = sum(1 for r in pair if r["sub"] and r["sub"]["rating"] is None)
-        on = m["no"] == sel
-        tabs.append(
-            f'<button type="button" class="gl-tab{" is-active" if on else ""}" role="tab" aria-selected="{"true" if on else "false"}" '
-            f'onclick="{D}(\'qi_select_period\', \'{m["no"]}\')"><span class="gl-tab-ico">{get_icon("calendar", 18)}</span><span class="gl-tab-lbl">{escape(m["label"])}</span>'
-            f'<span class="gl-tab-count" title="{sent} of {len(pair)} sent{f", {waiting} waiting for rating" if waiting else ""}">{sent}/{len(pair)}</span></button>')
-    pair = rows[(sel - 1) * 2: sel * 2]
-    cards = "".join(_qi_entry(r, i, mgr, viewer, editable) for i, r in enumerate(pair, 1))
-    return f"""
-        <div class="qi-page">
-            <div class="gl-tabs qi-months" role="tablist" aria-label="Months of the cycle">{"".join(tabs)}</div>
-            <div class="qi-entries">{cards}</div>
         </div>"""
 
 
@@ -734,8 +538,14 @@ def render_pi_chart_modal(conn: Any, person: Any, cycle: Any, today: str) -> str
     </div>"""
 
 
+def index_points(prog: Dict[str, Any]) -> str:
+    """'7 / 10 points' of one index, shown at the right of the breadcrumb line."""
+    return (f'<div class="gl-head is-points"><span class="ei-total-val" role="status" aria-label="{escape(ei.INDEX_LABELS[prog["key"]])} points">'
+            f'<b>{_pts(prog["pts"])}</b> / {prog["weight"]} points</span></div>')
+
+
 def render_earning_panel(conn: Any, person: Any, cycle: Any, today: str, viewer: str, tab: str, editable: bool, qi_period: int = 0, pi_date: str = "",
-                         names: Optional[Dict[str, str]] = None, pi_month: str = "") -> str:
+                         names: Optional[Dict[str, str]] = None, pi_month: str = "", qi_seen: Optional[Dict[str, str]] = None) -> str:
     """The Earning tab. List view (tab = ""): the heading with the overall Earning bar on its right and one slim row per KPI (name, small bar, arrow).
     Clicking a row opens that index on its own page (tab = RI | QI | PI). The year / cycle are chosen on the main page. viewer = "self" (Set Goals) or "manager" (Direct Reports)."""
     names = names or {}
@@ -758,18 +568,21 @@ def render_earning_panel(conn: Any, person: Any, cycle: Any, today: str, viewer:
     if tab == "RI":
         win = _ri_window(conn, person, cycle, prog, names)
     elif tab == "QI":
-        win = _qi_window(conn, person, cycle, today, viewer, editable, qi_period, prog)
+        win, cleared = render_qi_page(conn, person, cycle, today, viewer, editable, qi_period, qi_seen if qi_seen is not None else {})
+        if cleared:
+            from starapp.storage import store
+            store.mark_dirty()
     else:
         win = _pi_window(conn, person, cycle, today, viewer, editable, pi_date, pi_month, prog)
     live_chip = ""                                                       # no Active / Closed chip on any index page: only the bold points at the top right
-    stars_right = (f'<span class="ei-total-val" role="status" aria-label="{escape(ei.INDEX_LABELS[tab])} points"><b>{_pts(prog["pts"])}</b> / {prog["weight"]} points</span>' if tab in ("RI", "QI", "PI") else "")
+    stars_right = (f'<span class="ei-total-val" role="status" aria-label="{escape(ei.INDEX_LABELS[tab])} points"><b>{_pts(prog["pts"])}</b> / {prog["weight"]} points</span>' if tab in ("RI", "PI") else "")      # the Quality Index points are on the breadcrumb line
     actions = (f'<button type="button" class="btn-secondary pi-pie-btn" onclick="{D}(\'open_pi_chart\', JSON.stringify({{cosmonaut_id:\'{escape(person.id)}\', cycle_id:\'{escape(cycle.id)}\'}}))">'
                f'{get_icon("pie_chart", 16)}<span>Pie chart</span></button>'
                f'<button type="button" class="btn-secondary pi-pie-btn" onclick="{D}(\'open_pi_ratings\', JSON.stringify({{cosmonaut_id:\'{escape(person.id)}\', cycle_id:\'{escape(cycle.id)}\'}}))">'
                f'{get_icon("star", 16)}<span>Rating</span></button>') if tab == "PI" else ""
     return f"""
         <div class="ei-panel is-detail{" is-qi" if tab == "QI" else (" is-pi" if tab == "PI" else "")}">
-            {_detail_top(_KPI_ICON[tab], ei.INDEX_LABELS[tab], stars_right + live_chip, actions)}
+            {"" if tab == "QI" else _detail_top(_KPI_ICON[tab], ei.INDEX_LABELS[tab], stars_right + live_chip, actions)}
             {ro}
             <section class="ei-window{" is-bare" if tab in ("RI", "QI", "PI") else ""}" aria-label="{escape(ei.INDEX_LABELS[tab])}">{win}</section>
         </div>"""

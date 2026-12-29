@@ -17,7 +17,8 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, ROOT)
 
-from starapp import earning_index as ei            # noqa: E402
+from starapp import earning_index as ei
+from starapp import qi_plan            # noqa: E402
 from starapp.storage import store                  # noqa: E402
 
 NOTES = ["Delivered the sprint scope and demoed it to the client", "Closed the open defects and wrote the regression tests", "Documented the data pipeline and handed it over",
@@ -41,11 +42,10 @@ def main(sim_today: str = "") -> None:
     people = [u for u in store.get_all_cosmonauts() if getattr(u, "band", "") in ei.INDEX_WEIGHTS]
     print(f"cycle {cyc.name} ({start} .. {end}), simulated today {t}, {len(people)} people")
     # start clean for this cycle
-    for tbl in ("ri_targets", "ri_values", "qi_submissions", "pi_ratings", "pi_month_ratings"):
+    for tbl in ("ri_targets", "ri_values", "qi_tasks", "qi_months", "qi_submissions", "pi_ratings", "pi_month_ratings"):
         conn.execute(f"DELETE FROM {tbl} WHERE cycle_id = ?", (cid,))
     conn.execute("DELETE FROM timesheet_entries WHERE work_date BETWEEN ? AND ?", (start.isoformat(), end.isoformat()))
     conn.commit()
-    periods = ei.qi_periods(start, end)
     months = ei.cycle_months(start, end)
     n_ri = n_qi = n_pi = n_days = 0
     for u in sorted(people, key=lambda x: x.id):
@@ -61,19 +61,18 @@ def main(sim_today: str = "") -> None:
                     ei.set_ri_value(conn, cid, u.id, m["no"], round(min(ei.RI_MAX, max(ei.RI_MIN, target * rnd.uniform(0.7, 1.1) * quality + 0.25)), 2), head, start, end, t)
             n_ri += 1
         if w["QI"]:
-            for p in periods:
-                if p["opens"] > t or rnd.random() < 0.1:            # not started yet / left out: null
+            for m in months:
+                if m["start"] > t:                                  # not started yet
                     continue
-                sid = ei.qi_submit(conn, cid, u.id, p["no"], rnd.choice(NOTES), "", "", start, end, t)
-                if rnd.random() < 0.2:
-                    ei.qi_submit(conn, cid, u.id, p["no"], rnd.choice(NOTES) + " (attached the report)", f"report-{p['no']}.txt",
-                                 "data:text/plain;base64,UXVhbGl0eSByZXBvcnQ=", start, end, t)
-                late = rnd.random() < 0.15
-                day = p["end"] + dt.timedelta(days=rnd.randint(1, 5)) if late else p["start"] + dt.timedelta(days=rnd.randint(0, max(0, (p["end"] - p["start"]).days)))
-                conn.execute("UPDATE qi_submissions SET submitted_at = ?, is_late = ? WHERE id = ?", (day.isoformat() + "T10:00:00+00:00", 1 if late else 0, sid))
-                if p["end"] < t - dt.timedelta(days=10):            # the newest ones still wait for the manager
-                    ei.qi_rate(conn, sid, max(1, min(10, round(quality * 10 + rnd.uniform(-1.6, 1.4)))), mgr, "")
-            n_qi += 1
+                qi_plan.save_task(conn, cid, u.id, m["no"], rnd.choice(ei.TS_CATEGORIES), rnd.choice(NOTES))
+                t_id = qi_plan.tasks(conn, cid, u.id, m["no"])[-1]["id"]
+                qi_plan.send_task(conn, qi_plan.task(conn, t_id))
+                qi_plan.decide_task(conn, qi_plan.task(conn, t_id), True)
+                if m["end"] < t:                                    # the running month is still open
+                    qi_plan.submit_task(conn, qi_plan.task(conn, t_id), "Completed", [])
+                    qi_plan.decide_task(conn, qi_plan.task(conn, t_id), True, "Good work")
+                    qi_plan.rate_month(conn, cid, u.id, m["no"], max(1, min(10, round(quality * 10 + rnd.uniform(-1.6, 1.4)))), mgr)
+                n_qi += 1
         if w["PI"]:
             d = start
             while d <= t:

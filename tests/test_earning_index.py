@@ -5,7 +5,9 @@ import re
 import unittest
 
 from starapp import earning_index as ei
+from starapp import qi_plan
 from starapp.app import StarAppController
+from starapp.cycle_progress import trend_series
 from starapp.storage import store
 
 NISHA, ANANYA, TANVI, RAJIV = "m_b2_4", "m_b1_2", "m_b3_6", "m_b4_1"          # the four people the owner put under BU1
@@ -212,92 +214,156 @@ def _manager_of(uid):
     return store.resolve_goal_manager(uid)
 
 
+def _wipe_qi(uid):
+    for table in ("qi_tasks", "qi_months", "qi_submissions"):              # qi_task_files goes with its task (cascade)
+        _conn().execute(f"DELETE FROM {table} WHERE cosmonaut_id = ?", (uid,))
+    _conn().commit()
+
+
 class TestPhase3QualityIndex(Base):
-    def test_twelve_fixed_periods_cover_the_cycle(self):
-        _, cyc = _cycle()
-        ps = ei.qi_periods(cyc.start_date, cyc.end_date)
-        self.assertEqual(len(ps), 12)
-        self.assertEqual(ps[0]["start"], ei._d(cyc.start_date))
-        self.assertEqual(ps[-1]["end"], ei._d(cyc.end_date))
-        for a, b in zip(ps, ps[1:]):
-            self.assertEqual((b["start"] - a["end"]).days, 1)                          # no gap, no overlap
+    """Each task: add -> send -> approve -> complete with proof -> accept; then one rating for the month."""
 
-    def test_both_entries_of_a_month_open_on_the_months_first_day(self):
-        import datetime as dt
-        cid, cyc = _cycle()
-        day = (ei._d(cyc.start_date) + dt.timedelta(days=2)).isoformat()                       # early in the cycle's first month: its second half has not begun
-        rows = ei.qi_rows(_conn(), cid, "m_b1_1", cyc.start_date, cyc.end_date, day)
-        self.assertEqual([r["state"] for r in rows[:3]], ["open", "open", "upcoming"])          # Entry 1 and Entry 2 of month 1 are open, month 2 is not yet
-        self.assertEqual(rows[1]["opens"], rows[0]["opens"])
-        self.assertTrue(rows[1]["start"] > ei._d(day))                                          # Entry 2's own half has not started, yet it is open
-        self.assertFalse(rows[1]["overdue"])
-        ei.qi_submit(_conn(), cid, "m_b1_1", 2, "Second entry already", "", "", cyc.start_date, cyc.end_date, day)   # accepted: month 1 has started
-        with self.assertRaises(ValueError):
-            ei.qi_submit(_conn(), cid, "m_b1_1", 3, "Too early", "", "", cyc.start_date, cyc.end_date, day)
-        _conn().execute("DELETE FROM qi_submissions WHERE cosmonaut_id = ? AND cycle_id = ?", ("m_b1_1", cid))   # leave the class's shared data as it was
-        _conn().commit()
+    def setUp(self):
+        _wipe_qi(NISHA)
+        self.cid, self.cyc = _cycle()
+        self.month = qi_plan.current_month(self.cyc.start_date, self.cyc.end_date, "2026-12-05")
+        self.me, self.boss = _login(NISHA), _login(_manager_of(NISHA))
 
-    def test_submit_late_edit_lock_and_future_period(self):
-        cid, cyc = _cycle()
-        c = _login(NISHA)
-        c.handle_event("qi_submit", json.dumps({"period": 1, "note": "Delivered the data pipeline"}))
-        sub = ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]
-        self.assertTrue(sub["is_late"])                                                  # period 1 ended long ago: accepted, marked late
-        c.handle_event("qi_submit", json.dumps({"period": 1, "note": "Edited note"}))      # unrated: can be edited
-        self.assertEqual(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["note"], "Edited note")
-        c.handle_event("qi_submit", json.dumps({"period": 2, "note": "  "}))               # nothing to send
-        self.assertIsNone(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[1]["sub"])
-        mgr = _login(_manager_of(NISHA))
-        mgr.handle_event("qi_rate", json.dumps({"submission_id": sub["id"], "rating": 8, "note": "Clear and complete"}))
-        c.handle_event("qi_submit", json.dumps({"period": 1, "note": "after the rating"}))  # rated -> locked
-        self.assertEqual(ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["note"], "Edited note")
+    def tearDown(self):
+        _wipe_qi(NISHA)
 
-    def test_average_of_rated_submissions_on_the_band_share_and_null_periods(self):
-        cid, cyc = _cycle()
-        person = TANVI                                                                    # B3: QI share 10
-        c = _login(person)
-        for k in (1, 2, 3):
-            c.handle_event("qi_submit", json.dumps({"period": k, "note": f"work {k}"}))
-        mgr = _login(_manager_of(person))
-        rows = ei.qi_rows(_conn(), cid, person, cyc.start_date, cyc.end_date, "2026-12-05")
-        mgr.handle_event("qi_rate", json.dumps({"submission_id": rows[0]["sub"]["id"], "rating": 8}))
-        mgr.handle_event("qi_rate", json.dumps({"submission_id": rows[1]["sub"]["id"], "rating": 6}))      # period 3 stays unrated: null
-        rows = ei.qi_rows(_conn(), cid, person, cyc.start_date, cyc.end_date, "2026-12-05")
-        prog = ei.qi_progress(rows, 10)
-        self.assertEqual((prog["rated"], prog["submitted"], prog["avg"], prog["pts"]), (2, 3, 7.0, 7.0))
-        # the owner's idea: weight 30 (B4) with an 8.8 average of 10 -> 26.4 of 30
-        fake = [{"sub": {"rating": 9}}, {"sub": {"rating": 8.6}}]
-        self.assertAlmostEqual(ei.qi_progress(fake, 30)["pts"], 26.4, places=1)
+    def _do(self, who, action, **payload):
+        who.handle_event(action, json.dumps(payload))
 
-    def test_only_the_reporting_manager_rates_and_the_scale_is_1_to_10(self):
-        cid, cyc = _cycle()
-        c = _login(RAJIV)
-        c.handle_event("qi_submit", json.dumps({"period": 1, "note": "x"}))
-        sid = ei.qi_rows(_conn(), cid, RAJIV, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["id"]
-        stranger = _login(NISHA)
-        stranger.handle_event("qi_rate", json.dumps({"submission_id": sid, "rating": 9}))
-        c.handle_event("qi_rate", json.dumps({"submission_id": sid, "rating": 9}))        # not even the owner
-        mgr = _login(_manager_of(RAJIV))
-        for bad in (0, 11, "x"):
-            mgr.handle_event("qi_rate", json.dumps({"submission_id": sid, "rating": bad}))
-        self.assertIsNone(_conn().execute("SELECT rating FROM qi_submissions WHERE id = ?", (sid,)).fetchone()[0])
-        mgr.handle_event("qi_rate", json.dumps({"submission_id": sid, "rating": 10}))
-        self.assertEqual(_conn().execute("SELECT rating FROM qi_submissions WHERE id = ?", (sid,)).fetchone()[0], 10)
+    def _tasks(self):
+        return qi_plan.tasks(_conn(), self.cid, NISHA, self.month)
 
-    def test_file_submission_can_be_opened_only_by_owner_and_manager(self):
-        cid, cyc = _cycle()
-        c = _login(NISHA)
-        c.handle_event("qi_submit", json.dumps({"period": 4, "note": "", "file_name": "report.txt", "file_payload": "data:text/plain;base64,aGVsbG8="}))
-        sid = next(r["sub"]["id"] for r in ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05") if r["no"] == 4)
-        c.handle_event("open_qi_file", json.dumps({"value": sid}))
-        self.assertEqual(c.active_modal, "qi_proof")
-        c.render()
-        self.assertIn("report.txt", c.last_rendered_regions["modalHtml"])
-        other = _login("m_b1_1")                                                         # a B1 colleague: neither the owner nor the manager
-        other.handle_event("open_qi_file", json.dumps({"value": sid}))
+    def _row(self):
+        return qi_plan.month_row(_conn(), self.cid, NISHA, self.month)
+
+    def _planned(self, approve=True):
+        self._do(self.me, "qi_task_save", month=self.month, category="Development", title="Build the export")
+        tid = self._tasks()[-1]["id"]
+        self._do(self.me, "qi_task_send", task_id=tid)
+        if approve:
+            self._do(self.boss, "qi_task_decide", task_id=tid, decision="approve")
+        return tid
+
+    def _status(self):
+        return self._tasks()[0]["status"]
+
+    def test_a_task_is_completed_only_after_its_approval(self):
+        tid = self._planned(approve=False)
+        self.assertEqual(self._status(), "sent")
+        self._do(self.me, "qi_task_submit", task_id=tid, note="done")
+        self.assertEqual(self._status(), "sent")
+        self._do(self.boss, "qi_task_decide", task_id=tid, decision="return", comment="Add the tests")
+        self.assertEqual((self._status(), self._tasks()[0]["manager_comment"]), ("returned", "Add the tests"))
+        self._do(self.me, "qi_task_send", task_id=tid)
+        self._do(self.boss, "qi_task_decide", task_id=tid, decision="approve")
+        self._do(self.me, "qi_task_submit", task_id=tid, note="done")
+        self._do(self.boss, "qi_task_decide", task_id=tid, decision="return", comment="No proof")
+        self.assertEqual(self._status(), "redo")
+
+    def test_bad_input_other_months_and_other_people_are_refused(self):
+        self._do(self.me, "qi_task_save", month=self.month, category="Gaming", title="x")
+        self._do(self.me, "qi_task_save", month=self.month, category="POC", title="   ")
+        self._do(self.me, "qi_task_save", month=self.month % 6 + 1, category="POC", title="another month")
+        self.assertEqual(self._tasks(), [])
+        tid = self._planned()
+        stranger = _login("m_b1_1")
+        for action, payload in (("qi_task_save", {"task_id": tid, "category": "Idle", "title": "hijack"}), ("qi_task_delete", {"task_id": tid}),
+                                ("qi_task_send", {"task_id": tid}), ("qi_task_decide", {"task_id": tid, "decision": "return", "comment": "no"}),
+                                ("qi_month_rate", {"month": self.month, "cosmonaut_id": NISHA, "rating": 9})):
+            self._do(stranger, action, **payload)
+        self._do(self.me, "qi_task_decide", task_id=tid, decision="approve")          # not even the owner decides
+        self.assertEqual([(t["title"], t["status"]) for t in self._tasks()], [("Build the export", "approved")])
+
+    def test_task_files_and_approval_and_who_can_open_the_file(self):
+        tid = self._planned()
+        self._do(self.me, "qi_task_submit", task_id=tid, files=[{"name": "x.txt", "payload": "javascript:alert(1)"}])
+        self.assertEqual(self._tasks()[0]["status"], "approved")
+        self._do(self.me, "qi_task_submit", task_id=tid, note="done", files=[{"name": "report.txt", "payload": "data:text/plain;base64,aGVsbG8="}])
+        task = self._tasks()[0]
+        self.assertEqual(task["status"], "submitted")
+        self._do(self.me, "open_qi_file", value=task["files"][0]["id"])
+        self.assertEqual(self.me.active_modal, "qi_proof")
+        self.me.render()
+        self.assertIn("report.txt", self.me.last_rendered_regions["modalHtml"])
+        other = _login("m_b1_1")
+        self._do(other, "open_qi_file", value=task["files"][0]["id"])
         self.assertNotEqual(other.active_modal, "qi_proof")
+        self._do(self.boss, "qi_task_decide", task_id=tid, decision="approve")          # a note on the proof is required
+        self.assertEqual(self._tasks()[0]["status"], "submitted")
+        self._do(other, "qi_form_open", kind="view", task_id=tid)
+        self.assertNotEqual(other.active_modal, "qi_form")
+        self._do(self.boss, "qi_form_open", kind="view", task_id=tid)
+        self.boss.render()
+        self.assertIn("Your note", self.boss.last_rendered_regions["modalHtml"])
+        self._do(self.boss, "qi_task_decide", task_id=tid, decision="approve", comment="Clean report")
+        self.assertEqual(self._tasks()[0]["status"], "done")
+        self._do(self.me, "qi_form_open", kind="view", task_id=tid)
+        self.me.render()
+        self.assertIn("Clean report", self.me.last_rendered_regions["modalHtml"])
+        self._do(self.me, "qi_task_delete", task_id=tid)                              # an accepted task stays
+        self.assertEqual(len(self._tasks()), 1)
 
-    def test_earning_tab_shows_the_fixed_kpis_per_band_and_the_qi_window(self):
+    def test_edits_after_sending_are_shown_to_the_manager_once_and_drafts_are_not(self):
+        tid = self._planned()
+        self._do(self.me, "qi_task_save", task_id=tid, category="Development", title="Build the export and the import")
+        self._do(self.me, "qi_task_save", month=self.month, category="Meeting", title="Private draft")
+        self.assertEqual([(t["status"], t["flag"]) for t in self._tasks()], [("planned", "edited"), ("planned", "")])
+        for action, value in (("nav_cosmonaut", "c_reportees"), ("select_reportee", NISHA), ("select_reportee_tab", "earning")):
+            self.boss.handle_event(action, value)
+        self._do(self.boss, "select_reportee_earning_index", value="QI")
+        html = _main(self.boss)
+        self.assertIn(">Edited<", html)
+        self.assertNotIn("Private draft", html)
+        self.assertEqual([t["flag"] for t in self._tasks()], ["", ""])
+
+    def test_the_month_is_rated_1_to_10_after_an_accepted_task_and_is_then_closed(self):
+        tid = self._planned()
+        self._do(self.boss, "qi_month_rate", month=self.month, cosmonaut_id=NISHA, rating=8)     # nothing accepted yet
+        self._do(self.me, "qi_task_submit", task_id=tid, note="Shipped the export")
+        self._do(self.boss, "qi_month_rate", month=self.month, cosmonaut_id=NISHA, rating=8)     # proof still waiting
+        self.assertIsNone(self._row()["rating"])
+        self._do(self.boss, "qi_task_decide", task_id=tid, decision="approve", comment="Good")
+        for bad in (0, 11, "x"):
+            self._do(self.boss, "qi_month_rate", month=self.month, cosmonaut_id=NISHA, rating=bad)
+        self.assertIsNone(self._row()["rating"])
+        self._do(self.boss, "qi_month_rate", month=self.month, cosmonaut_id=NISHA, rating=8, note="Clear")
+        self.assertEqual(self._row()["rating"], 8)
+        self._do(self.me, "qi_task_save", month=self.month, category="Idle", title="after the rating")
+        self.assertEqual(len(self._tasks()), 1)
+        rows = ei.qi_rows(_conn(), self.cid, NISHA, self.cyc.start_date, self.cyc.end_date, "2026-12-05")
+        prog = ei.qi_progress(rows, 10)
+        self.assertEqual((len(rows), prog["rated"], prog["pts"]), (6, 1, 8.0))
+        chart = trend_series(store, store.get_user_by_id(NISHA), self.cyc, "earning", "2026-12-05")
+        self.assertEqual(next(s["vals"][self.month - 1] for s in chart["series"] if s["key"] == "QI"), 80)
+
+    def test_entries_from_before_the_monthly_plan_still_count(self):
+        for period, rating in ((1, 8), (2, 6)):
+            _conn().execute("INSERT INTO qi_submissions (id, cycle_id, cosmonaut_id, period_no, note, rating) VALUES (?, ?, ?, ?, 'old entry', ?)",
+                            (f"qi_old{period}", self.cid, NISHA, period, rating))
+        rows = ei.qi_rows(_conn(), self.cid, NISHA, self.cyc.start_date, self.cyc.end_date, "2026-12-05")
+        self.assertEqual(rows[0]["sub"]["rating"], 7)
+
+    def test_the_page_and_its_popups_render(self):
+        c = self.me
+        c.handle_event("nav_cosmonaut", "c_goals")
+        c.handle_event("select_goals_tab", "earning")
+        self._do(c, "select_earning_index", value="QI")
+        html = _main(c)
+        self.assertEqual(len(re.findall(r'class="gl-tab( is-active)?" role="tab"', html)), 6)
+        self.assertIn("Add task", html)
+        self._do(c, "qi_task_save", month=self.month, category="POC", title="Spike")
+        self.assertIn(">Send<", _main(c))
+        self._do(c, "qi_form_open", kind="task", month=self.month)
+        c.render()
+        self.assertEqual(c.last_rendered_regions["modalHtml"].count('name="category"'), len(ei.TS_CATEGORIES))
+
+
+    def test_earning_tab_shows_the_fixed_kpis_per_band(self):
         for uid, keys in ((ANANYA, ["QI", "PI"]), (NISHA, ["RI", "QI", "PI"]), (RAJIV, ["RI", "QI", "PI"])):
             c = _login(uid)
             c.handle_event("nav_cosmonaut", "c_goals")
@@ -309,42 +375,6 @@ class TestPhase3QualityIndex(Base):
                 self.assertIn(ei.INDEX_LABELS[k], html)
             if "RI" not in keys:
                 self.assertNotIn("Revenue Index", html)
-        c.handle_event("select_earning_index", json.dumps({"value": "QI"}))
-        c.handle_event("qi_select_period", "1")
-        h = _main(c)
-        self.assertEqual(h.count('class="gl-tabs qi-months"'), 1)                 # the six months are ONE row of pills
-        self.assertEqual(len(re.findall(r'class="gl-tab( is-active)?" role="tab"', h)), 6)
-        self.assertEqual(h.count('class="qi-card'), 2)                                   # the chosen month shows its two entries as cards
-        self.assertIn("Entry 1", h)
-        self.assertIn("Entry 2", h)
-        self.assertEqual(h.count('class="qi-rail"'), 2)                                  # a full-height timeline in every card ...
-        self.assertEqual(h.count('<li class="qi-st'), 8)                                 # ... of four equal steps
-        self.assertEqual(h.count('<footer class="qi-bar">'), 2)                          # the footer bar is there in every state: both cards stay the same size
-        for step in (">Note<", ">Document<", ">Sent<", ">Rated<"):
-            self.assertIn(step, h)
-        self.assertIn("Browse", h)                                                       # the drop zone
-        self.assertNotIn("qi-leaf", h)
-        self.assertIn('data-live="self"', h)                                             # the timeline of an open entry follows the typing (bridge qiSync)
-        self.assertIn('id="qi-note-1"', h)                                               # the form is in the page (its own ids per entry)
-        self.assertIn('id="qi-file-1"', h)
-        self.assertIn("window.StarAppBridge.submitQi(1)", h)
-        c.handle_event("qi_select_period", "2")                                          # another month: its two entries (3 and 4)
-        self.assertIn('id="qi-note-3"', _main(c))
-        self.assertNotIn('id="qi-note-1"', _main(c))
-        self.assertNotIn('class="sm-gauge"', h)                                          # no colour bar on the Quality Index page (only the bold points)
-        self.assertIn("<b>", h)
-        self.assertNotIn('class="cyp-chip is-live">Active</span>', h)
-        # an opened index is a page of its own (no year / cycle row, no tabs, no arrow of its own) and the universal Back closes it
-        html = _main(c)
-        self.assertNotIn("Band criteria", html)                                          # no Self Rate / Band criteria buttons
-        self.assertNotIn('aria-label="Goal sections"', html)                             # no Learning / Earning / Contribution tabs
-        self.assertNotIn("cyp-sel", html)                                                # no year / cycle dropdowns on the index page: they are on the main page
-        self.assertNotIn("ei-back", html)
-        c.handle_event("go_back", "{}")
-        html = _main(c)
-        self.assertEqual(c.earning_index_tab, "")
-        self.assertIn("Band criteria", c.last_rendered_regions["topbarHtml"])                # the page actions sit in the title strip
-        self.assertEqual(len(re.findall(r'class="ei-kpi"', html)), 3 if c.current_user.id != ANANYA else 2)
 
     def test_revenue_index_page_is_a_summary_plus_month_table_with_year_and_cycle(self):
         cid, cyc = _cycle()
@@ -383,65 +413,6 @@ class TestPhase3QualityIndex(Base):
         self.assertIn("1.2", html)
         self.assertNotIn("ei-qform", html)
         self.assertEqual(ei.get_ri(_conn(), cid, NISHA)["values"].get(1) == 1.2, False)  # the running cycle's data is separate
-
-    def test_manager_sees_the_rating_chips_in_direct_reports(self):
-        cid, cyc = _cycle()
-        _login(NISHA).handle_event("qi_submit", json.dumps({"period": 1, "note": "hello"}))
-        mgr = _login(_manager_of(NISHA))
-        mgr.handle_event("nav_cosmonaut", "c_reportees")
-        mgr.handle_event("select_reportee", NISHA)
-        mgr.handle_event("select_reportee_tab", "earning")
-        mgr.handle_event("select_reportee_earning_index", json.dumps({"value": "QI"}))
-        mgr.handle_event("qi_select_period", "1")
-        html = _main(mgr)
-        self.assertGreaterEqual(len(re.findall(r'class="ei-rate( is-on)?"', html)), 10)
-        self.assertIn("rateQi(", html)                                                   # one Save button rates together with the justification note
-        self.assertIn('id="qi-rnote-1"', html)
-
-
-    def test_cosmonaut_sees_waiting_then_the_rating_with_the_managers_note(self):
-        cid, cyc = _cycle()
-        c = _login(NISHA)
-        c.handle_event("qi_submit", json.dumps({"period": 1, "note": "hello"}))
-        c.handle_event("nav_cosmonaut", "c_goals")
-        c.handle_event("select_goals_tab", "earning")
-        c.handle_event("select_earning_index", json.dumps({"value": "QI"}))
-        c.handle_event("qi_select_period", "1")
-        self.assertIn("Waiting for rating", _main(c))                                    # until the manager rates
-        sid = ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["id"]
-        _login(_manager_of(NISHA)).handle_event("qi_rate", json.dumps({"submission_id": sid, "rating": 7, "note": "Needs more evidence"}))
-        h = _main(c)
-        self.assertNotIn("Waiting for rating", h.split('class="qi-card')[1])             # the first entry is rated now
-        self.assertIn("Needs more evidence", h)
-        self.assertIn("Note by manager", h)                                              # the manager's note has its own section under the score
-        self.assertIn('aria-label="7 out of 10"', h)                                      # the score ring beside the manager's note
-        _conn().execute("DELETE FROM qi_submissions WHERE cosmonaut_id = ? AND cycle_id = ?", (NISHA, cid))   # leave the class's shared data as it was
-        _conn().commit()
-
-
-    def test_manager_timeline_share_step_and_edit_rating(self):
-        cid, cyc = _cycle()
-        _login(NISHA).handle_event("qi_submit", json.dumps({"period": 1, "note": "hello"}))
-        mgr = _login(_manager_of(NISHA))
-        for a, v in (("nav_cosmonaut", "c_reportees"), ("select_reportee", NISHA), ("select_reportee_tab", "earning")):
-            mgr.handle_event(a, v)
-        mgr.handle_event("select_reportee_earning_index", json.dumps({"value": "QI"}))
-        mgr.handle_event("qi_select_period", "1")
-        h = _main(mgr)
-        for step in (">Received<", ">Rate<", ">Note<", ">Share<"):                        # the manager's own steps
-            self.assertIn(step, h)
-        self.assertNotIn(">Document<", h.split('class="qi-rail"')[1].split("</ol>")[0])
-        self.assertIn("Share rating", h)                                                  # nothing is shared until this is pressed
-        self.assertNotIn("Edit rating", h)
-        mgr.handle_event("qi_rate", json.dumps({"submission_id": ei.qi_rows(_conn(), cid, NISHA, cyc.start_date, cyc.end_date, "2026-12-05")[0]["sub"]["id"], "rating": 9, "note": "Great"}))
-        h = _main(mgr)
-        self.assertIn(">Sent<", h.split('class="qi-rail"')[1].split("</ol>")[0])          # Share reads Sent once shared
-        self.assertIn("Edit rating", h)
-        self.assertIn('id="qi-rform-1" class="qi-rform" hidden', h)                       # the form is behind Edit rating
-        self.assertIn("Update rating", h)
-        self.assertEqual(h.count("<footer class=\"qi-bar\">"), 2)                         # both cards keep their footer
-        _conn().execute("DELETE FROM qi_submissions WHERE cosmonaut_id = ? AND cycle_id = ?", (NISHA, cid))
-        _conn().commit()
 
 
 class TestPhase4ProductivityIndex(Base):
@@ -707,15 +678,13 @@ class TestPhase5EarningRollup(Base):
         # Rajiv (B4: RI 30 / QI 30 / PI 10): the owner's examples - RI target 1.9 earned 1.6, QI average 8.8, PI 8
         ei.set_ri_target(conn, cid, RAJIV, 1.9, "bu_head_1")
         ei.set_ri_value(conn, cid, RAJIV, 1, 1.6, "bu_head_1", cyc.start_date, cyc.end_date, cls.TODAY)
-        for k, rating in zip(range(1, 6), (9, 9, 9, 9, 8)):
-            sid = ei.qi_submit(conn, cid, RAJIV, k, f"work {k}", "", "", cyc.start_date, cyc.end_date, cls.TODAY)
-            ei.qi_rate(conn, sid, rating, "x")
+        for month, rating in zip(range(1, 6), (9, 9, 9, 9, 8)):
+            qi_plan._set_month(conn, cid, RAJIV, month, rating)
         ei.pi_save_day(conn, cid, RAJIV, cls.TODAY, TestPhase4ProductivityIndex.ROWS, cyc.start_date, cyc.end_date, cls.TODAY)
         ei.pi_rate_month(conn, cid, RAJIV, 1, 8, "x")
         # Ananya (B1: QI 20 / PI 10): full marks on both
-        for k in (1, 2):
-            sid = ei.qi_submit(conn, cid, ANANYA, k, "ok", "", "", cyc.start_date, cyc.end_date, cls.TODAY)
-            ei.qi_rate(conn, sid, 10, "x")
+        for month in (1, 2):
+            qi_plan._set_month(conn, cid, ANANYA, month, 10)
         ei.pi_save_day(conn, cid, ANANYA, cls.TODAY, TestPhase4ProductivityIndex.ROWS, cyc.start_date, cyc.end_date, cls.TODAY)
         ei.pi_rate_month(conn, cid, ANANYA, 1, 10, "x")
         store.mark_dirty()

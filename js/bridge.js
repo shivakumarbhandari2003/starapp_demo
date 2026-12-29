@@ -2718,82 +2718,37 @@
     if (e.key === "Escape" && document.querySelector(".eb-combo.is-open")) { window.StarAppBridge.toggleAssignMenu(null); e.stopPropagation(); }
   });
 
-  // Earning indexes: Quality Index submission (note + file) and the daily timesheet (rows of work / hours / minutes / note)
+  // Earning indexes: the Quality Index popup forms and the daily timesheet (rows of work / hours / minutes / note)
   Object.assign(window.StarAppBridge, {
-    async submitQi(period) {
-      // every entry has its own Note / Document / error ids (qi-note-3 ...): the 12 entries sit on one page
-      const note = document.getElementById("qi-note-" + period), fileInp = document.getElementById("qi-file-" + period), err = document.getElementById("qi-error-" + period);
-      const show = (m) => { if (err) { err.textContent = m; err.hidden = !m; } };
+    // every Quality Index form: its data-fixed ids plus its named fields (files are read as data URLs); the server checks everything
+    async qiSend(form, submitter) {
+      const err = form.querySelector(".qp-err");
+      const show = (m) => { err.textContent = m; err.hidden = !m; };
       show("");
-      let file = null;
-      if (fileInp && fileInp.files && fileInp.files.length) {
-        if (fileInp.files[0].size > 5 * 1024 * 1024) { show("That file is too large (5 MB maximum)."); return; }
-        file = await window.StarAppBridge.readFileAsDataUrl("qi-file-" + period);
+      const payload = JSON.parse(form.dataset.fixed);
+      for (const el of form.elements) {
+        if (!el.name || el.type === "submit") continue;
+        if (el.type === "file") {
+          const files = Array.from(el.files);
+          if (files.reduce((n, f) => n + f.size, 0) > 5 * 1024 * 1024) return show("The files are too large (5 MB in total).");
+          payload.files = await Promise.all(files.map((f) => new Promise((ok, no) => {
+            const r = new FileReader();
+            r.onload = () => ok({ name: f.name, payload: r.result });
+            r.onerror = no;
+            r.readAsDataURL(f);
+          })));
+        } else if (el.type !== "radio" || el.checked) payload[el.name] = el.value.trim();
       }
-      const text = note ? note.value.trim() : "";
-      if (!text && !file) { show("Add a note, an image or a document."); return; }
-      window.StarAppBridge.dispatchAction("qi_submit", JSON.stringify({ period: period, note: text, file_name: file ? file.name : "", file_payload: file ? file.dataUrl : "" }));
+      if (submitter && submitter.name) payload[submitter.name] = submitter.value;
+      if (form.querySelector('[name="category"]') && !payload.category) return show("Pick a category.");
+      window.StarAppBridge.dispatchAction(form.dataset.action, JSON.stringify(payload));
     },
-    // Quality Index, cosmonaut: live character count, and the file picked by the Browse button or dropped on the zone
-    qiCount(el, k) { const c = document.getElementById("qi-cnt-" + k); if (c) c.textContent = String(el.value.length); window.StarAppBridge.qiSync(el.closest(".qi-card")); },
-    qiPick(inp) {
-      const n = inp.closest(".qi-dz").querySelector(".qi-dzn");
-      n.textContent = inp.files && inp.files.length ? inp.files[0].name : n.dataset.empty;
-      window.StarAppBridge.qiSync(inp.closest(".qi-card"));
-    },
-    // Quality Index: the timeline of an entry follows what is typed / picked, before anything is sent (cosmonaut: Note, Document; manager: Rate, Note, Share)
-    qiSync(card) {
-      if (!card || !card.dataset.live) return;
-      const k = card.dataset.k, live = card.dataset.live, lis = card.querySelectorAll(".qi-rail > .qi-st");
-      const CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M20 6L9 17l-5-5"/></svg>';
-      let done, drafts = null;                              // which steps are done; the FIRST step that is not done is the current one (only one is ever current)
-      if (live === "self") {
-        const note = document.getElementById("qi-note-" + k), file = document.getElementById("qi-file-" + k);
-        const noteOn = !!(note && note.value.trim()), docOn = !!(file && file.files && file.files.length) || card.dataset.file === "1";
-        const sent = card.dataset.sent === "1";
-        done = [noteOn, docOn, sent, false];
-        if (!sent) drafts = [noteOn ? "Draft" : "", docOn ? "Draft" : "", noteOn || docOn ? "Ready" : "", ""];
-      } else {
-        const box = document.getElementById("qi-rates-" + k), note = document.getElementById("qi-rnote-" + k);
-        done = [true, !!(box && parseInt(box.dataset.value || "0", 10) > 0), !!(note && note.value.trim()), false];
-      }
-      const cur = done.indexOf(false);
-      const states = done.map((d, i) => (d ? "done" : (i === cur ? "cur" : "todo")));
-      lis.forEach((li, i) => {
-        li.className = "qi-st is-" + states[i];
-        li.querySelector(".qi-dot").innerHTML = states[i] === "done" ? CHECK : String(i + 1);
-        if (drafts) {
-          let cap = li.querySelector("small");
-          if (!drafts[i]) { if (cap) cap.remove(); } else { if (!cap) { cap = document.createElement("small"); li.querySelector("div").appendChild(cap); } cap.textContent = drafts[i]; }
-        }
-      });
-    },
-    qiDrop(ev, k) {
-      ev.preventDefault();
-      ev.currentTarget.classList.remove("is-over");
-      const inp = document.getElementById("qi-file-" + k);
-      if (inp && ev.dataTransfer && ev.dataTransfer.files.length) { inp.files = ev.dataTransfer.files; window.StarAppBridge.qiPick(inp); }
-    },
-    // Quality Index, reporting manager: Edit rating swaps the read-only score for the form and the button for Update rating
-    editQiRating(k) {
-      const view = document.querySelector("#qi-rform-" + k).parentNode.querySelector(".qi-rated");
-      if (view) view.hidden = true;
-      document.getElementById("qi-rform-" + k).hidden = false;
-      document.getElementById("qi-edit-" + k).hidden = true;
-      document.getElementById("qi-upd-" + k).hidden = false;
-    },
-    // Quality Index, reporting manager: picking a number only marks it; the rating and its note are saved together by the Save button
-    pickQiRating(btn, n) {
-      const box = btn.parentNode;
-      box.dataset.value = String(n);
-      box.querySelectorAll(".ei-rate").forEach((b) => { const on = b === btn; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); });
-      window.StarAppBridge.qiSync(btn.closest(".qi-card"));
-    },
-    rateQi(submissionId, k) {
-      const box = document.getElementById("qi-rates-" + k), note = document.getElementById("qi-rnote-" + k), err = document.getElementById("qi-error-" + k);
-      const rating = box ? parseInt(box.dataset.value || "0", 10) : 0;
-      if (!rating) { if (err) { err.textContent = "Pick a rating from 1 to 10."; err.hidden = false; } return; }
-      window.StarAppBridge.dispatchAction("qi_rate", JSON.stringify({ submission_id: submissionId, rating: rating, note: note ? note.value.trim() : "" }));
+    qiPickCategory(input) {
+      const dd = input.closest("details"), now = dd.querySelector("summary > span"), label = input.closest("label");
+      now.className = "qp-cat";
+      now.style.setProperty("--c", label.style.getPropertyValue("--c"));
+      now.textContent = input.value;
+      dd.open = false;
     },
     // Set Goals > Learning > Add goal popup
     submitGoalAdd() {
