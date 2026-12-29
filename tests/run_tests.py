@@ -31,10 +31,12 @@ def _isolate_database():
     if os.environ.get("STARAPP_TEST_USE_REAL_DB") == "1":
         return None
     real_db = os.path.join(ROOT, "data", "starapp.db")
+    baseline = os.path.join(ROOT, "tests", "fixtures", "baseline.sqlite")        # populated demo data: the suites need cycles, badges and history
+    source_db = baseline if os.path.exists(baseline) else real_db
     tmp_dir = tempfile.mkdtemp(prefix="starapp_tests_")
     test_db = os.path.join(tmp_dir, "starapp.db")
-    if os.path.exists(real_db):
-        shutil.copyfile(real_db, test_db)
+    if os.path.exists(source_db):
+        shutil.copyfile(source_db, test_db)
     os.environ["STARAPP_DB_PATH"] = test_db
     os.environ["DATABASE_URL"] = test_db  # absolute path -> backend/app/core/config.py keeps it as-is
     return tmp_dir

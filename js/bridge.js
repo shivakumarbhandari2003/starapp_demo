@@ -2809,7 +2809,7 @@
       if (msg) return;
       window.StarAppBridge.dispatchAction("bu_calc_ri", JSON.stringify({ cosmonaut_id: person.value, month: Number(month.value), earning: earning, salary: salary }));
     },
-    // ---- Productivity Index: the day's timesheet rows (work type, hours, note)
+    // ---- Time Utilization Index: the day's timesheet rows (work type, hours, note)
     piAddRow() {
       const rows = document.getElementById("pi-rows");
       if (!rows || !rows.lastElementChild || rows.children.length >= 20) return;
@@ -2856,7 +2856,7 @@
       if (rows.reduce((a, r) => a + r.hours, 0) > 24) { show("A day cannot have more than 24 hours."); return; }
       window.StarAppBridge.dispatchAction("pi_save_day", JSON.stringify({ date: date, rows: rows }));
     },
-    // ---- Productivity Index Rating window: pick ratings, then Save ratings sends every changed month at once (nothing is saved before)
+    // ---- Time Utilization Index Rating window: pick ratings, then Save ratings sends every changed month at once (nothing is saved before)
     piRateChange(sel) {
       const tr = sel.closest("tr"); if (tr) tr.classList.toggle("is-changed", sel.value !== "" && sel.value !== (sel.getAttribute("data-orig") || ""));
       const wrap = document.getElementById("pir-wrap"); if (!wrap) return;
@@ -2871,7 +2871,7 @@
       if (!Object.keys(ratings).length) return;
       window.StarAppBridge.dispatchAction("pi_rate_months", JSON.stringify({ cosmonaut_id: cosmonautId, ratings: ratings }));
     },
-    // ---- Productivity Index pie chart window: the filters redraw the glass donut at once, in the browser, until the window is closed
+    // ---- Time Utilization Index pie chart window: the filters redraw the glass donut at once, in the browser, until the window is closed
     piPieMode(btn) {
       document.querySelectorAll("#pi-pie .pie-mode").forEach((b) => b.classList.toggle("is-on", b === btn));
       window.StarAppBridge.piPieRefresh();
@@ -2982,7 +2982,7 @@
     }
   });
 
-  // Productivity Index pie chart window: picking a date on the glass calendar (it fires `change` on its hidden input) redraws the chart
+  // Time Utilization Index pie chart window: picking a date on the glass calendar (it fires `change` on its hidden input) redraws the chart
   document.addEventListener("change", (e) => {
     if (e.target && e.target.closest && e.target.closest("#pi-pie") && e.target.id === "pie-day") window.StarAppBridge.piPieRefresh();
   });

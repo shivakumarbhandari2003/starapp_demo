@@ -490,6 +490,17 @@ class DataStore:
             self.load_from_dict(self.db.export_to_dict(include_blobs=False))
         self.mark_dirty()
 
+    def adopt_orphan_content(self, cycle_id: str) -> None:
+        """Badges and learning material whose cycle no longer exists (kept through a data reset) move into the cycle being started."""
+        orphan = "cycle_id NOT IN (SELECT id FROM performance_cycles)"
+        with self.db.conn:
+            for table in ("badges", "learning_materials", "badge_reviewer_assignments"):
+                self.db.conn.execute(f"UPDATE {table} SET cycle_id = ? WHERE {orphan}", (cycle_id,))
+        for material in self.materials.values():
+            if material.cycle_id not in self.cycles:
+                material.cycle_id = cycle_id
+        self.mark_dirty()
+
     # --- Users & Profiles ---
     def get_user_by_id(self, user_id: str) -> Optional[User]:
         if not user_id:

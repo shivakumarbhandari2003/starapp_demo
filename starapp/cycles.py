@@ -629,6 +629,8 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
             )
             store.save_cycle_enrollment(enr)
 
+    store.adopt_orphan_content(target.id)
+
     for enr in store.get_cycle_enrollments(target.id):          # everybody is told; the message opens Set Goals
         if enr.user_id in ("guardian_1", "admin"):
             continue

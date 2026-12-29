@@ -7,7 +7,7 @@ import datetime
 import json
 from typing import List, Dict, Any, Optional, Tuple
 
-from starapp.star_ui import star_cell as _star_cell, extra_stars_cell as _extra_stars_cell
+from starapp.star_ui import star_cell as _star_cell, extra_stars_cell as _extra_stars_cell, star_color
 from starapp.pagination import page_slice
 from starapp.clock import today_ist_iso
 from starapp.cycles import RATING_WINDOW_DAYS, rating_window_end
@@ -3672,7 +3672,7 @@ def render_guardian_create_badge(
         except Exception:
             selected_cycle = None
 
-    cycle_title_only = escape(getattr(selected_cycle, "name", "Active Cycle")) if selected_cycle else "Active Cycle"
+    cycle_title_only = escape(getattr(selected_cycle, "name", "No cycle yet")) if selected_cycle else "No cycle yet"
 
     # 1. BAND SELECTION VIEW
     if not selected_band:
@@ -5568,7 +5568,7 @@ def _candidate_role_sublabel(row: Dict[str, Any]) -> str:
 
 
 def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]]) -> str:
-    """The Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars) with the points each one asks for."""
+    """The Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars)."""
     bands = sorted(weights)
     groups: List[Tuple[str, Dict[str, int]]] = []
     for b in bands:                                           # consecutive bands with the same split share a column: B2-B3, B4-B5
@@ -5582,10 +5582,7 @@ def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]]) -> str:
         pct = w.get(kra, 0)
         if not pct:
             return '<td class="mt-na"><b>&mdash;</b></td>'
-        n = pct / 10
-        unit = lambda word: word if n == 1 else word + "s"                      # noqa: E731
-        sub = {"learning": f"{pct} points &middot; {n:g} {unit('badge')}", "earning": f"{pct} points &middot; {n:g} {unit('goal')}", "contribution": f"{pct} point{'s' if pct != 1 else ''}"}[kra]
-        return f'<td><b>{pct}%</b><span>{sub}</span></td>'
+        return f'<td><b>{pct}%</b></td>'
 
     rows = "".join(f'<tr><th scope="row">{label}</th>{"".join(cell(g[1], kra) for g in groups)}</tr>'
                    for label, kra in (("Earning", "earning"), ("Contribution", "contribution"), ("Learning", "learning")))
@@ -5624,6 +5621,12 @@ def render_guardian_cycles_view(
     year_filter: str = "",
 ) -> str:
     """Renders Guardian Cycle Manager and Dual-Role Candidate Performance (+ each person's global band progress and the Promote button)."""
+    if not cycles:     # nothing created yet: never a placeholder "Cycle 1, Active"
+        return ('<div class="cycle-hero-card"><div class="cycle-hero-top">'
+                '<div class="cycle-hero-heading"><h2 class="cycle-hero-title">No cycle yet</h2></div>'
+                '<div class="cycle-actions-bar"><button type="button" class="btn-metal" style="height:44px; padding:0 22px; font-size:0.9375rem; font-weight:800;" '
+                'onclick="window.StarAppBridge.dispatchAction(\'open_create_cycle_modal\', \'{}\')">'
+                f'{get_icon("plus", 15)}<span>New Cycle</span></button></div></div></div>')
     c_id = getattr(selected_cycle, "id", "cycle_1")
     c_name = getattr(selected_cycle, "name", "Cycle 1")
     c_start = getattr(selected_cycle, "start_date", "")
@@ -5639,6 +5642,8 @@ def render_guardian_cycles_view(
         hero_status_pill = '<span class="cy-pill-active is-hero">Active</span>'
     elif c_status == "evaluating":
         hero_status_pill = '<span class="status-pill status-pending" style="font-size:0.78125rem; padding:4px 12px;">Evaluating</span>'
+    elif c_status == "upcoming":
+        hero_status_pill = '<span class="cy-pill-upcoming">Not started</span>'
     else:
         hero_status_pill = '<span class="cy-pill-ended is-hero">Ended</span>'
 
@@ -5658,19 +5663,25 @@ def render_guardian_cycles_view(
         </button>
         """
     else:
-        action_controls = f"""
+        refresh_btn = "" if c_status == "upcoming" else f"""
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
                 onclick="window.StarAppBridge.dispatchAction('calculate_cycle_appraisals', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
             {analytics_icon}<span>Refresh Scores</span>
         </button>
-        <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
-                onclick="window.StarAppBridge.dispatchAction('open_edit_cycle_modal', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
-            {get_icon("edit", 15)}<span>Edit Cycle</span>
-        </button>
+        """
+        end_btn = "" if c_status == "upcoming" else f"""
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; border-color:rgba(5,150,105,0.45); color:#047857;"
                 onclick="window.StarAppBridge.dispatchAction('open_cycle_end_confirm', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
             {get_icon("flag", 15)}<span>End Cycle</span>
         </button>
+        """
+        action_controls = f"""
+        {refresh_btn}
+        <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
+                onclick="window.StarAppBridge.dispatchAction('open_edit_cycle_modal', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
+            {get_icon("edit", 15)}<span>Edit Cycle</span>
+        </button>
+        {end_btn}
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
                 onclick="window.StarAppBridge.dispatchAction('open_create_cycle_modal', '{{}}')">
             {plus_icon}<span>New Cycle</span>
@@ -6139,91 +6150,91 @@ def render_cycle_candidate_detail_modal(
     """
 
 
-def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "all", query: str = "", limit: int = 25,
-                                      targets: Optional[Dict[str, int]] = None, criteria: Optional[List[str]] = None) -> str:
-    """
-    Guardian > Contribution: everybody who sets goals, band by band from B1 to B6 (inside a band the most points first): rank in the band, band, name,
-    contributions taken, completed (approved by their manager), the points earned and, for EVERY criteria, the points gained out of the band's
-    Contribution target (B1 5, B2-B3 10, B4-B5 20, B6 30). Filter by band, search by name; 25 rows at a time.
-    """
-    bands = ["B1", "B2", "B3", "B4", "B5", "B6"]
-    targets = targets or {}
-    criteria = list(criteria or [])
-    for r in rows:                                            # a criteria that has points but is no longer in the catalog still gets its line
-        for x in r["categories"]:
-            if x["criteria"] not in criteria:
-                criteria.append(x["criteria"])
-    ranked = []
-    for r in rows:                                            # rank inside the person's own band; ties share a rank, people without points are unranked
-        rank = 1 + sum(1 for x in rows if x["band"] == r["band"] and x["points"] > r["points"]) if r["points"] else 0
-        ranked.append({**r, "rank": rank})
-    ranked.sort(key=lambda r: (bands.index(r["band"]) if r["band"] in bands else 99, -r["points"], -r["completed"], r["name"].lower()))
-    q = (query or "").strip().lower()
-    matches = [r for r in ranked if (band == "all" or r["band"] == band) and (not q or q in f"{r['name']} {r['band']}".lower())]
-    shown = matches[:max(1, limit)]
+_PEOPLE_BANDS = ["B1", "B2", "B3", "B4", "B5", "B6"]
 
+
+def _people_page(rows: List[Dict[str, Any]], band: str, query: str, limit: int):
+    """The rows of the Guardian's people tables (Earning, Contribution): each gets `emp_no`, numbered over everybody in account order so a person keeps the
+    number through filters and promotions; ordered band by band (B1 -> B6) then by number. Returns (everything that matches, the page to draw)."""
+    import re
+
+    account_order = sorted(rows, key=lambda r: [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", r["id"])])
+    numbered = [{**r, "emp_no": n} for n, r in enumerate(account_order, 1)]
+    ranked = sorted(numbered, key=lambda r: (_PEOPLE_BANDS.index(r["band"]) if r["band"] in _PEOPLE_BANDS else 99, r["emp_no"]))
+    q = (query or "").strip().lower()
+    matches = [r for r in ranked if (band == "all" or r["band"] == band) and (not q or q in f"emp{r['emp_no']} {r['name']} {r['band']}".lower())]
+    return matches, matches[:max(1, limit)]
+
+
+def _people_filters(rows: List[Dict[str, Any]], band: str, query: str, action: str):
+    """(band chips, search form) of a people table; both send `action` with {band, q}."""
     def chip(label: str, value: str, n: int) -> str:
-        on = (band == value) or (value == "all" and band == "all")
-        return (f'<button type="button" class="dr-chip{" is-on" if on else ""}" onclick="window.StarAppBridge.dispatchAction(\'set_contribution_filter\', '
+        return (f'<button type="button" class="dr-chip{" is-on" if band == value else ""}" onclick="window.StarAppBridge.dispatchAction(\'{action}\', '
                 f'JSON.stringify({{band:\'{value}\', q:{escape(json.dumps(query or ""))}}}))">{label} <b>{n}</b></button>')
 
-    chips = chip("All bands", "all", len(rows)) + "".join(chip(b, b, sum(1 for r in rows if r["band"] == b)) for b in bands)
-    clear = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'set_contribution_filter\', JSON.stringify({{band:\'{band}\', q:\'\'}}))">'
+    chips = chip("All bands", "all", len(rows)) + "".join(chip(b, b, sum(1 for r in rows if r["band"] == b)) for b in _PEOPLE_BANDS)
+    clear = (f'<button type="button" class="dr-clear" aria-label="Clear search" onclick="window.StarAppBridge.dispatchAction(\'{action}\', JSON.stringify({{band:\'{escape(band)}\', q:\'\'}}))">'
              f'{get_icon("x", 14)}</button>') if query else ""
+    search = (f'<form class="dr-search cc-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction(\'{action}\', JSON.stringify({{band:\'{escape(band)}\', q:this.elements.q.value}}))">'
+              f'<span class="dr-search-ico">{get_icon("search", 15)}</span>'
+              f'<input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search by name" aria-label="Search by name" autocomplete="off">{clear}</form>')
+    return chips, search
 
-    palette = ["#7c3aed", "#2563eb", "#10b981", "#f59e0b", "#dc2626", "#0891b2"]
 
-    def cats(r: Dict[str, Any]) -> str:
-        """The metric: total points against the band's target, then one line per criteria with the points gained from it and its share of the target."""
-        target = int(targets.get(r["band"], 0) or 0)
-        got = {x["criteria"]: int(x["points"]) for x in r["categories"]}
-        total = sum(got.values())
-        shown_total, extra = (min(total, target), max(0, total - target)) if target else (total, 0)
-        more = f'<i class="sm-over">+{extra} extra</i>' if extra else ""
-        pct_pill = f'<em class="cc-crit-pct">{min(100, round(total * 100 / target))}%</em>' if target else ""
-        head = (f'<div class="cc-crit-head"><div class="cc-crit-total"><b>{shown_total}</b><span>/ {target} points</span>{more}</div>{pct_pill}</div>' if target
-                else f'<div class="cc-crit-head"><div class="cc-crit-total"><b>{total}</b><span>points</span></div></div>')
-        chosen = {x["criteria"]: x for x in r.get("selected", [])}
-        order = [c for c in criteria if c in chosen] + [c for c in chosen if c not in criteria]
-        lines = "".join(
-            f'<div class="cc-cr"><span class="cc-cr-dot" style="background:{palette[criteria.index(c) % len(palette)] if c in criteria else palette[0]}"></span>'
-            f'<span class="cc-cr-nm" title="{escape(c)}">{escape(c)}</span>'
-            f'<span class="cc-cr-val"><b>{chosen[c]["completed_points"]}</b><span>/ {chosen[c]["selected_points"]} points</span></span></div>' for c in order)
-        if not lines:
-            lines = '<div class="cc-cr-none">No contribution goals selected</div>'
-        return f'<div class="cc-crit">{head}<div class="cc-crit-list">{lines}</div></div>'
+def _people_gauge(pct: int, name: str, points: str) -> str:
+    """The gauge of a people table: hovering or focusing it opens a glass card with what was measured and the points earned."""
+    return (f'<div class="sm-gauge" role="img" tabindex="0" aria-label="{escape(name)}: {escape(points)} points, {pct}%" style="--sm-c:{star_color(pct)}">'
+            f'<div class="sm-bar"></div><s class="sm-arrow" style="left:{pct}%"></s><em class="sm-tag" style="left:{pct}%">{pct}%</em>'
+            f'<span class="cc-pop" aria-hidden="true"><span>{escape(name)}</span><b>{escape(points)}</b><span>points</span></span></div>')
+
+
+def _people_more(left: int, action: str) -> str:
+    return (f'<button type="button" class="btn-secondary dr-more cc-more" onclick="window.StarAppBridge.dispatchAction(\'{action}\', \'{{}}\')">'
+            f'Show more ({left} left)</button>') if left > 0 else ""
+
+
+def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "all", query: str = "", limit: int = 25,
+                                      targets: Optional[Dict[str, int]] = None) -> str:
+    """
+    Guardian > Contribution: everybody who sets goals, band by band from B1 to B6 (inside a band by ID): ID (emp1, emp2, ...), name, band, the points the
+    band requires (from `kra_weightages`), the points earned (approved goals) and a gauge of one against the other. Criteria are not split out:
+    each person picks their own contributions. Filter by band, search by name or ID; 25 rows at a time.
+    """
+    targets = targets or {}
+    matches, shown = _people_page(rows, band, query, limit)
+    chips, search = _people_filters(rows, band, query, "set_contribution_filter")
+
+    def progress(points: int, target: int) -> str:
+        if not target:
+            return '<span class="sm-dash">&ndash;</span>'
+        pct = min(100, round(points * 100 / target))
+        return _people_gauge(pct, "Contribution", f"{points} / {target}")
 
     body = "".join(f"""
                 <tr>
-                    <td class="cc-rank{' is-top' if 0 < r['rank'] <= 3 else ''}">{r['rank'] if r['rank'] else '&ndash;'}</td>
-                    <td><span class="cc-band">{escape(r['band'])}</span></td>
+                    <td class="cc-id">emp{r['emp_no']}</td>
                     <td class="cc-person">{escape(r['name'])}</td>
-                    <td class="cc-num">{r['taken']}</td>
-                    <td class="cc-num{' is-done' if r['completed'] else ''}">{r['completed']}</td>
-                    <td class="cc-num cc-points">{r['points']}</td>
-                    <td>{cats(r)}</td>
+                    <td class="cc-mid"><span class="cc-band">{escape(r['band'])}</span></td>
+                    <td class="cc-num">{int(targets.get(r['band'], 0) or 0) or '&ndash;'}</td>
+                    <td class="cc-num">{r['points']}</td>
+                    <td class="cc-progress">{progress(r['points'], int(targets.get(r['band'], 0) or 0))}</td>
                 </tr>""" for r in shown)
     if not shown:
-        body = '<tr><td colspan="7" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
-    more = (f'<button type="button" class="btn-secondary dr-more cc-more" onclick="window.StarAppBridge.dispatchAction(\'show_more_contributors\', \'{{}}\')">'
-            f'Show more ({len(matches) - len(shown)} left)</button>') if len(matches) > len(shown) else ""
+        body = '<tr><td colspan="6" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
+    more = _people_more(len(matches) - len(shown), "show_more_contributors")
     return f"""
     <div class="cc-page">
         <h2 class="cc-title">Contribution</h2>
         <div class="cc-toolbar">
             <div class="dr-chips">{chips}</div>
             <div class="cc-tools">
-                <form class="dr-search cc-search" role="search" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('set_contribution_filter', JSON.stringify({{band:'{band}', q:this.elements['q'].value}}));">
-                    <span class="dr-search-ico">{get_icon("search", 15)}</span>
-                    <input class="liquid-glass-control" name="q" type="text" maxlength="60" value="{escape(query or "")}" placeholder="Search by name" aria-label="Search people" autocomplete="off">
-                    {clear}
-                </form>
+                {search}
                 <button type="button" class="btn-metal cc-saved-btn" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_contribution_saved')">{get_icon("folder", 15)}<span>Saved Contributions</span></button>
             </div>
         </div>
         <div class="cc-table-wrap">
             <table class="cc-table">
-                <thead><tr><th class="cc-num">#</th><th>Band</th><th>Name</th><th class="cc-num">Contributions taken</th><th class="cc-num">Completed</th><th class="cc-num">Points</th><th>Criteria points</th></tr></thead>
+                <thead><tr><th>ID</th><th>Name</th><th class="cc-mid">Band</th><th class="cc-num">Required points</th><th class="cc-num">Earned points</th><th class="cc-mid">Progress</th></tr></thead>
                 <tbody>{body}</tbody>
             </table>
         </div>
@@ -6294,11 +6305,12 @@ def render_contribution_option_modal(opt: Optional[Dict[str, Any]], criteria: Li
     """
 
 
-def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any = None) -> str:
+def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any = None, conn: Any = None, today: str = "",
+                                 band: str = "all", query: str = "", limit: int = 25) -> str:
     """
-    Guardian > Earning: a calculator, nothing is stored. Pick a person (everybody in every band, from the database), then a month of the selected cycle (the
-    cycle's own six months, from its dates), type the Earning value and the Salary / month and press Calculate: the result box shows the person, the month and
-    Earning / Salary per month. The dropdown choices come from the database; the calculation itself runs in the browser (`StarAppBridge.earningCalculate`).
+    Guardian > Earning. A table of everybody's Earning in the selected cycle: one gauge per index, in percent, with the points on hover (Revenue,
+    Quality, Time Utilization; a dash when the band is not measured on it) and the total points out of the band's weightage. Behind the Calculator button, a calculator that stores nothing:
+    pick a person, a month of the cycle, type the Earning value and the Salary / month (the calculation runs in the browser, `StarAppBridge.earningCalculate`).
     """
     import calendar
     import datetime
@@ -6331,8 +6343,42 @@ def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any 
     month_opts = "".join(f'<option value="{v}">{escape(label)}</option>' for v, label in months)
     cycle_name = escape(str(getattr(cycle, "name", "") or ""))
 
+    from starapp import earning_index as ei
+
+    rows = [{"id": u.id, "name": u.name, "band": str(getattr(u, "band", "") or "")} for u in people]
+    matches, shown = _people_page(rows, band, query, limit)
+    chips, search = _people_filters(rows, band, query, "set_earning_filter")
+
+    def breakdown(r: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+        if cycle is None:                                     # nothing to measure yet: every index of the band stands at zero
+            w = ei.weights(r["band"])
+            items = [ei.ri_progress({}, w["RI"]), ei.qi_progress([], w["QI"]), ei.pi_progress({}, w["PI"])]
+        else:
+            items = ei.earning_breakdown(conn, r["band"], cycle.id, r["id"], cycle.start_date, cycle.end_date, today)["items"]
+        return {x["key"]: x for x in items if x["weight"]}
+
+    def index_cell(x: Optional[Dict[str, Any]], label: str) -> str:
+        if not x:
+            return '<td class="cc-progress"><span class="sm-dash">&ndash;</span></td>'
+        pct = round(x["ratio"] * 100)
+        return f'<td class="cc-progress">{_people_gauge(pct, label, f"{round(x['pts'], 1):g} / {x['weight']}")}</td>'
+
+    def row(r: Dict[str, Any]) -> str:
+        got = breakdown(r)
+        total = f'{round(sum(x["pts"] for x in got.values()), 1):g}'
+        cells = "".join(index_cell(got.get(k), ei.INDEX_LABELS[k]) for k in ("RI", "QI", "PI"))
+        return (f'<tr><td class="cc-id">emp{r["emp_no"]}</td><td class="cc-person">{escape(r["name"])}</td><td class="cc-mid"><span class="cc-band">{escape(r["band"])}</span></td>'
+                f'{cells}<td class="cc-num">{total} / {ei.earning_weight(r["band"])}</td></tr>')
+
+    body = "".join(row(r) for r in shown) or '<tr><td colspan="7" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
+    heads = "<th>Revenue Index</th><th>Quality Index</th><th>Time Utilization</th>"
+    more = _people_more(len(matches) - len(shown), "show_more_earners")
+
     return f"""
+    <div class="cc-page">
     <h2 class="cc-title">Earning</h2>
+    <div class="cc-toolbar"><div class="dr-chips">{chips}</div><div class="cc-tools">{search}</div></div>
+    <details class="ea-more"><summary class="btn-metal">{get_icon("analytics", 15)}<span>Calculator</span></summary>
     <div class="ea" id="earning-calc">
         <section class="ea-card" aria-label="Earning calculator">
             <div class="ea-grid">
@@ -6373,6 +6419,15 @@ def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any 
             </dl>
             <div class="ea-res-out"><span>Earning &divide; Salary / month</span><b id="ea-res-value"></b></div>
         </section>
+    </div>
+    </details>
+    <div class="cc-table-wrap">
+        <table class="cc-table is-earning">
+            <thead><tr><th>ID</th><th>Name</th><th>Band</th>{heads}<th>Total points</th></tr></thead>
+            <tbody>{body}</tbody>
+        </table>
+    </div>
+    {more}
     </div>
     """
 

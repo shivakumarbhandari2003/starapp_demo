@@ -25,3 +25,5 @@ scratch/
 /docs/MIGRATION.md
 /docs/SECURITY_AUDIT.md
 /docs/TECHNICAL_DEBT.md
+# local copy of the demo data the tests run on
+tests/fixtures/*.sqlite

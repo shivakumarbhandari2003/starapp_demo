@@ -696,6 +696,9 @@ CONTRIBUTION_SEED = (
 )
 
 
+# PRAGMA user_version of a database whose activity was erased on purpose: no default cycle is made for it.
+USER_VERSION_DATA_RESET = 1
+
 class DatabaseManager:
     def __init__(self, db_path: Optional[str] = None):
         if db_path is None:
@@ -884,6 +887,8 @@ class DatabaseManager:
 
     def _seed_contribution_catalog(self):
         """The predefined contribution goals (criteria, name, points). INSERT OR IGNORE: nothing the Guardian changed or added is ever overwritten."""
+        if self._conn.execute("PRAGMA user_version").fetchone()[0] == USER_VERSION_DATA_RESET:     # erased on purpose: the Guardian writes the list
+            return
         now = current_iso_timestamp()
         n = 0
         for criteria, options in CONTRIBUTION_SEED:
@@ -1132,7 +1137,8 @@ class DatabaseManager:
         now_iso = current_iso_timestamp()
         try:
             row = self._conn.execute("SELECT COUNT(*) FROM performance_cycles").fetchone()
-            if not row or row[0] == 0:
+            reset = self._conn.execute("PRAGMA user_version").fetchone()[0] == USER_VERSION_DATA_RESET      # the Guardian creates the first cycle
+            if (not row or row[0] == 0) and not reset:
                 from starapp.models import DEFAULT_HIKE_POLICY
                 self._conn.execute(
                     """
@@ -1178,6 +1184,7 @@ class DatabaseManager:
         """Clears all domain tables for a clean baseline reset."""
         if not SQLITE_AVAILABLE or self.conn is None:
             return
+        self.conn.execute("PRAGMA user_version = 0")
         with self.conn:
             self.conn.execute("PRAGMA foreign_keys = OFF;")
             from starapp.earning_index import EARNING_TABLES

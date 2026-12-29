@@ -80,12 +80,12 @@ class TestContributionCatalog(unittest.TestCase):
         h = g.last_rendered_regions["mainContentHtml"]
         for gone in ("Contribution Module", "pays the points listed", "Untick a goal", "of 32 goals are available", "cc-group"):
             self.assertNotIn(gone, h, gone)                                          # the intro / eyebrow and the full list are not on this page
-        for part in ("Saved Contributions", "Contributions taken", "Completed", "Band", "Name"):
+        for part in ("Saved Contributions", "ID", "Name", "Band", "Required points", "Earned points", "Progress"):
             self.assertIn(part, h, part)
         row = [r for r in store.get_contribution_overview() if r["id"] == ME][0]
         self.assertEqual((row["band"], row["taken"], row["completed"]), ("B1", 3, 2))
-        self.assertIn('<td class="cc-num">3</td>', h)                                  # taken
-        self.assertIn('<td class="cc-num is-done">2</td>', h)                          # completed
+        self.assertRegex(h, r'<td class="cc-id">emp\d+</td>')
+        self.assertIn(f'<td class="cc-num">{row["points"]}</td>', h)                     # earned
         bands = {r["band"] for r in store.get_contribution_overview()}                  # every band is covered; people with nothing taken show 0 / 0
         self.assertEqual(bands, {"B1", "B2", "B3", "B4", "B5", "B6"})
         self.assertTrue(any(r["taken"] == 0 and r["completed"] == 0 for r in store.get_contribution_overview()))

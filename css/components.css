@@ -10187,7 +10187,6 @@ textarea,
 .cc-table tbody tr:hover td { background: #f4f9ff; }
 .cc-table .cc-num { text-align: center; font-family: var(--font-family-mono); font-weight: 800; }
 .cc-table th.cc-num { font-family: inherit; }
-.cc-table td.cc-num.is-done { color: #065f46; }
 .cc-person { font-weight: 800; }
 .cc-band { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; padding: 2px 10px; border-radius: 999px; font-family: var(--font-family-mono); font-size: 0.8125rem; font-weight: 800; color: #ffffff; background: #17345c; }
 .cc-empty { padding: 28px 16px; text-align: center; font-weight: 600; opacity: 0.8; }
@@ -10245,9 +10244,6 @@ textarea,
 
 /* ---- Guardian > Contribution ranking ---- */
 .cc-stat.is-amber { color: #92400e; background: #fef3c7; border-color: #fcd34d; }
-.cc-table .cc-rank { width: 48px; text-align: center; font-family: var(--font-family-mono); font-weight: 800; opacity: 0.8; }
-.cc-table .cc-rank.is-top { color: #92400e; opacity: 1; }
-.cc-table .cc-points { color: #92400e; font-size: 1.1875rem; }
 .cc-cats { display: flex; flex-wrap: wrap; gap: 6px; }
 .cc-cat { display: inline-flex; align-items: center; gap: 6px; padding: 3px 5px 3px 11px; border-radius: 999px; font-size: 0.875rem; font-weight: 700; background: #eaf2fc; border: 1px solid rgba(157, 183, 213, 0.7); }
 .cc-cat b { font-family: var(--font-family-mono); padding: 1px 8px; border-radius: 999px; color: #92400e; background: #fef3c7; }
@@ -10644,63 +10640,44 @@ textarea,
 .modal-dialog:has(.cd) .modal-header { border-bottom: 0; padding-top: 10px; padding-bottom: 0; min-height: 0; }
 
 /* Guardian > Contribution: the criteria stars of one person - a glass card: the total against the band's target, then one clear line per criteria (dot, name, bar, stars) */
-.cc-crit { display: grid; gap: 10px; min-width: 0; padding: 10px 14px 12px; border-radius: 12px; background: rgba(246, 250, 255, 0.86); box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.55), inset 0 1px 0 rgba(255, 255, 255, 1); }
-.cc-crit-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 8px; border-bottom: 1px dashed rgba(157, 183, 213, 0.8); }
-.cc-crit-total { display: flex; align-items: baseline; gap: 7px; color: #000000; }
-.cc-crit-total b { font-family: var(--font-family-mono); font-size: 1.625rem; line-height: 1; letter-spacing: -0.02em; }
-.cc-crit-total span { font-size: 1.0625rem; font-weight: 700; }
-.cc-crit-pct { padding: 2px 11px; border-radius: 999px; font-style: normal; font-family: var(--font-family-mono); font-size: 0.9375rem; font-weight: 800; color: #000000; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.7); }
-.cc-crit-list { display: grid; gap: 9px; }
-.cc-cr { display: grid; grid-template-columns: 12px minmax(0, 2fr) minmax(48px, 0.8fr) 64px; align-items: center; gap: 10px; font-size: 0.9375rem; font-weight: 700; color: #000000; }
-.cc-cr-dot { width: 10px; height: 10px; border-radius: 50%; }
-.cc-cr-nm { line-height: 1.25; }
-.cc-cr-bar { height: 10px; border-radius: 999px; background: rgba(23, 52, 92, 0.12); overflow: hidden; }
-.cc-cr-bar i { display: block; height: 100%; border-radius: inherit; }
-.cc-cr b { text-align: right; font-family: var(--font-family-mono); font-size: 1rem; color: #000000; white-space: nowrap; }
-.cc-cr b small { font-size: 0.8125rem; font-weight: 700; opacity: 0.6; }
 /* Contribution table column widths: the criteria card gets the room */
-.cc-table { table-layout: fixed; }
-.cc-table th:nth-child(1) { width: 4%; }
-.cc-table th:nth-child(2) { width: 6%; }
-.cc-table th:nth-child(3) { width: 17%; }
-.cc-table th:nth-child(4) { width: 12%; }
-.cc-table th:nth-child(5) { width: 11%; }
-.cc-table th:nth-child(6) { width: 8%; }
-.cc-table th:nth-child(7) { width: 42%; }
-.cc-table td:nth-child(3) { overflow-wrap: break-word; }
 .cc-table th { overflow-wrap: normal; font-size: 0.8125rem; letter-spacing: 0.04em; }
-@media (max-width: 1100px) { .cc-table { table-layout: auto; min-width: 980px; } }
 .cc-table th { white-space: normal; line-height: 1.25; }
 
 /* Contribution: the criteria a person selected (completed stars of the selected ones) and bigger table text */
-.cc-cr { align-items: start; }
-.cc-cr-dot { margin-top: 6px; }
-.cc-cr-nm { display: grid; gap: 1px; line-height: 1.25; }
-.cc-cr-nm small { font-size: 0.8125rem; font-weight: 600; opacity: 0.7; }
-.cc-cr-bar { margin-top: 8px; }
-.cc-cr b { font-size: 1.0625rem; }
-.cc-cr b small { font-size: 0.875rem; }
-.cc-cr-none { font-size: 0.9375rem; font-weight: 600; opacity: 0.65; }
 .cc-table th { font-size: 0.9375rem; letter-spacing: 0.02em; padding: 16px 10px; }
 .cc-table td { font-size: 1.25rem; }
 .cc-table .cc-person { font-size: 1.3125rem; font-weight: 800; }
 .cc-table .cc-num { font-size: 1.375rem; }
-.cc-table .cc-rank { font-size: 1.25rem; }
-.cc-table .cc-points { font-size: 1.4375rem; }
 .cc-band { font-size: 1rem; padding: 4px 12px; }
 .cc-table td { padding-left: 10px; padding-right: 10px; }
-.cc-table td:nth-child(3) { padding-left: 14px; }
-.cc-table th.cc-num, .cc-table th.cc-rank { font-size: 0.9375rem; font-family: inherit; font-weight: 800; opacity: 1; }
-.cc-table th, .cc-table th.cc-num, .cc-table th.cc-rank { font-size: 1.0625rem; letter-spacing: 0.01em; }
-.cc-table th:nth-child(4) { width: 15%; }
-.cc-table th:nth-child(7) { width: 39%; }
-.cc-cr { grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 7px 8px 7px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.45); }
-.cc-cr-dot { margin-top: 0; }
-.cc-cr-nm { font-size: 1.0625rem; font-weight: 700; line-height: 1.25; }
-.cc-cr-val { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 12px; border-radius: 999px; white-space: nowrap; background: #ffffff; box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.7); }
-.cc-cr-val b { font-family: var(--font-family-mono); font-size: 1.25rem; font-weight: 800; color: #000000; }
-.cc-cr-val span { font-size: 0.9375rem; font-weight: 700; color: #000000; opacity: 0.75; }
-.cc-crit-list { gap: 7px; }
+/* compact one-line rows in six equal, centred columns: ID, name, band, required, earned, gauge */
+.cc-table { table-layout: fixed; min-width: 760px; }
+.cc-table th, .cc-table th.cc-num { width: 16.66%; text-align: center; font-size: 1.0625rem; letter-spacing: 0.01em; }
+.cc-table td { padding-top: 6px; padding-bottom: 6px; font-size: 1.0625rem; text-align: center; vertical-align: middle; overflow-wrap: break-word; }
+.cc-table .cc-person { font-size: 1.0625rem; }
+.cc-table .cc-id { font-family: var(--font-family-mono); font-size: 1.1875rem; font-weight: 900; color: #000000; }
+.cc-table th:first-child, .cc-table td.cc-id { text-align: left; padding-left: 32px; }
+.cc-table .cc-num { font-size: 1.25rem; }
+.cc-table .sm-gauge { height: 36px; max-width: 116px; margin: 0 auto; }
+.cc-table .sm-bar { height: 8px; }
+.cc-table .sm-arrow { top: 10px; margin-left: -5px; border-width: 0 5px 7px; }
+.cc-table .sm-tag { top: 17px; padding: 1px 8px; font-size: 0.75rem; box-shadow: 0 0 0 1.5px var(--sm-c), 0 2px 6px rgba(7, 22, 41, 0.18); }
+.cc-table .sm-gauge { cursor: default; outline: none; }
+.cc-table .sm-gauge:focus-visible { box-shadow: 0 0 0 2px #17345c; border-radius: 8px; }
+.cc-pop { position: absolute; z-index: 20; left: 50%; bottom: calc(100% - 2px); display: grid; justify-items: center; gap: 1px; min-width: 150px; padding: 8px 14px;
+    border-radius: 12px; border: 1px solid rgba(157, 183, 213, 0.9); background: linear-gradient(160deg, rgba(255, 255, 255, 0.97), rgba(234, 244, 255, 0.94));
+    box-shadow: 0 10px 24px rgba(7, 22, 41, 0.18), inset 0 1px 0 #ffffff; color: #071629; white-space: nowrap; pointer-events: none;
+    opacity: 0; visibility: hidden; transform: translate(-50%, 6px); transition: opacity 0.16s ease-out, transform 0.16s ease-out, visibility 0.16s; }
+.cc-pop span { font-size: 0.75rem; font-weight: 700; }
+.cc-pop b { font-family: var(--font-family-mono); font-size: 1.25rem; font-weight: 900; line-height: 1.2; }
+.sm-gauge:hover .cc-pop, .sm-gauge:focus-visible .cc-pop { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .cc-pop { transition: none; } }
+.cc-table.is-earning { min-width: 900px; }
+.cc-table.is-earning th { width: 14.28%; }
+.ea-more > summary { display: flex; align-items: center; gap: 8px; width: max-content; margin-left: auto; cursor: pointer; list-style: none; }
+.ea-more > summary::-webkit-details-marker { display: none; }
+.ea-more[open] > summary { margin-bottom: 14px; }
 
 /* ---- Guardian > Earning: a calculator (nothing is stored), one field under the other ---- */
 .ea { display: grid; grid-template-columns: repeat(2, minmax(0, 560px)); justify-content: start; align-items: stretch; align-content: center; gap: 24px; min-height: calc(100vh - 150px); }

@@ -203,7 +203,7 @@ def _kpi_cards(items: List[Dict[str, Any]], action: str) -> str:
 
 
 def _detail_top(icon: str, title: str, right: str, actions: str = "") -> str:
-    """The top of an opened index: just the points (and the Productivity Index's Pie chart / Rating buttons) at the right - the name of the index is already in the
+    """The top of an opened index: just the points (and the Time Utilization Index's Pie chart / Rating buttons) at the right - the name of the index is already in the
     breadcrumb of the top strip ("Set Goals > Earning Goals > Quality Index"), so it is not repeated here. The year / cycle are chosen on the main Set Goals / Direct
     Reports page, not again on every index."""
     bar = (f'<div class="ei-headbar is-row">{actions}<div class="ei-hb-col">{right}</div></div>' if actions else f'<div class="ei-headbar">{right}</div>')
@@ -255,7 +255,7 @@ def _ri_window(conn: Any, person: Any, cycle: Any, prog: Dict[str, Any], names: 
         </div>"""
 
 
-# ------------------------------------------------------------------ Productivity Index: glass calendar + timesheet rows + the pie chart window
+# ------------------------------------------------------------------ Time Utilization Index: glass calendar + timesheet rows + the pie chart window
 PI_CATS = (("Development", "code", "#2563eb", "#60a5fa"), ("POC", "flask", "#7c3aed", "#a78bfa"), ("Meeting", "users", "#d97706", "#fbbf24"),
            ("Upskilling", "grad_cap", "#059669", "#34d399"), ("Idle", "coffee", "#64748b", "#cbd5e1"))
 _PI_CAT = {c[0]: c for c in PI_CATS}
@@ -408,14 +408,15 @@ def _pi_sheet(conn: Any, person: Any, sel: _dt.date, t: _dt.date, can_edit: bool
 
 
 def _pi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, editable: bool, pi_date: str, pi_month: str, prog: Dict[str, Any]) -> str:
-    """The Productivity Index page: the glass calendar at the left (green = saved, orange = not filled), the day's timesheet at the right. The cosmonaut fills any
+    """The Time Utilization Index page: the glass calendar at the left (green = saved, orange = not filled), the day's timesheet at the right. The cosmonaut fills any
     day of the cycle in any order; the reporting manager sees every month and all of it, and rates each month 1-10 (the average is the index)."""
     s, e = ei._d(cycle.start_date), ei._d(cycle.end_date)
-    t = ei.effective_today(s, e, today)
+    now = ei._d(today)                                               # the real day: what is locked, and what is highlighted
+    t = ei.effective_today(s, e, today)                              # the day the page opens on
     summ = ei.pi_summary(conn, person.id, s, e)
     day_min = dict(summ["day_totals"])
     ratings = ei.pi_month_ratings(conn, cycle.id, person.id)
-    hi = t if ei.PI_LOCK_FUTURE_DAYS else e                         # the last day that can be opened
+    hi = max(s, min(now, e)) if ei.PI_LOCK_FUTURE_DAYS else e                         # the last day that can be opened
     try:
         sel = ei._d(pi_date) if pi_date else t
     except ValueError:
@@ -427,16 +428,16 @@ def _pi_window(conn: Any, person: Any, cycle: Any, today: str, viewer: str, edit
     except ValueError:
         mon = sel.replace(day=1)
     mon = min(max(mon, s.replace(day=1)), e.replace(day=1))
-    can_edit = viewer == "self" and editable
-    sheet = _pi_sheet(conn, person, sel, t, can_edit, viewer, day_min.get(sel.isoformat(), 0))
+    can_edit = viewer == "self" and editable and (not ei.PI_LOCK_FUTURE_DAYS or sel <= now)
+    sheet = _pi_sheet(conn, person, sel, now, can_edit, viewer, day_min.get(sel.isoformat(), 0))
     extra = ""
-    horizon = ei.pi_horizon(conn, person.id, s, e, t)
-    return (f'<div class="pi-page"><div class="pi-grid"><div class="pi-left">{_pi_calendar(sel, mon, s, e, t, day_min, horizon)}</div>'
+    horizon = ei.pi_horizon(conn, person.id, s, e, now)
+    return (f'<div class="pi-page"><div class="pi-grid"><div class="pi-left">{_pi_calendar(sel, mon, s, e, now, day_min, horizon)}</div>'
             f'<div class="pi-right">{sheet}{extra}</div></div></div>')
 
 
 def render_pi_ratings_modal(conn: Any, person: Any, cycle: Any, viewer: str = "self", editable: bool = False) -> str:
-    """The Rating window: a clean table with EVERY month of the cycle (days filled, hours logged, the rating) and the average that is the Productivity Index. The reporting
+    """The Rating window: a clean table with EVERY month of the cycle (days filled, hours logged, the rating) and the average that is the Time Utilization Index. The reporting
     manager (`viewer` = "manager", cycle running) picks a rating 1-10 for any month in a compact dropdown; NOTHING is saved until he presses Save ratings, which sends
     every changed month at once (`pi_rate_months`). The cosmonaut sees the same table, read only."""
     months = ei.cycle_months(cycle.start_date, cycle.end_date)
@@ -472,7 +473,7 @@ def render_pi_ratings_modal(conn: Any, person: Any, cycle: Any, viewer: str = "s
         foot = (f'<div class="pir-actions"><span class="pir-dirty" id="pir-dirty">Choose a rating for a month, then press Save ratings.</span>'
                 f'<button type="button" class="btn-metal pir-save" id="pir-save" disabled onclick="window.StarAppBridge.piRateSave(\'{escape(person.id)}\')">{get_icon("check", 15)}<span>Save ratings</span></button></div>')
     else:
-        foot = f'<p class="pir-foot">{get_icon("clock", 14)}<span>Your reporting manager rates every month from 1 to {ei.RATING_MAX}. The average of the rated months is your Productivity Index.</span></p>'
+        foot = f'<p class="pir-foot">{get_icon("clock", 14)}<span>Your reporting manager rates every month from 1 to {ei.RATING_MAX}. The average of the rated months is your Time Utilization Index.</span></p>'
     return f"""
     <div class="pir-wrap" id="pir-wrap">
         <div class="pir-sum">

@@ -141,7 +141,7 @@ def learning_plan(store: Any, user: Any, cycle_id: str) -> Dict[str, Any]:
             "other_target": nxt["learning"]["target"], "total": me["learning"]["target_total"], "set_total": me["learning"]["set_total"]}
 
 
-SAMPLE_MONTHS = ("May", "Jun", "Jul")          # the calendar months that get sample bars in demo mode
+SAMPLE_MONTHS = ("May", "Jun", "Jul")          # the calendar months that get sample bars when a caller asks for them (the app does not)
 
 
 SAMPLE_RANGE = (25, 95)            # the lowest and highest sample bar, so the chart shows lows, highs and averages instead of a wall of 100s

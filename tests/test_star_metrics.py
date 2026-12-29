@@ -126,9 +126,9 @@ class TestCandidateTableAndMetricsDialog(StarCase):
         self.g.handle_event("open_cycle_metrics_modal", "{}")
         self.g.render()
         h = self.g.last_rendered_regions["modalHtml"]
-        for part in ("Metrics", "B2&ndash;B3", "B4&ndash;B5", "65%", "30%", "5%", "40%", "10%", "70%", "20%", "30 points", "6.5 badges", "1 badge<", "Badge review completed", "Project review, badge earned"):
+        for part in ("Metrics", "B2&ndash;B3", "B4&ndash;B5", "65%", "30%", "5%", "40%", "10%", "70%", "20%", "Badge review completed", "Project review, badge earned"):
             self.assertIn(part, h)
-        for gone in ("Every cycle is worth", "0% of the target", "mt-legend", "sum to 100% per band"):
+        for gone in ("Every cycle is worth", "30 points", "6.5 badges", "&middot;", "0% of the target", "mt-legend", "sum to 100% per band"):
             self.assertNotIn(gone, h)                                                        # the dialog is just the table
 
     def test_only_the_guardian_can_open_it(self):

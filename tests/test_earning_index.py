@@ -1,4 +1,4 @@
-"""Earning indexes: BU Heads + weights (phase 1), Revenue Index (2), Quality Index (3), Productivity Index (4), the Earning rollup + Dashboard (5).
+"""Earning indexes: BU Heads + weights (phase 1), Revenue Index (2), Quality Index (3), Time Utilization Index (4), the Earning rollup + Dashboard (5).
 Run: python tests/run_tests.py test_earning_index.py"""
 import json
 import re
@@ -450,15 +450,10 @@ class TestPhase4ProductivityIndex(Base):
                 ok(d, rows)
         self.assertEqual(ok("2026-12-05", self.ROWS), 330)
         self.assertEqual(ok("2026-12-05", [{"category": "POC", "hours": "2,5", "note": "decimal comma"}]), 150)   # decimals are fine
-        self.assertEqual(ok("2026-12-20", self.ROWS), 330)                                   # a day after "today" is open too: the Productivity Index has no future lock
-        ei.PI_LOCK_FUTURE_DAYS = True                                                        # ... unless the switch is turned on again
-        try:
-            with self.assertRaises(ValueError):
-                ok("2026-12-21", self.ROWS)
-            self.assertEqual(ok("2026-12-05", self.ROWS), 330)
-        finally:
-            ei.PI_LOCK_FUTURE_DAYS = False
-        self.assertEqual(ok("2026-07-02", self.ROWS), 330)                                   # ANY day of the cycle can be filled (no 7-day limit)
+        with self.assertRaises(ValueError):                                                  # the calendar is real: no day after today
+            ok("2026-12-06", self.ROWS)
+        self.assertEqual(ok("2026-12-05", self.ROWS), 330)
+        self.assertEqual(ok("2026-07-02", self.ROWS), 330)                                   # any PAST day of the cycle can be filled (no 7-day limit)
         self.assertEqual(ok("2026-12-04", self.ROWS), 330)                                   # in any order
         conn.execute("DELETE FROM timesheet_entries WHERE cosmonaut_id = ?", (TANVI,))
         conn.commit()
@@ -471,9 +466,7 @@ class TestPhase4ProductivityIndex(Base):
         miss = ei.pi_missing_days(conn, who, "2026-12-01", "2026-12-31", "2026-12-04")           # Mon 1 .. Fri 4 Dec: only the 3rd is filled
         self.assertEqual([d.isoformat() for d in miss], ["2026-12-01", "2026-12-02", "2026-12-04"])
         self.assertEqual(ei.pi_entries(conn, who, "2026-12-01", "2026-12-31"), [("2026-12-03", "Development", 270), ("2026-12-03", "Meeting", 60)])
-        ei.pi_save_day(conn, cid, who, "2026-12-09", self.ROWS, cyc.start_date, cyc.end_date, "2026-12-04")      # filled AHEAD of "today" (no future lock) ...
-        miss2 = [d.isoformat() for d in ei.pi_missing_days(conn, who, "2026-12-01", "2026-12-31", "2026-12-04")]
-        self.assertEqual(miss2, ["2026-12-01", "2026-12-02", "2026-12-04", "2026-12-07", "2026-12-08"])      # ... the gap before it counts as "not filled"
+        self.assertEqual(ei.pi_missing_days(conn, who, "2026-12-07", "2026-12-31", "2026-12-04"), [])          # a cycle that has not started misses nothing
         conn.execute("DELETE FROM timesheet_entries WHERE cosmonaut_id = ?", (who,))
         conn.commit()
 
@@ -545,10 +538,8 @@ class TestPhase4ProductivityIndex(Base):
         self.assertIn("Save changes", h)
         self.assertIn(" disabled>", h.split('id="pi-rows"')[1].split("pi-foot")[0])        # the rows are locked until Edit
         self.assertIn("5.5 h", h)
-        c.handle_event("pi_select_date", json.dumps({"value": "2026-12-20"}))              # a day after today can be opened and filled too (no future lock)
-        h = _main(c)
-        self.assertIn("submitTimesheet('2026-12-20')", h)
-        self.assertIn("is-open", h)
+        c.handle_event("pi_select_date", json.dumps({"value": "2026-12-07"}))              # a day after today can be neither opened nor filled
+        self.assertNotIn("submitTimesheet('2026-12-07')", _main(c))
         c.handle_event("pi_select_date", json.dumps({"value": "2099-01-01"}))              # a day outside the cycle cannot
         self.assertNotIn("submitTimesheet('2099-01-01')", _main(c))
         c.handle_event("pi_select_month", json.dumps({"value": "2026-11"}))
@@ -734,7 +725,7 @@ class TestPhase5EarningRollup(Base):
         c.handle_event("nav_cosmonaut", "c_insights")
         c.handle_event("set_dashboard_view", "scope=earning")
         html = _main(c)
-        for needle in ("Revenue Index", "Quality Index", "Productivity Index", "RI target 1.9", "59.7"):
+        for needle in ("Revenue Index", "Quality Index", "Time Utilization Index", "RI target 1.9", "59.7"):
             self.assertIn(needle, html)
 
     def test_earning_tab_overall_bar_matches(self):

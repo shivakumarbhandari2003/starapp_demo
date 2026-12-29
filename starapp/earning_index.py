@@ -1,4 +1,4 @@
-"""Earning = three fixed indexes per band: Revenue Index (RI), Quality Index (QI) and Productivity Index (PI).
+"""Earning = three fixed indexes per band: Revenue Index (RI), Quality Index (QI) and Time Utilization Index (PI).
 
 Every band has ONE KPI per index (B1 has no RI), each worth a fixed share of the band's Earning weightage:
 
@@ -26,7 +26,7 @@ from starapp.models import current_iso_timestamp
 
 # ---------------------------------------------------------------- constants
 INDEX_KEYS = ("RI", "QI", "PI")
-INDEX_LABELS = {"RI": "Revenue Index", "QI": "Quality Index", "PI": "Productivity Index"}
+INDEX_LABELS = {"RI": "Revenue Index", "QI": "Quality Index", "PI": "Time Utilization Index"}
 INDEX_WEIGHTS: Dict[str, Dict[str, int]] = {
     "B1": {"RI": 0, "QI": 20, "PI": 10},
     "B2": {"RI": 20, "QI": 10, "PI": 10},
@@ -37,7 +37,7 @@ INDEX_WEIGHTS: Dict[str, Dict[str, int]] = {
 }
 RI_MIN, RI_MAX = 1.0, 2.0              # the RI value range for now (target and monthly values)
 RATING_MAX = 10
-PI_LOCK_FUTURE_DAYS = False            # Productivity Index only: False = every day of the cycle can be viewed and filled (the machine's date does not lock days); True = no future day
+PI_LOCK_FUTURE_DAYS = True             # Time Utilization Index follows the real calendar (IST): no day after today can be filled
 TS_CATEGORIES = ("Development", "POC", "Meeting", "Upskilling", "Idle")        # the kinds of work of the timesheet / pie chart
 TS_MAX_HOURS = 24                      # one day can hold at most 24 hours (all rows together)
 BU_HEAD_ROLE = "bu_head"
@@ -397,17 +397,16 @@ def fmt_hours(minutes: Any) -> str:
 
 
 def pi_save_day(conn: Any, cycle_id: str, cosmonaut_id: str, work_date: Any, rows: List[Dict[str, Any]], cycle_start: Any, cycle_end: Any, today: Any, force: bool = False) -> int:
-    """Saves the whole timesheet of one day (replaces the day's rows). Returns the day's total minutes. Any day of the cycle can be filled, in any order (with
-    PI_LOCK_FUTURE_DAYS on: up to today only). The monthly ratings never lock a timesheet. `force` skips the future-day check (demo data only)."""
+    """Saves the whole timesheet of one day (replaces the day's rows). Returns the day's total minutes. Any day of the cycle up to the real today can be filled, in any order
+    (PI_LOCK_FUTURE_DAYS off: every day of the cycle). The monthly ratings never lock a timesheet. `force` skips the future-day check (demo data only)."""
     try:
         day = _d(work_date)
     except (TypeError, ValueError):
         raise ValueError("Pick a valid date.")
     s, e = _d(cycle_start), _d(cycle_end)
-    t = effective_today(s, e, today)
     if not (s <= day <= e):
         raise ValueError("That date is outside the cycle.")
-    if not force and PI_LOCK_FUTURE_DAYS and day > t:
+    if not force and PI_LOCK_FUTURE_DAYS and day > _d(today):
         raise ValueError("A timesheet cannot be filled for a future day.")
     clean, total = [], 0
     for r in (rows or [])[:20]:
@@ -446,6 +445,8 @@ def pi_horizon(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any, t
     """The last day a missing timesheet is counted: today, or - when the cycle's days are open ahead of today (no future lock) - the last day that has a timesheet, so a
     working day left empty between filled days shows as "not filled"."""
     s, e = _d(cycle_start), _d(cycle_end)
+    if PI_LOCK_FUTURE_DAYS and _d(today) < s:
+        return s - _dt.timedelta(days=1)                          # the cycle has not started: no day is missing yet
     t = effective_today(s, e, today)
     if PI_LOCK_FUTURE_DAYS:
         return t
@@ -543,7 +544,7 @@ def pi_month_stats(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: An
 
 
 def pi_progress(ratings: Optional[Dict[int, Dict[str, Any]]], weight: int) -> Dict[str, Any]:
-    """The Productivity Index = the AVERAGE of the manager's monthly ratings (1-10, only the rated months count) out of 10, on the band's PI share. No rating yet: 0."""
+    """The Time Utilization Index = the AVERAGE of the manager's monthly ratings (1-10, only the rated months count) out of 10, on the band's PI share. No rating yet: 0."""
     vals = [int(r["rating"]) for r in (ratings or {}).values()]
     avg = (sum(vals) / len(vals)) if vals else None
     ratio = (avg / RATING_MAX) if avg is not None else 0.0

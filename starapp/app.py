@@ -158,6 +158,9 @@ class StarAppController:
         self.contrib_band: str = "all"                      # Guardian > Contribution: band filter, search and page size of the people table
         self.contrib_q: str = ""
         self.contrib_limit: int = 25
+        self.earn_band: str = "all"                         # Guardian > Earning: the same three for its table
+        self.earn_q: str = ""
+        self.earn_limit: int = 25
         self.reportee_q: str = ""                           # Direct Reports list: search text
         self.reportee_filter: str = "all"                   # ... "all" | "attention" (goals waiting for me)
         self.reportee_limit: int = 15                       # ... how many cards are shown ("Show more" adds 15)
@@ -835,7 +838,7 @@ class StarAppController:
 
     _GUARDIAN_ONLY_ACTIONS = frozenset({
         # the list of contribution goals cosmonauts can pick from is the Guardian's alone
-        "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
+        "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners",
         # the Guardian's final decision on a submission can be undone only by the Guardian
         "open_revoke_decision_confirm", "revoke_guardian_decision",
         # cycles & appraisals (salary / hike / promotion)
@@ -924,7 +927,7 @@ class StarAppController:
     _CYCLE_READONLY_SAFE_ACTIONS = {
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back", "go_forward", "crumb_to",
         "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "set_dashboard_view", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
-        "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors",
+        "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners",
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
         "toggle_goals_criteria", "open_rating_modal",
@@ -2434,7 +2437,7 @@ class StarAppController:
         elif action in self._GOAL_ACTIONS:
             self.execute_goal_action(action, payload)
 
-        elif action in ("save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors"):
+        elif action in ("save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners"):
             self.execute_contribution_catalog_action(action, payload)
 
         elif action == "nav_to_submit_badge":
@@ -5273,6 +5276,16 @@ if __name__ == "__main__":
                 payload = {}
         p = payload if isinstance(payload, dict) else {}
         raw_id = str(p.get("id", "") if isinstance(payload, dict) else (payload or "")).strip().strip('"')
+        if action == "set_earning_filter":
+            p = payload if isinstance(payload, dict) else {}
+            band = str(p.get("band", "all"))
+            self.earn_band = band if band in ("B1", "B2", "B3", "B4", "B5", "B6") else "all"
+            self.earn_q = " ".join(str(p.get("q", "")).split())[:60]
+            self.earn_limit = 25
+            return
+        if action == "show_more_earners":
+            self.earn_limit = min(self.earn_limit + 25, 1000)
+            return
         if action == "set_contribution_filter":
             band = str(p.get("band", "all")).strip().upper()
             self.contrib_band = band if band in ("B1", "B2", "B3", "B4", "B5", "B6") else "all"
@@ -6686,7 +6699,7 @@ if __name__ == "__main__":
             _pu = store.get_user_by_id(_owner) if _owner else None
             _pc = store.get_cycle((self.modal_payload or {}).get("cycle_id", "")) or store.get_cycle(store.get_active_cycle_id())
             if _me and _pu and _pc and (_owner == _me.id or earning_actions.manages(_me, _owner)):
-                title = "Productivity Index: time by work type" + ("" if _owner == _me.id else f" · {_pu.name}")
+                title = "Time Utilization Index: time by work type" + ("" if _owner == _me.id else f" · {_pu.name}")
                 body = render_pi_chart_modal(store.db.conn, _pu, _pc, self._today_ist_iso())
             else:
                 title = "Pie chart"
@@ -6698,7 +6711,7 @@ if __name__ == "__main__":
             _pu = store.get_user_by_id(_owner) if _owner else None
             _pc = store.get_cycle((self.modal_payload or {}).get("cycle_id", "")) or store.get_cycle(store.get_active_cycle_id())
             if _me and _pu and _pc and (_owner == _me.id or earning_actions.manages(_me, _owner)):
-                title = "Productivity Index: monthly ratings" + ("" if _owner == _me.id else f" · {_pu.name}")
+                title = "Time Utilization Index: monthly ratings" + ("" if _owner == _me.id else f" · {_pu.name}")
                 body = render_pi_ratings_modal(store.db.conn, _pu, _pc, "self" if _owner == _me.id else "manager",
                                                _pc.id == store.get_active_cycle_id() and getattr(_pc, "status", "") in ("active", "evaluating"))
             else:
@@ -7155,14 +7168,14 @@ if __name__ == "__main__":
 
             elif self.current_view == "g_earning":
                 page_title = "Earning — StarApp"
-                main_content_html = render_guardian_earning_page(store.get_all_cosmonauts(), selected_cycle_obj)
+                main_content_html = render_guardian_earning_page(store.get_all_cosmonauts(), selected_cycle_obj, store.db.conn, self._today_ist_iso(),
+                                                                  self.earn_band, self.earn_q, self.earn_limit)
 
             elif self.current_view == "g_contribution":
                 page_title = "Contribution — StarApp"
                 main_content_html = render_guardian_contribution_page(
                     store.get_contribution_overview(), self.contrib_band, self.contrib_q, self.contrib_limit,
-                    targets={b: w["contribution"] for b, w in store.get_kra_weightages().items()},
-                    criteria=list(dict.fromkeys(o["criteria"] for o in store.get_contribution_catalog(include_inactive=True))))
+                    targets={b: w["contribution"] for b, w in store.get_kra_weightages().items()})
 
             elif self.current_view == "g_contribution_saved":
                 page_title = "Saved Contributions — StarApp"
@@ -7533,7 +7546,7 @@ if __name__ == "__main__":
 
             elif self.current_view == "c_insights":
                 page_title = "Dashboard"
-                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user, self.dashboard_view["scope"], _demo_mode_enabled()), self.dashboard_view,
+                main_content_html = render_cosmonaut_insights(build_dashboard_data(self.current_user, self.dashboard_view["scope"]), self.dashboard_view,
                                                               render_year_cycle_picker(store.get_all_cycles(), store.get_effective_read_cycle_id(), with_chip=False, compact=True, year_caption="Year", icons=False))      # the ONLY place with the year / cycle dropdowns, on the scope switch's line; every cosmonaut page reads the cycle chosen here
 
             elif self.current_view == "c_reportees":

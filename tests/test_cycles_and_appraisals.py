@@ -287,7 +287,7 @@ class TestSixMonthCyclesAndAppraisals(unittest.TestCase):
         self.ctrl.handle_event("nav_guardian", "g_earning")
         self.assertNotIn("Switch Cycle", self.ctrl.render())                          # the old placeholder is gone; Earning is the calculator now
         self.ctrl.handle_event("nav_guardian", "g_contribution")
-        self.assertIn("Contributions taken", self.ctrl.render())                       # the people table is per selected cycle (no cycle banner any more)
+        self.assertIn("Required points", self.ctrl.render())                       # the people table is per selected cycle (no cycle banner any more)
         self.ctrl.handle_event("nav_guardian", "g_learning")
         lrn_html = self.ctrl.render()
         self.assertIn("Cycle 2 Global Filter", lrn_html)

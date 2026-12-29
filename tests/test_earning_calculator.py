@@ -62,7 +62,7 @@ class TestEarningCalculator(unittest.TestCase):
 
     def test_nothing_is_stored_and_no_server_action_is_involved(self):
         _c, h = _earning_page()
-        self.assertNotIn("dispatchAction", h.split('id="earning-calc"')[1])                                                # the calculation is client-side only
+        self.assertNotIn("dispatchAction", h.split('id="earning-calc"')[1].split("</details>")[0])                        # the calculation is client-side only
         before = {t: store.db.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("users", "cosmonaut_goals", "star_events", "activity_events", "notifications")}
         _earning_page()                                                                                                    # opening the page again writes nothing
         after = {t: store.db.conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in before}

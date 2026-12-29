@@ -112,22 +112,18 @@ class TestGuardianContributionRanking(unittest.TestCase):
         g.render()
         h = g.last_rendered_regions["mainContentHtml"]
         body = h.split("<tbody>")[1]
-        order = [body.index(n) for n in ("Ananya Iyer", "Aarav Sharma", "Diya Chatterjee")]
-        self.assertEqual(order, sorted(order))                                                      # inside a band: most points first
+        numbers = [int(n) for n in re.findall(r'class="cc-id">emp(\d+)<', body.split('class="cc-band">B2<')[0])]
+        self.assertEqual(numbers, sorted(numbers))                                                  # inside a band: by ID
         bands_in_order = re.findall(r'class="cc-band">(B\d)<', body)
         self.assertEqual(bands_in_order, sorted(bands_in_order))                                    # the table runs B1 -> B6
-        for part in ("Criteria points", "cc-cr", "Sales Enablement", "Cost Deduction", "Outcome Driven Capacity Enablement", 'cc-points">15<', 'cc-rank is-top">1<', 'cc-rank is-top">3<'):
-            self.assertIn(part, h, part)
-        self.assertIn("/ 5 points", h)                                                                # a B1's Contribution target
+        for part in ('<td class="cc-num">5</td>', '<td class="cc-num">15</td>', "15 / 5 points, 100%"):
+            self.assertIn(part, h, part)                                                             # a B1 needs 5 points
+        for gone in ("Criteria points", "Sales Enablement", "cc-cr", "cc-rank", "goals completed"):
+            self.assertNotIn(gone, h, gone)                                                          # no criteria split
         by_id = {r["id"]: r for r in rows}
         self.assertEqual([x["criteria"] for x in by_id["m_b1_1"]["selected"]], ["Outcome Driven Capacity Enablement"])      # only what Aarav picked
         self.assertEqual(len(by_id["m_b1_2"]["selected"]), 3)
         self.assertEqual(by_id["m_b1_4"]["selected"] if "m_b1_4" in by_id else [], [])                                         # nothing picked: no lines
-        self.assertIn("No contribution goals selected", h)
-        self.assertNotIn("goals completed", h)                                                       # no per-criteria goal counts, no bars
-        self.assertNotIn("cc-cr-bar", h)
-        self.assertIn("/ 8 points", h)                                                                # completed points / selected points
-        self.assertIn("+10 extra", h)                                                                # 15 points against the target of 5 reads 5 / 5 + 10 extra
         g.handle_event("set_contribution_filter", json.dumps({"band": "B1", "q": ""}))
         g.render()
         self.assertNotIn('class="cc-band">B2<', g.last_rendered_regions["mainContentHtml"])
@@ -297,7 +293,7 @@ class TestCosmonautDashboard(unittest.TestCase):
         c.render()
         h = c.last_rendered_regions["mainContentHtml"]
         self.assertIn("Quality Index: -", h)                                                          # a month without a rating is a gap, not a zero
-        self.assertIn("Productivity Index: 80 %", h)
+        self.assertIn("Time Utilization Index: 80 %", h)
 
     def test_the_badge_score_filter_keeps_only_its_outcome(self):
         from starapp.views_dashboard import _scores_chart

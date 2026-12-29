@@ -6,6 +6,7 @@ import datetime
 import logging
 from backend.app.database.connection import get_db_connection
 from backend.app.core.security import hash_password
+from starapp.database import USER_VERSION_DATA_RESET
 
 logger = logging.getLogger("starapp.migrations")
 
@@ -180,8 +181,9 @@ def apply_migrations():
                 pass
 
         # Backfill initial 6-month cycle if empty so all previously saved data belongs to cycle_1
+        reset = cur.execute("PRAGMA user_version;").fetchone()[0] == USER_VERSION_DATA_RESET      # the Guardian creates the first cycle
         cur.execute("SELECT COUNT(*) FROM performance_cycles;")
-        if cur.fetchone()[0] == 0:
+        if cur.fetchone()[0] == 0 and not reset:
             now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
             cur.execute("""
                 INSERT OR IGNORE INTO performance_cycles (
@@ -199,7 +201,8 @@ def apply_migrations():
 
         # Enroll existing active users in default_cid if missing
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        for u_row in cur.execute("SELECT id, primary_role, band, track_code, reporting_manager_id FROM users WHERE status = 'active'").fetchall():
+        users = cur.execute("SELECT id, primary_role, band, track_code, reporting_manager_id FROM users WHERE status = 'active'").fetchall() if active_row else []
+        for u_row in users:
             cur.execute("""
                 INSERT OR IGNORE INTO cycle_enrollments (
                     id, cycle_id, user_id, cycle_role, band_code, track_code, base_salary, reporting_manager_id, status, enrolled_at
