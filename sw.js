@@ -6,21 +6,21 @@
  * 3. StarApp JavaScript bridge and Python bundle
  */
 
-const CACHE_NAME = "starapp-runtime-cache-v334";
+const CACHE_NAME = "starapp-runtime-cache-v341";
 const PYODIDE_CACHE_NAME = "starapp-pyodide-v0.26.2";
 
 // Static core assets to pre-cache on service worker install
 const CORE_STATIC_ASSETS = [
   "./",
   "./index.html",
-  "./css/design_tokens.css?v=254",
-  "./css/liquid_glass.css?v=254",
-  "./css/layout.css?v=254",
+  "./css/design_tokens.css?v=261",
+  "./css/liquid_glass.css?v=261",
+  "./css/layout.css?v=261",
   "./css/components.css?v=424",
-  "./css/responsive.css?v=254",
-  "./js/api.js?v=254",
-  "./js/bridge.js?v=259",
-  "./js/starapp_bundle.js?v=254"
+  "./css/responsive.css?v=261",
+  "./js/api.js?v=261",
+  "./js/bridge.js?v=261",
+  "./js/starapp_bundle.js?v=261"
 ];
 
 // Install: Cache local static assets

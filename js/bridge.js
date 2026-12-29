@@ -3298,10 +3298,21 @@
     return { mode: mode ? mode[1] : "", key: route ? JSON.parse('"' + route[1] + '"') : "" };
   };
 
+  // A floor under the signed-in home page: the browser's Back cannot step from it to the login page (or out of the app).
+  const enter = (key) => {
+    nav.idx = 0; nav.max = 0; nav.key = key;
+    history.replaceState({ starapp: 1, floor: true }, "");
+    history.pushState(stamp(0, key), "");
+  };
+
   function onRendered(p) {
     const key = p.mode === "login" ? "login" : p.key;
     if (!key) return;
-    if (!nav.ready) { history.replaceState(stamp(0, key), ""); nav.ready = true; nav.key = key; return; }
+    if (!nav.ready) {
+      nav.ready = true;
+      if (key !== "login") enter(key); else { history.replaceState(stamp(0, key), ""); nav.key = key; }
+      return;
+    }
     if (nav.want) {                                           // this render answers a browser Back / Forward
       const w = nav.want;
       nav.want = null;
@@ -3310,7 +3321,8 @@
       nav.idx = w.idx; nav.key = key; history.replaceState(stamp(nav.idx, key), ""); return;      // it went somewhere else: this entry now says so
     }
     if (key === nav.key) return;
-    if (key === "login" || nav.key === "login") { history.replaceState(stamp(nav.idx, key), ""); nav.key = key; return; }
+    if (nav.key === "login") { enter(key); return; }
+    if (key === "login") { history.replaceState(stamp(nav.idx, key), ""); nav.key = key; return; }
     nav.idx += 1;
     nav.max = nav.idx;                                         // a new page ends the "forward" trail
     history.pushState(stamp(nav.idx, key), "");
@@ -3332,6 +3344,7 @@
   window.addEventListener("popstate", (e) => {
     if (nav.undoing) { nav.undoing = false; return; }
     const s = e.state;
+    if (s && s.floor && nav.ready && nav.key !== "login") { history.pushState(stamp(0, nav.key), ""); nav.idx = 0; nav.max = 0; return; }
     if (!nav.ready || !s || !s.starapp || s.idx === nav.idx) return;                // not one of ours (the page before the app): let the browser go
     nav.want = { idx: s.idx, key: s.key };
     rawDispatch(s.idx < nav.idx ? "go_back" : "go_forward", "{}");

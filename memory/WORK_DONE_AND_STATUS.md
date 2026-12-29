@@ -476,3 +476,7 @@ Format: **date · area · previous logic · new logic · reason** (add a longer 
 | 2026-12-29 | Page refresh | After a server restart / reload the page came back on its first tab | Open tab, index, month and reportee are part of the signed session snapshot | Owner request |
 | 2026-12-29 | Quality Index View button | Pale border | Black 2px border (cache v=254) | Owner request |
 | 2026-12-29 | Dashboard QI trend; ER page | Chart still paired two QI periods per month; new qi tables missing from the ER page | One QI rating per month; ER page regenerated | Pre-push check |
+| 2026-12-29 | Cycle labels; login greeting | Active pill navy, ended cycle 'Archived', edit popup 'Running'; plain welcome | Green 'Active', red 'Ended', popup 'Active'; time-of-day greeting for every user (cache v=255) | Owner request |
+| 2026-12-29 | New Cycle window; Back on home | Stacked, mixed sizes; admin home had Back and browser Back reached login | H1 / H2 side by side with one type scale; no Back on home pages, history floor (cache v=256) | Owner request |
+| 2026-12-29 | New / Edit Cycle text | Help lines, cycle code, 'First day' / 'Ratings open' pair | Calendar with the window shown under it; help lines removed (cache v=259) | Owner request |
+| 2026-12-29 | Admin Learning sidebar | Hidden on the band-selection page | Main sidebar (Choose Cycle, Learning, Earning, Contribution) stays, Learning highlighted (cache v=260) | Owner request |

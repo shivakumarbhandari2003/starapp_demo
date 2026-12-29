@@ -52,12 +52,15 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertTrue(0 < p_cyc < p_lrn < p_ern < p_cnt, "Portal pillars must be: Choose Cycle, Learning, Earning, Contribution")
         self.assertNotIn('data-nav-id="g_create_badge"', pillar_html)
 
-        # 2. Entering Learning shows all Band cards + exact ordered Learning sidebar
+        # 2. Entering Learning shows all Band cards beside the main sidebar; inside a band comes the ordered Learning sidebar
         self.ctrl.handle_event("nav_guardian", "g_learning")
         html = self.ctrl.render()
         for b in ["B1", "B2", "B3", "B4", "B5", "B6"]:
             self.assertIn(f"Band {b}", html)
+        self.assertIn('data-nav-id="g_cycles"', html)
 
+        self.ctrl.handle_event("select_create_badge_band", "B1")
+        html = self.ctrl.render()
         cb_idx = html.find('data-nav-id="g_create_badge"')
         ba_idx = html.find('data-nav-id="g_badge_approval"')
         mp_idx = html.find('data-nav-id="g_mapping"')
@@ -86,12 +89,12 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
         self.assertIn("Contributions taken", contrib_html)
 
     def test_band_selection_view(self):
-        """Verify navigating to g_create_badge without a selected band hides sidebar and renders 6 band cards."""
+        """Verify navigating to g_create_badge without a selected band keeps the main sidebar and renders 6 band cards."""
         self.ctrl.handle_event("nav_guardian", "g_create_badge")
         self.assertEqual(self.ctrl.current_view, "g_create_badge")
         html = self.ctrl.render()
 
-        self.assertIn("band-selection-hidden", html)
+        self.assertIn('data-pillar-mode="pillars"', html)
         self.assertIn("Select Band Workspace", html)
         self.assertNotIn("Global Filter:", html)
         self.assertNotIn("Learning Pillar", html)
@@ -101,10 +104,10 @@ class TestBadgeCreationAndApproval(unittest.TestCase):
             self.assertIn(f"Band {b}", html)
             self.assertIn(f"select_create_badge_band', '{b}'", html)
 
-        # Entering a band restores the sidebar cleanly
+        # Entering a band shows the Learning sidebar
         self.ctrl.handle_event("select_create_badge_band", "B1")
         inside_html = self.ctrl.render()
-        self.assertNotIn("band-selection-hidden", inside_html)
+        self.assertIn('data-pillar-mode="learning"', inside_html)
 
     def test_band_specific_create_badge_workspace_and_4_cards(self):
         """Verify selecting a band renders 4 selection cards and structured JSON prompt editor."""

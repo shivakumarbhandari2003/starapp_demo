@@ -83,7 +83,6 @@ def render_guardian_sidebar(
     pending_extensions_count: int,
     pending_badge_approvals_count: int = 0,
     active_band: Optional[str] = None,
-    hidden: bool = False,
     selected_cycle: Optional[Any] = None,
     bu_mode: bool = False
 ) -> str:
@@ -96,7 +95,9 @@ def render_guardian_sidebar(
         except Exception:
             selected_cycle = None
 
-    is_pillar_home = bu_mode or active_view in ("g_cycles", "g_earning", "g_contribution", "g_contribution_saved", "g_profile", "b_ri")
+    if active_view == "g_create_badge" and not active_band:
+        active_view = "g_learning"                 # choosing a band is still the Learning pillar: the main sidebar stays
+    is_pillar_home = bu_mode or active_view in ("g_cycles", "g_learning", "g_earning", "g_contribution", "g_contribution_saved", "g_profile", "b_ri")
 
     if is_pillar_home:
         nav_items = [
@@ -201,10 +202,9 @@ def render_guardian_sidebar(
     )
     profile_footer_html = render_sidebar_actions_footer(current_user, "nav_guardian", "g_profile", active_view)
 
-    sidebar_hidden_attr = ' class="app-sidebar band-selection-hidden" style="display:none !important;" aria-hidden="true"' if hidden else ' class="app-sidebar"'
     cycle_pill_html = ""
 
-    back_to_pillars_html = "" if (is_pillar_home or hidden) else """
+    back_to_pillars_html = "" if is_pillar_home else """
         <li class="nav-item" style="margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid rgba(157,183,213,0.35);">
             <a class="nav-link" data-nav-id="g_learning" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_learning')" style="color:var(--frost-navy); font-weight:800;">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -214,20 +214,20 @@ def render_guardian_sidebar(
     """
 
     # Top-left of the sidebar: only the band this workspace belongs to (no brand, portal name or role pill).
-    show_band = bool(active_band) and not is_pillar_home and not hidden
+    show_band = bool(active_band) and not is_pillar_home
     band_chip_html = (
         f'<span class="sidebar-band-chip" title="Band {escape(active_band)}">{escape(active_band)}</span>'
         if show_band else ""
     )
     header_cls = "sidebar-header" if show_band else "sidebar-header is-empty"
 
-    brand_html = ("" if hidden or not is_pillar_home else   # the brand belongs to the first sidebar (Learning / Earning / Contribution) only
+    brand_html = ("" if not is_pillar_home else   # the brand belongs to the first sidebar (Learning / Earning / Contribution) only
                   '<div class="sidebar-brand" aria-label="StarApp 2.0"><span class="sidebar-brand-ico"><svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor" aria-hidden="true">'
                   '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></svg></span>'
                   '<span class="sidebar-brand-name">StarApp 2.0</span></div>')
 
     return f"""
-    <aside id="starapp-shell-sidebar"{sidebar_hidden_attr} data-portal-role="guardian" data-user-id="{escape(current_user.id)}" data-pillar-mode="{'pillars' if is_pillar_home else 'learning'}">
+    <aside id="starapp-shell-sidebar" class="app-sidebar" data-portal-role="guardian" data-user-id="{escape(current_user.id)}" data-pillar-mode="{'pillars' if is_pillar_home else 'learning'}">
         {brand_html}
         <div class="{header_cls}">
             {band_chip_html}
@@ -5636,11 +5636,11 @@ def render_guardian_cycles_view(
 
     # Status pill for hero heading
     if c_status == "active":
-        hero_status_pill = '<span class="status-pill status-active" style="font-size:0.78125rem; padding:4px 12px;">Active</span>'
+        hero_status_pill = '<span class="cy-pill-active is-hero">Active</span>'
     elif c_status == "evaluating":
         hero_status_pill = '<span class="status-pill status-pending" style="font-size:0.78125rem; padding:4px 12px;">Evaluating</span>'
     else:
-        hero_status_pill = '<span style="display:inline-flex; align-items:center; gap:6px; padding:4px 12px; border-radius:999px; font-size:0.78125rem; font-weight:700; background:rgba(157,183,213,0.28); color:var(--frost-navy); border:1px solid rgba(7,22,41,0.25);">Archived</span>'
+        hero_status_pill = '<span class="cy-pill-ended is-hero">Ended</span>'
 
     # Apply the band filter and the name search
     needle = " ".join((query or "").lower().split())
@@ -5690,13 +5690,13 @@ def render_guardian_cycles_view(
         is_sel = (cyc.id == c_id)
         item_cls = "cycle-item is-selected" if is_sel else "cycle-item"
         if cyc_status == "active":
-            st_pill = '<span class="status-pill status-active" style="font-size:0.6875rem; padding:2px 9px;">Active</span>'
+            st_pill = '<span class="cy-pill-active">Active</span>'
         elif cyc_status == "evaluating":
             st_pill = '<span class="status-pill status-pending" style="font-size:0.6875rem; padding:2px 9px;">Evaluating</span>'
         elif cyc_status == "upcoming":
             st_pill = '<span class="cy-pill-upcoming">Not started</span>'
         else:
-            st_pill = '<span style="font-size:0.6875rem; font-weight:700; color:var(--frost-navy); background:rgba(157,183,213,0.28); padding:2px 9px; border-radius:999px;">Archived</span>'
+            st_pill = '<span class="cy-pill-ended">Ended</span>'
 
         cyc_window = f"H{cycle_slot(getattr(cyc, 'start_date', ''))} \u00b7 " + _fmt_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
         if cyc_status == "upcoming":
@@ -5739,7 +5739,7 @@ def render_guardian_cycles_view(
         <div class="cycle-switcher-tabs" role="tablist" aria-label="Filter Cycles by Status">
             <button type="button" class="cycle-tab-btn is-active" onclick="window.StarAppBridge.filterCycleCards('all', this)">All</button>
             <button type="button" class="cycle-tab-btn" onclick="window.StarAppBridge.filterCycleCards('active', this)">Active</button>
-            <button type="button" class="cycle-tab-btn" onclick="window.StarAppBridge.filterCycleCards('closed', this)">Archived</button>
+            <button type="button" class="cycle-tab-btn" onclick="window.StarAppBridge.filterCycleCards('closed', this)">Ended</button>
         </div>
         """
 
@@ -5891,22 +5891,16 @@ def _cy_date_field(field_id: str, value: str, extra: str = "") -> str:
             f'<span class="gd-label">{escape(_fmt_nice_date(value))}</span>{get_icon("calendar", 16)}</button></span>')
 
 
-def _cy_window_field(prefix: str, rating_start: str, split: bool = False) -> str:
+def _cy_window_field(prefix: str, rating_start: str) -> str:
     """The 7-day rating window: ONE date (its first day); the calendar only offers days that keep the whole window inside the cycle (start .. end - 6 days).
-    `split` (Edit Cycle): "First day" and the resulting window as two aligned fields with one line of help below."""
+    The resulting window is shown under it."""
     span = RATING_WINDOW_DAYS - 1
     extra = (f'data-gd-min="{prefix}-start" data-gd-max="{prefix}-end" data-gd-max-offset="{span}" '
              f'data-gd-span="{span}" data-gd-span-out="{prefix}-rating-range"')
     re_ = rating_window_end(rating_start)
     rng = f"{_fmt_nice_date(rating_start)} – {_fmt_nice_date(re_)}" if rating_start and re_ else ""
-    if split:
-        return (f'<div class="cye-row"><div class="liquid-form-group"><span class="liquid-form-label">First day</span>{_cy_date_field(prefix + "-rating", rating_start, extra)}</div>'
-                f'<div class="liquid-form-group"><span class="liquid-form-label">Ratings open</span>'
-                f'<span id="{prefix}-rating-range" class="cye-range">{escape(rng)}</span></div></div>'
-                f'<small class="cye-help">Self and reporting-manager ratings open only on these days, and the window must stay inside the cycle.</small>')
-    return (f'<div class="liquid-form-group"><span class="liquid-form-label">Rating window ({RATING_WINDOW_DAYS} days): first day</span>'
-            f'{_cy_date_field(prefix + "-rating", rating_start, extra)}'
-            f'<span id="{prefix}-rating-range" class="cy-window-range" style="margin-left:12px; font-weight:700; color:var(--frost-navy);">{escape(rng)}</span></div>')
+    return (f'<div class="cy-window">{_cy_date_field(prefix + "-rating", rating_start, extra)}'
+            f'<span id="{prefix}-rating-range" class="cye-range">{escape(rng)}</span></div>')
 
 
 def _cy_default_window(start_iso: str, end_iso: str) -> str:
@@ -5946,7 +5940,8 @@ def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional
         return f"""
         <section class="cy-half" aria-label="H{n}">
             <h4 class="cy-half-h"><b>H{n}</b><span>{first_m} to {last_m}</span></h4>
-            <div class="cy-new-row">
+            <h5 class="cy-sub">{get_icon("calendar", 15)}<span>Cycle dates</span></h5>
+            <div class="cye-row">
                 <div class="liquid-form-group">
                     <span class="liquid-form-label">Start date</span>
                     {_cy_date_field(f"new-h{n}-start", start, f'data-gd-pair="new-h{n}-end"')}
@@ -5956,25 +5951,23 @@ def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional
                     {_cy_date_field(f"new-h{n}-end", end, f'data-gd-min="new-h{n}-start"')}
                 </div>
             </div>
-            <div class="cy-new-row">
-                {_cy_window_field(f"new-h{n}", _cy_default_window(start, end))}
-            </div>
+            <h5 class="cy-sub">{get_icon("star", 15)}<span>Rating window ({RATING_WINDOW_DAYS} days)</span></h5>
+            {_cy_window_field(f"new-h{n}", _cy_default_window(start, end))}
         </section>"""
 
     val = lambda i: f"document.getElementById('{i}').value"
     payload = ("{year:document.getElementById('new-cycle-year').value, " + ", ".join(
         f"h{n}_start:{val(f'new-h{n}-start')}, h{n}_end:{val(f'new-h{n}-end')}, h{n}_rating:{val(f'new-h{n}-rating')}" for n in (1, 2)) + "}")
     return f"""
-    <form class="cy-new" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('save_cycle_year', JSON.stringify({payload}));">
-        <div class="cy-new-row">
-            <div class="liquid-form-group cy-new-name">
-                <label class="liquid-form-label" for="new-cycle-year">Performance year</label>
-                <span class="liquid-select-wrapper"><select id="new-cycle-year" class="liquid-glass-control liquid-glass-select" onchange="window.StarAppBridge.dispatchAction('pick_cycle_year', this.value)">{options}</select></span>
-            </div>
+    <form class="cy-new cy-year" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('save_cycle_year', JSON.stringify({payload}));">
+        <div class="liquid-form-group cy-year-pick">
+            <label class="liquid-form-label" for="new-cycle-year">Performance year</label>
+            <span class="liquid-select-wrapper"><select id="new-cycle-year" class="liquid-glass-control liquid-glass-select" onchange="window.StarAppBridge.dispatchAction('pick_cycle_year', this.value)">{options}</select></span>
         </div>
+        <div class="cy-halves">
         {half(1, h1s, h1e)}
         {half(2, h2s, h2e)}
-        <p class="cy-new-note">The year holds two cycles: <b>{escape(year)} &middot; H1</b> and <b>{escape(year)} &middot; H2</b>. Self rating and reporting-manager rating (Learning, Earning, Contribution, 1 to 5) open only on the {RATING_WINDOW_DAYS} days chosen for each half, inside it. Each cycle closes by itself after its end date. Saving does not start a cycle: start H1, and later H2, from the cycles page.</p>
+        </div>
         <div class="cy-new-foot">
             <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
             <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save year</span></button>
@@ -5985,7 +5978,7 @@ def render_create_cycle_modal(existing_cycles: List[Any], active_cycle: Optional
 
 def render_edit_cycle_modal(cyc: Any) -> str:
     """Guardian edit of a cycle that is not closed: change (extend) the end date and move the rating window (always inside the cycle). The start date can
-    change only while the cycle has not started. Laid out as: the cycle (name, id, state), its dates, its rating window, one reminder, the buttons."""
+    change only while the cycle has not started. Laid out as: the cycle (name, state), its dates, its rating window, the buttons."""
     status = (getattr(cyc, "status", "") or "")
     upcoming = status == "upcoming"
     start_iso = str(cyc.start_date)[:10]
@@ -5993,17 +5986,15 @@ def render_edit_cycle_modal(cyc: Any) -> str:
     rating = str(getattr(cyc, "rating_start", "") or "") or _cy_default_window(start_iso, end_iso)
     if upcoming:
         start_html = _cy_date_field("edit-cycle-start", start_iso, 'data-gd-pair="edit-cycle-end"')
-        start_help = "You can still move the start while the cycle has not started."
     else:
         start_html = (f'<input type="hidden" id="edit-cycle-start" value="{escape(start_iso)}">'
-                      f'<span class="cye-locked">{get_icon("lock", 15)}<span>{escape(_fmt_nice_date(start_iso))}</span></span>')
-        start_help = "Fixed once the cycle has started."
-    state_lbl, state_cls = ("Not started", "is-upcoming") if upcoming else ("Running", "is-running")
+                      f'<span class="cye-locked" title="Fixed once the cycle has started">{get_icon("lock", 15)}<span>{escape(_fmt_nice_date(start_iso))}</span></span>')
+    state_lbl, state_cls = ("Not started", "is-upcoming") if upcoming else ("Active", "is-running")
     return f"""
     <form class="cy-new cye" onsubmit="event.preventDefault(); window.StarAppBridge.dispatchAction('update_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}', start_date:document.getElementById('edit-cycle-start').value, end_date:document.getElementById('edit-cycle-end').value, rating_start:document.getElementById('edit-cycle-rating').value}}));">
         <div class="cye-head">
             <span class="cye-ico">{get_icon("calendar", 20)}</span>
-            <div class="cye-id"><b>{escape(cyc.name)}</b><span>{escape(cyc.code)}</span></div>
+            <div class="cye-id"><b>{escape(cyc.name)}</b></div>
             <span class="cye-state {state_cls}">{state_lbl}</span>
         </div>
         <section class="cye-sec" aria-label="Cycle dates">
@@ -6012,20 +6003,17 @@ def render_edit_cycle_modal(cyc: Any) -> str:
                 <div class="liquid-form-group">
                     <span class="liquid-form-label">Start date</span>
                     {start_html}
-                    <small class="cye-help">{start_help}</small>
                 </div>
                 <div class="liquid-form-group">
                     <span class="liquid-form-label">End date</span>
                     {_cy_date_field("edit-cycle-end", end_iso, 'data-gd-min="edit-cycle-start"')}
-                    <small class="cye-help">The cycle closes by itself the day after this date: extend it here before then.</small>
                 </div>
             </div>
         </section>
         <section class="cye-sec" aria-label="Rating window">
             <h4 class="cye-h">{get_icon("star", 16)}<span>Rating window</span><em>{RATING_WINDOW_DAYS} days</em></h4>
-            {_cy_window_field("edit-cycle", rating, split=True)}
+            {_cy_window_field("edit-cycle", rating)}
         </section>
-        <p class="cye-notice">{get_icon("bell", 15)}<span>Everybody in the cycle is told about a change.</span></p>
         <div class="cy-new-foot">
             <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
             <button type="submit" class="btn-metal cy-save">{get_icon("check", 15)}<span>Save changes</span></button>
@@ -6085,7 +6073,7 @@ def render_cycle_end_confirm_modal(cycle: Any, members: int, badges_earned: int,
             <li><b>{badges_earned}</b> badge{"s" if badges_earned != 1 else ""} earned in this cycle stay on record.</li>
             <li>Badges, reviews, goals and points of this cycle stay in its history and can still be viewed.</li>
         </ul>
-        <p class="cy-warn-text">The cycle becomes <b>Archived</b> and read-only, and each person is notified of their result. Afterwards use <b>New Cycle</b> to create the next one.</p>
+        <p class="cy-warn-text">The cycle becomes <b>Ended</b> and read-only, and each person is notified of their result. Afterwards use <b>New Cycle</b> to create the next one.</p>
         <div class="cy-new-foot">
             <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')">Cancel</button>
             <button type="button" class="btn-metal cy-save" onclick="window.StarAppBridge.dispatchAction('finalize_and_close_cycle', JSON.stringify({{cycle_id:'{escape(cycle.id)}'}}))">{get_icon("check", 15)}<span>Save cycle</span></button>

@@ -4431,10 +4431,20 @@
 .cycle-year-pick > span:first-child { white-space: nowrap; }
 .cycle-year-pick { display: inline-flex; flex-direction: row; align-items: center; gap: 10px; margin-left: auto; flex-shrink: 0; font-size: 0.78125rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.45px; color: var(--frost-navy); }
 .cycle-year-pick .liquid-select-wrapper { min-width: 170px; text-transform: none; letter-spacing: 0; }
-.cy-half { margin: 0 0 14px; padding: 12px 14px 2px; border-radius: var(--radius-md); background: #f3f8fe; border: 1px solid rgba(157, 183, 213, 0.6); }
-.cy-half-h { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; font-size: 0.9375rem; color: #0f2747; }
-.cy-half-h b { font-weight: 800; }
-.cy-half-h span { font-size: 0.8125rem; font-weight: 700; color: #3f5878; }
+.modal-backdrop > div:has(.cy-year) { width: min(860px, 94vw); max-width: min(860px, 94vw); }
+.cy-year-pick { margin: 0; }
+.cy-halves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.cy-half { display: grid; gap: var(--space-3); align-content: start; margin: 0; padding: var(--space-4); border-radius: var(--radius-md); background: #f3f8fe; border: 1px solid rgba(157, 183, 213, 0.6); }
+.cy-half-h { display: flex; align-items: baseline; gap: var(--space-3); margin: 0; padding-bottom: var(--space-2); border-bottom: 1px solid var(--icy-steel-50); color: #0f2747; }
+.cy-half-h b { font-size: var(--type-section-title); font-weight: 800; }
+.cy-half-h span { font-size: var(--type-body); font-weight: 700; color: #3f5878; }
+.cy-sub { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; font-size: var(--type-body); font-weight: 800; color: #0f2747; }
+.cy-year .liquid-form-label { font-size: var(--type-caption); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #3f5878; }
+.cy-year .cy-date-btn, .cy-year .cye-range { height: 42px; font-size: var(--type-body); font-weight: 700; }
+.cy-window { display: grid; gap: var(--space-2); }
+.cy-window .cye-range { justify-content: center; min-width: 0; }
+.cy-year ul.cy-new-note { display: grid; gap: 4px; padding-left: 18px; font-size: var(--type-caption); opacity: 1; color: #3f5878; }
+@media (max-width: 760px) { .cy-halves { grid-template-columns: minmax(0, 1fr); } }
 
 .cycle-grid::-webkit-scrollbar {
   width: 5px;
@@ -10481,11 +10491,14 @@ textarea,
 .cye-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .cye-row .liquid-form-group { margin: 0; min-width: 0; display: grid; gap: 6px; align-content: start; }
 .cye .gd-field { display: flex; width: 100%; }
-.cye-help { font-size: 0.78125rem; font-weight: 600; line-height: 1.4; color: #3f5878; }
 .cye-locked { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border-radius: 12px; font-size: 1rem; font-weight: 700; color: #0f2747; background: #eaf2fc; border: 1px solid rgba(157, 183, 213, 0.7); }
 .cye-range { display: flex; align-items: center; height: 42px; padding: 0 14px; border-radius: 12px; font-size: 1rem; font-weight: 800; color: #17345c; background: #dbeafe; border: 1px solid rgba(23, 52, 92, 0.18); white-space: nowrap; }
-.cye-notice { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.8125rem; font-weight: 700; color: #3f5878; }
 @media (max-width: 560px) { .cye-row { grid-template-columns: minmax(0, 1fr); } .cye-range { white-space: normal; height: auto; min-height: 42px; padding: 8px 14px; } }
+.cy-pill-active, .cy-pill-ended { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; padding: 2px 9px; border-radius: 999px; font-size: 0.6875rem; font-weight: 800; }
+.cy-pill-active::before, .cy-pill-ended::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cy-pill-active { color: #065f46; background: #d1fae5; border: 1px solid #34d399; }
+.cy-pill-ended { color: #991b1b; background: #fee2e2; border: 1px solid #f87171; }
+.cy-pill-active.is-hero, .cy-pill-ended.is-hero { padding: 4px 12px; font-size: 0.78125rem; }
 .cy-pill-upcoming { font-size: 0.6875rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; }
 .cy-start-btn { height: 28px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 800; }
 .cy-warn { display: grid; gap: 14px; }

@@ -266,7 +266,7 @@ class TestEndCycle(CycleCase):
         self.assertNotIn("Set Active", h)
         self.assertNotIn("Set as active cycle", h)
         self.assertIn(store.get_cycle(cid).name, h)
-        self.assertIn("Archived", h)
+        self.assertIn(">Ended<", h)
 
     def test_the_rest_route_also_refuses_an_ended_cycle(self):
         from starapp.cycles import activate_cycle

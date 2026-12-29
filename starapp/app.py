@@ -23,7 +23,7 @@ from starapp.cycles import (
     finalize_and_close_cycle, create_new_six_month_cycle, activate_cycle, schedule_cycle, schedule_cycle_year, cycles_still_running, compute_star_metrics,
     close_overdue_cycles, update_cycle_dates
 )
-from starapp.clock import today_ist_iso
+from starapp.clock import IST, today_ist_iso
 from starapp import earning_actions, earning_index
 from starapp.views_qi import render_qi_form
 from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, render_pi_chart_modal, render_pi_ratings_modal, uses_indexes, index_points
@@ -128,6 +128,13 @@ def _demo_mode_enabled() -> bool:
         return _os.environ.get("STARAPP_DEMO_MODE", "true").strip().lower() in ("true", "1", "yes", "on")
     except Exception:
         return True
+
+
+def _login_greeting(name: str) -> str:
+    """The warm welcome every user gets on signing in, by the time of day in IST."""
+    hour = datetime.datetime.now(IST).hour
+    part = "morning" if hour < 12 else ("afternoon" if hour < 17 else "evening")
+    return f"Good {part}! Welcome back, {name}. Wishing you a wonderful day."
 
 
 class StarAppController:
@@ -1139,7 +1146,7 @@ class StarAppController:
                 else:
                     self.current_view = self.COSMONAUT_HOME_VIEW
                     self.cosmonaut_badges_tab = "badges"
-                self.set_flash(f"Welcome back, {user.name}!", "success")
+                self.set_flash(_login_greeting(user.name), "success")
             else:
                 self.current_user = None
                 self.current_view = "login"
@@ -1168,7 +1175,7 @@ class StarAppController:
                 else:
                     self.current_view = self.COSMONAUT_HOME_VIEW
                     self.cosmonaut_badges_tab = "badges"
-                self.set_flash(f"Logged in as {user.name} ({', '.join(user_roles).replace('_', ' ').title()})", "success")
+                self.set_flash(_login_greeting(user.name), "success")
 
         # --- Create Badge & Reviewer Approval Workflow ---
         elif action == "select_create_badge_band":
@@ -7085,10 +7092,6 @@ if __name__ == "__main__":
         selected_cycle_obj = store.get_cycle(effective_cid)
 
         if is_guardian_view:
-            hide_sidebar = (
-                self.current_view == "g_learning"
-                or (self.current_view == "g_create_badge" and not self.create_badge_band)
-            )
             pending_reviews = len([s for s in all_subs if s.status == "pending"])
             pending_exts = len([e for e in store.get_all_extensions() if e.status == "pending"])
             pending_badge_approvals = len(store.get_pending_badge_approvals(
@@ -7111,7 +7114,6 @@ if __name__ == "__main__":
                 pending_exts,
                 pending_badge_approvals,
                 active_band=self.create_badge_band,
-                hidden=hide_sidebar,
                 selected_cycle=selected_cycle_obj,
                 bu_mode=self._is_bu_head_user()
             )
@@ -7654,7 +7656,7 @@ if __name__ == "__main__":
         if not is_guardian_view:
             crumbs = [(cosmonaut_terms(label), act) for label, act in crumbs]
         strip_mid_html = self._strip_points or strip_mid_html
-        topbar_html = render_global_back_bar(strip_title, crumbs, strip_mid_html, show_back=self.current_view != self.COSMONAUT_HOME_VIEW)
+        topbar_html = render_global_back_bar(strip_title, crumbs, strip_mid_html, show_back=self.current_view not in (self.COSMONAUT_HOME_VIEW, "g_cycles", "b_ri"))   # no Back on a home page
 
         full_html = f"""
         {sidebar_html}

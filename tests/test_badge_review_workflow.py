@@ -354,12 +354,12 @@ class TestBadgeReviewWorkflow(unittest.TestCase):
         self.assertIn("lg-allot-view-btn", allot_html)
         self.assertIn("lg-hier-tree", allot_html)
 
-        # Clicking Portal Pillars returns from band workspace to 6 Band Cards view
+        # Clicking Portal Pillars returns from band workspace to 6 Band Cards view, with the main sidebar
         self.ctrl.handle_event("nav_guardian", "g_learning")
         self.assertEqual(self.ctrl.current_view, "g_learning")
         self.assertIsNone(self.ctrl.create_badge_band)
         bands_html = self.ctrl.render()
-        self.assertIn("band-selection-hidden", bands_html)
+        self.assertIn('data-pillar-mode="pillars"', bands_html)
         self.assertIn("Trainee", bands_html)
         self.assertIn("Principal", bands_html)
 

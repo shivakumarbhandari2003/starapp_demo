@@ -80,8 +80,8 @@ table {
   }
 
   /* the sidebar is an off-canvas drawer on phones (section 11 below); the page uses the full width */
-  .app-sidebar:not(.band-selection-hidden) + .app-main,
-  .app-sidebar.pinned-expanded:not(.band-selection-hidden) + .app-main {
+  .app-sidebar + .app-main,
+  .app-sidebar.pinned-expanded + .app-main {
     margin-left: 0 !important;
     width: 100% !important;
   }
@@ -383,7 +383,7 @@ div[style*="min-width:300px"] {
 #starapp-mobile-bar, #starapp-menu-backdrop { display: none; }
 
 @media (max-width: 768px) {
-  body:has(.app-sidebar:not(.band-selection-hidden)) #starapp-mobile-bar {
+  body:has(.app-sidebar) #starapp-mobile-bar {
     display: flex; position: fixed; top: 0; left: 0; right: 0; height: 52px; align-items: center; gap: 12px; padding: 0 10px;
     z-index: 110; background: rgba(244, 249, 255, 0.97); border-bottom: 1.5px solid rgba(157, 183, 213, 0.55);
     box-shadow: 0 4px 14px rgba(7, 22, 41, 0.06);
@@ -394,11 +394,11 @@ div[style*="min-width:300px"] {
   }
   #starapp-menu-btn:active { background: #eaf2fc; }
   #starapp-mobile-bar .msb-title { font-size: 1.0625rem; font-weight: 800; letter-spacing: 0.02em; color: var(--frost-navy); }
-  body:has(.app-sidebar:not(.band-selection-hidden)) .app-main { padding-top: 52px; min-width: 0; }
+  body:has(.app-sidebar) .app-main { padding-top: 52px; min-width: 0; }
   .page-container { padding: 14px 12px !important; }
 
   /* the drawer */
-  body .app-sidebar:not(.band-selection-hidden) {
+  body .app-sidebar {
     position: fixed !important; top: 0 !important; bottom: 0 !important; left: 0 !important; right: auto !important;
     width: min(300px, 86vw) !important; min-width: 0 !important; max-width: none !important;
     height: 100vh !important; height: 100dvh !important; padding: 0 !important;
@@ -407,7 +407,7 @@ div[style*="min-width:300px"] {
     border-right: 1.5px solid rgba(157, 183, 213, 0.55) !important; border-bottom: none !important; box-shadow: none;
     transition: transform 0.2s ease, visibility 0s linear 0.2s !important;
   }
-  body.m-nav-open .app-sidebar:not(.band-selection-hidden) {
+  body.m-nav-open .app-sidebar {
     transform: translateX(0); visibility: visible; box-shadow: 10px 0 34px rgba(7, 22, 41, 0.28);
     transition: transform 0.2s ease, visibility 0s !important;
   }
