@@ -71,7 +71,7 @@ def _slot_progress(store: Any, user: Any, slot: int, cycle: Optional[Any], state
     if cid:
         enr = next((e for e in store.get_cycle_enrollments(cid) if e.user_id == user.id), None)
         band = str(getattr(enr, "band_code", "") or band).upper()
-    w = store.get_kra_weightages().get(band, {"learning": 0, "earning": 0, "contribution": 0})
+    w = store.get_kra_weightages(cid or "").get(band, {"learning": 0, "earning": 0, "contribution": 0})
     g = _goal_counts(store, user.id, cid) if cid else _goal_counts_empty()
     target = split_badges(band, slot)
     target_total = sum(target.values())
@@ -81,7 +81,7 @@ def _slot_progress(store: Any, user: Any, slot: int, cycle: Optional[Any], state
     learning_done = sum(min(done_by[p], target[p]) for p in POWERS) + g["learning_other"][1]
     learning_set = sum(set_by.values()) + g["learning_other"][0]
     e_set, e_done = g["earning"]
-    c_set, c_done, c_possible, c_points = g["contribution"]
+    c_set, c_done, _, c_points = g["contribution"]
     earn_pct, earn_extra = _pct(e_done, e_set), {}
     if cycle is not None and cid:                                    # a running / new cycle measures Earning with the three fixed indexes (RI / QI / PI)
         from starapp import earning_index as _ei
@@ -90,14 +90,14 @@ def _slot_progress(store: Any, user: Any, slot: int, cycle: Optional[Any], state
             bd = _ei.earning_breakdown(store.db.conn, band, cid, user.id, cycle.start_date, cycle.end_date, today_ist_iso())
             if bd["items"]:
                 earn_pct, earn_extra = bd["pct"], {"pts": bd["pts"], "weight": bd["weight"], "indexes": {i["key"]: i["pts"] for i in bd["items"]}}
-    parts = {"learning": _pct(learning_done, target_total), "earning": earn_pct, "contribution": _pct(c_points, c_possible)}
-    overall = int(round(sum(w[k] * parts[k] for k in parts) / sum(w.values()))) if sum(w.values()) else 0
+    parts = {"learning": _pct(learning_done, target_total), "earning": earn_pct, "contribution": _pct(c_points, w["contribution"])}
+    overall = int(round(sum(w[k] * parts[k] for k in parts) / sum(w[k] for k in parts))) if sum(w[k] for k in parts) else 0
     return {
         "slot": slot, "label": cycle_slot_label(slot), "state": state, "cycle_id": cid, "cycle_name": getattr(cycle, "name", "") if cycle is not None else "",
-        "band": band, "title": BAND_LABELS.get(band, {}).get("title", ""), "weights": dict(w), "pct": overall,
+        "band": band, "title": BAND_LABELS.get(band, {}).get("title", ""), "weights": {k: w[k] for k in parts}, "pct": overall,
         "learning": {"target": target, "target_total": target_total, "set": set_by, "done": done_by, "set_total": learning_set, "done_total": learning_done, "pct": parts["learning"]},
         "earning": {"set": e_set, "done": e_done, "pct": parts["earning"], **earn_extra},
-        "contribution": {"set": c_set, "done": c_done, "points": c_points, "possible": c_possible, "pct": parts["contribution"]},
+        "contribution": {"set": c_set, "done": c_done, "points": c_points, "possible": w["contribution"], "pct": parts["contribution"]},
     }
 
 
@@ -183,7 +183,7 @@ def month_progress(store: Any, user: Any, cycle: Any, stars: Dict[str, Any], kin
         dated["contribution"] = [(str(r[0])[:10], int(r[1] or 0)) for r in conn.execute(
             "SELECT COALESCE(NULLIF(evaluated_at, ''), NULLIF(decided_at, ''), updated_at), points FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? AND category = 'contribution' AND status = 'accepted'", (uid, cid))]
     band = str(stars.get("band") or getattr(user, "band", "") or "").upper()
-    w = _ei.weights(band)
+    w = _ei.weights(band, cid)
     use_index = "earning" in kinds and _ei.uses_indexes(conn, cycle)
     ri, qi, pi = ((_ei.get_ri(conn, cid, uid), _ei.qi_rows(conn, cid, uid, cycle.start_date, cycle.end_date, today), _ei.pi_month_ratings(conn, cid, uid)) if use_index else (None, None, None))
     out, prev = [], {}

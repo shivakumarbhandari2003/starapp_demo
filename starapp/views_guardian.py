@@ -5,10 +5,11 @@ Implements the 7 core workspaces for training managers and mentors.
 
 import datetime
 import json
-from typing import List, Dict, Any, Optional, Tuple
+from typing import Callable, List, Dict, Any, Optional, Tuple
 
 from starapp.star_ui import star_cell as _star_cell, extra_stars_cell as _extra_stars_cell, star_color
 from starapp.pagination import page_slice
+from starapp import weightages
 from starapp.clock import today_ist_iso
 from starapp.cycles import RATING_WINDOW_DAYS, rating_window_end
 from starapp.views_band import render_promote_cell
@@ -5567,43 +5568,104 @@ def _candidate_role_sublabel(row: Dict[str, Any]) -> str:
     return role.title()
 
 
-def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]]) -> str:
-    """The Learning / Earning / Contribution weightage per band (percent of a cycle's 100 stars)."""
-    bands = sorted(weights)
-    groups: List[Tuple[str, Dict[str, int]]] = []
-    for b in bands:                                           # consecutive bands with the same split share a column: B2-B3, B4-B5
-        if groups and groups[-1][1] == weights[b]:
-            groups[-1] = (groups[-1][0] + [b], weights[b])
-        else:
-            groups.append(([b], weights[b]))
-    heads = "".join("<th>" + (g[0][0] if len(g[0]) == 1 else g[0][0] + "&ndash;" + g[0][-1]) + "</th>" for g in groups)
+_WEIGHT_FIELDS = (("learning", "Learning"), ("ri", "Revenue"), ("qi", "Quality"), ("pi", "Time Utilization"), ("contribution", "Contribution"))
 
-    def cell(w: Dict[str, int], kra: str) -> str:
-        pct = w.get(kra, 0)
-        if not pct:
-            return '<td class="mt-na"><b>&mdash;</b></td>'
-        return f'<td><b>{pct}%</b></td>'
 
-    rows = "".join(f'<tr><th scope="row">{label}</th>{"".join(cell(g[1], kra) for g in groups)}</tr>'
-                   for label, kra in (("Earning", "earning"), ("Contribution", "contribution"), ("Learning", "learning")))
+def render_cycle_metrics_modal(weights: Dict[str, Dict[str, int]], points: Dict[str, int], ended: bool = False, editing: bool = False) -> str:
+    """The band weightages (percent of a cycle's 100 points): a table by band, or the editor where the Guardian changes them. An ended cycle is view only."""
+    if editing and not ended:
+        return _weightage_editor(weights, points)
+    action = ('<p class="mt-note">This cycle has ended: these are the weightages it ended with.</p>' if ended else
+              f'<div class="mt-foot"><button type="button" class="btn-metal" onclick="window.StarAppBridge.dispatchAction(\'edit_weightages\', \'{{}}\')">'
+              f'{get_icon("edit", 15)}<span>Edit weightages</span></button></div>')
+    def value(band: str, key: str, cls: str) -> str:
+        pct = weights[band].get(key, 0)
+        return f'<td class="{cls}"><b class="mt-val">{f"{pct}%" if pct else "&mdash;"}</b></td>'
+
+    def point(kind: str) -> str:
+        return f'<b class="mt-val">{points[kind]}</b>'
+
     return f"""
-    <div class="mt-wrap">
-        <div class="mt-table-wrap">
-            <table class="mt-table">
-                <thead><tr><th>KRA</th>{heads}</tr></thead>
+    <div class="mt-wrap mt-view">
+        {_weight_grid(weights, value)}
+        {_points_grid(point)}
+        {action}
+    </div>
+    """
+
+
+def _points_grid(cell: Callable[[str], str]) -> str:
+    """The extra points for reviewing, in the same panels as the weightages; cell(kind) shows one value."""
+    gap = '<td class="mt-gap" aria-hidden="true"></td>'
+    rows = "".join(f'<tr><th scope="row" class="g-x l r">{label}</th>{gap}<td class="g-l l r">{cell(kind)}</td>{gap}<td class="g-x l r">{unit}</td></tr>'
+                   for kind, (label, unit) in weightages.EXTRA_KINDS.items())
+    spacer = '<th class="mt-gap" aria-hidden="true"></th>'
+    heads = spacer.join(f'<th scope="col" class="{cls} l r">{title}</th>' for cls, title in (("g-x", "Extra points"), ("g-l", "Points"), ("g-x", "Awarded")))
+    return f"""<div class="mt-grid-scroll">
+            <table class="mt-grid mt-points">
+                <thead><tr>{heads}</tr></thead>
                 <tbody>{rows}</tbody>
             </table>
-        </div>
-        <div class="mt-table-wrap">
-            <table class="mt-table mt-extra">
-                <thead><tr><th>Extra points</th><th>Points</th></tr></thead>
-                <tbody>
-                    <tr><th scope="row">Badge review completed</th><td><b>5</b><span>per badge reviewed</span></td></tr>
-                    <tr><th scope="row">Project review, badge earned</th><td><b>3</b><span>per cosmonaut</span></td></tr>
-                </tbody>
+        </div>"""
+
+
+def _weight_grid(weights: Dict[str, Dict[str, int]], cell: Callable[[str, str, str], str]) -> str:
+    """One row per band, one panel per KRA; the dialog and its editor differ only in how cell(band, part, classes) shows a part."""
+    gap = '<td class="mt-gap" aria-hidden="true"></td>'
+
+    def row(band: str) -> str:
+        w = weights[band]
+        earning = w.get("earning", 0)
+        total = w.get("learning", 0) + earning + w.get("contribution", 0)
+        return (f'<tr><th scope="row" class="g-x l r">{band}</th>{gap}{cell(band, "learning", "g-l l r")}{gap}'
+                f'{cell(band, "ri", "g-e l")}{cell(band, "qi", "g-e")}{cell(band, "pi", "g-e")}'
+                f'<td class="g-e r mt-subtotal"><output class="mt-sum" data-earning>{earning}%</output></td>{gap}'
+                f'{cell(band, "contribution", "g-c l r")}{gap}'
+                f'<td class="g-x l r"><output class="mt-total" data-total>{total}%</output></td></tr>')
+
+    def head(cls: str, title: str, span: str = 'rowspan="2"') -> str:
+        return f'<th scope="col" {span} class="{cls} l r">{title}</th>'
+
+    spacer = '<th class="mt-gap" rowspan="2" aria-hidden="true"></th>'
+    heads = spacer.join((head("g-x", "Band"), head("g-l", "Learning"), head("g-e", "Earning", 'colspan="4"'), head("g-c", "Contribution"), head("g-x", "Total")))
+    return f"""<div class="mt-grid-scroll">
+            <table class="mt-grid mt-bands">
+                <thead>
+                    <tr>{heads}</tr>
+                    <tr class="mt-parts"><th scope="col" class="g-e l">Revenue</th><th scope="col" class="g-e">Quality</th><th scope="col" class="g-e">Time</th><th scope="col" class="g-e r mt-subtotal">Earning total</th></tr>
+                </thead>
+                <tbody>{"".join(row(b) for b in sorted(weights))}</tbody>
             </table>
+        </div>"""
+
+
+# a number box still takes e, signs and decimal points: these are whole numbers
+_DIGITS_ONLY = 'onkeydown="if([\'e\',\'E\',\'+\',\'-\',\'.\',\',\'].includes(event.key))event.preventDefault()"'
+
+
+def _weightage_editor(weights: Dict[str, Dict[str, int]], points: Dict[str, int]) -> str:
+    """The grid with the five parts as boxes; Earning and the total are worked out as they are typed. Save opens only when every band totals 100."""
+    labels = dict(_WEIGHT_FIELDS)
+
+    def field(band: str, key: str, cls: str) -> str:
+        return (f'<td class="{cls}"><label class="mt-pct"><input class="mt-input" type="number" min="0" max="100" step="1" required inputmode="numeric" {_DIGITS_ONLY} data-band="{band}" '
+                f'data-part="{key}" value="{weights[band].get(key, 0)}" aria-label="{band} {labels[key]} percent"><span aria-hidden="true">%</span></label></td>')
+
+    def point(kind: str) -> str:
+        return (f'<label class="mt-pct"><input class="mt-input is-extra" type="number" min="0" max="100" step="1" required inputmode="numeric" {_DIGITS_ONLY} data-extra="{kind}" '
+                f'value="{points[kind]}" aria-label="{weightages.EXTRA_KINDS[kind][0]} points"></label>')
+
+    return f"""
+    <form class="mt-wrap mt-editor" novalidate oninput="window.StarAppBridge.weightTotals(this)"
+          onsubmit="event.preventDefault(); window.StarAppBridge.saveWeightages(this)">
+        {_weight_grid(weights, field)}
+        {_points_grid(point)}
+        <p class="mt-note" role="status">Learning + Earning + Contribution = 100% for each band. Ended cycles are not changed.</p>
+        <div class="mt-foot">
+            <button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('open_cycle_metrics_modal', '{{}}')">Cancel</button>
+            <button type="submit" class="btn-metal mt-save">{get_icon("check", 15)}<span>Save changes</span></button>
         </div>
-    </div>
+    </form>
     """
 
 
@@ -5783,7 +5845,7 @@ def render_guardian_cycles_view(
             <td>{_star_cell(sm.get("learning"), "Learning")}</td>
             <td>{_star_cell(sm.get("earning"), "Earning")}</td>
             <td>{_star_cell(sm.get("contribution"), "Contribution")}</td>
-            <td>{_extra_stars_cell(sm.get("extra"))}</td>
+            <td>{_extra_stars_cell(sm.get("extra"), sm.get("rates") or weightages.EXTRA_DEFAULTS)}</td>
             {promote_td(r)}
         </tr>
         """)
@@ -6134,6 +6196,8 @@ def render_cycle_candidate_detail_modal(
                 f'<em class="cd-rs-count">{count} {unit}{"" if count == 1 else "s"}</em></div>{tree}</div></section>')
 
     ex = stars.get("extra", {})
+    rates = stars.get("rates") or weightages.EXTRA_DEFAULTS
+    per_br, per_pr = rates["badge_review"], rates["project_review"]
     return f"""
     <div class="cd">
         <div class="cd-head">
@@ -6142,8 +6206,8 @@ def render_cycle_candidate_detail_modal(
         </div>
         <div class="cd-three">{metric("Learning", "book", "learning")}{metric("Earning", "dollar", "earning")}{metric("Contribution", "users", "contribution")}</div>
         <div class="cd-two">
-            {review_card("Badge review points", "award", "5 points per badge review", int(ex.get("badge_reviews", 0)), "badge review", 5, "badge_review")}
-            {review_card("Project review points", "clipboard", "3 points per cosmonaut who earned the badge", int(ex.get("project_reviews", 0)), "project", 3, "project_review")}
+            {review_card("Badge review points", "award", f"{per_br} points per badge review", int(ex.get("badge_reviews", 0)), "badge review", per_br, "badge_review")}
+            {review_card("Project review points", "clipboard", f"{per_pr} points per cosmonaut who earned the badge", int(ex.get("project_reviews", 0)), "project", per_pr, "project_review")}
         </div>
         {extra_html}
     </div>
@@ -6193,6 +6257,23 @@ def _people_more(left: int, action: str) -> str:
             f'Show more ({left} left)</button>') if left > 0 else ""
 
 
+def render_contribution_tools(rows: List[Dict[str, Any]], band: str = "all", query: str = "") -> str:
+    """Band dropdown, name search and Saved Contributions: they sit in the top strip, on the title's own line."""
+    search = _people_filters(rows, band, query, "set_contribution_filter")[1]
+    band_opts = "".join(f'<option value="{value}"{" selected" if band == value else ""}>{label} ({count})</option>' for value, label, count in
+                        [("all", "All bands", len(rows))] + [(b, f"Band {b}", sum(1 for r in rows if r["band"] == b)) for b in _PEOPLE_BANDS])
+    return f"""
+    <div class="cc-tools">
+        <div class="liquid-select-wrapper cc-bandpick">
+            <select class="liquid-glass-control liquid-glass-select" aria-label="Filter by Band"
+                    onchange="window.StarAppBridge.dispatchAction('set_contribution_filter', JSON.stringify({{band:this.value, q:{escape(json.dumps(query or ""))}}}))">{band_opts}</select>
+        </div>
+        {search}
+        <button type="button" class="btn-metal cc-saved-btn" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_contribution_saved')">{get_icon("folder", 15)}<span>Saved Contributions</span></button>
+    </div>
+    """
+
+
 def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "all", query: str = "", limit: int = 25,
                                       targets: Optional[Dict[str, int]] = None) -> str:
     """
@@ -6202,8 +6283,6 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
     """
     targets = targets or {}
     matches, shown = _people_page(rows, band, query, limit)
-    chips, search = _people_filters(rows, band, query, "set_contribution_filter")
-
     def progress(points: int, target: int) -> str:
         if not target:
             return '<span class="sm-dash">&ndash;</span>'
@@ -6225,13 +6304,6 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
     return f"""
     <div class="cc-page">
         <h2 class="cc-title">Contribution</h2>
-        <div class="cc-toolbar">
-            <div class="dr-chips">{chips}</div>
-            <div class="cc-tools">
-                {search}
-                <button type="button" class="btn-metal cc-saved-btn" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_contribution_saved')">{get_icon("folder", 15)}<span>Saved Contributions</span></button>
-            </div>
-        </div>
         <div class="cc-table-wrap">
             <table class="cc-table">
                 <thead><tr><th>ID</th><th>Name</th><th class="cc-mid">Band</th><th class="cc-num">Required points</th><th class="cc-num">Earned points</th><th class="cc-mid">Progress</th></tr></thead>
@@ -6351,7 +6423,7 @@ def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any 
 
     def breakdown(r: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         if cycle is None:                                     # nothing to measure yet: every index of the band stands at zero
-            w = ei.weights(r["band"])
+            w = ei.weights(r["band"], "")
             items = [ei.ri_progress({}, w["RI"]), ei.qi_progress([], w["QI"]), ei.pi_progress({}, w["PI"])]
         else:
             items = ei.earning_breakdown(conn, r["band"], cycle.id, r["id"], cycle.start_date, cycle.end_date, today)["items"]
@@ -6368,7 +6440,7 @@ def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any 
         total = f'{round(sum(x["pts"] for x in got.values()), 1):g}'
         cells = "".join(index_cell(got.get(k), ei.INDEX_LABELS[k]) for k in ("RI", "QI", "PI"))
         return (f'<tr><td class="cc-id">emp{r["emp_no"]}</td><td class="cc-person">{escape(r["name"])}</td><td class="cc-mid"><span class="cc-band">{escape(r["band"])}</span></td>'
-                f'{cells}<td class="cc-num">{total} / {ei.earning_weight(r["band"])}</td></tr>')
+                f'{cells}<td class="cc-num">{total} / {ei.earning_weight(r["band"], cycle.id if cycle else "")}</td></tr>')
 
     body = "".join(row(r) for r in shown) or '<tr><td colspan="7" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
     heads = "<th>Revenue Index</th><th>Quality Index</th><th>Time Utilization</th>"

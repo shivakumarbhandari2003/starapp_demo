@@ -27,14 +27,6 @@ from starapp.models import current_iso_timestamp
 # ---------------------------------------------------------------- constants
 INDEX_KEYS = ("RI", "QI", "PI")
 INDEX_LABELS = {"RI": "Revenue Index", "QI": "Quality Index", "PI": "Time Utilization Index"}
-INDEX_WEIGHTS: Dict[str, Dict[str, int]] = {
-    "B1": {"RI": 0, "QI": 20, "PI": 10},
-    "B2": {"RI": 20, "QI": 10, "PI": 10},
-    "B3": {"RI": 20, "QI": 10, "PI": 10},
-    "B4": {"RI": 30, "QI": 30, "PI": 10},
-    "B5": {"RI": 30, "QI": 30, "PI": 10},
-    "B6": {"RI": 30, "QI": 30, "PI": 10},
-}
 RI_MIN, RI_MAX = 1.0, 2.0              # the RI value range for now (target and monthly values)
 RATING_MAX = 10
 PI_LOCK_FUTURE_DAYS = True             # Time Utilization Index follows the real calendar (IST): no day after today can be filled
@@ -161,18 +153,21 @@ EARNING_TABLES = ("pi_month_ratings", "pi_ratings", "timesheet_entries", "qi_tas
 
 
 # ---------------------------------------------------------------- weights
-def weights(band: str) -> Dict[str, int]:
-    return dict(INDEX_WEIGHTS.get(str(band or "").upper(), {"RI": 0, "QI": 0, "PI": 0}))
+def weights(band: str, cycle_id: Optional[str] = None) -> Dict[str, int]:
+    """The band's RI / QI / PI shares in a cycle (default: the cycle being read), as the Guardian set them in Metrics."""
+    from starapp.storage import store
+    band_row = store.get_kra_weightages(cycle_id).get(str(band or "").upper(), {})
+    return {k: band_row.get(k.lower(), 0) for k in INDEX_KEYS}
 
 
-def active_indexes(band: str) -> List[str]:
-    """The indexes a band is measured on (B1: QI + PI only), in display order."""
-    w = weights(band)
+def active_indexes(band: str, cycle_id: Optional[str] = None) -> List[str]:
+    """The indexes a band is measured on (those with a share), in display order."""
+    w = weights(band, cycle_id)
     return [k for k in INDEX_KEYS if w.get(k, 0) > 0]
 
 
-def earning_weight(band: str) -> int:
-    return sum(weights(band).values())
+def earning_weight(band: str, cycle_id: Optional[str] = None) -> int:
+    return sum(weights(band, cycle_id).values())
 
 
 # ---------------------------------------------------------------- dates
@@ -567,7 +562,7 @@ def uses_indexes(conn: Any, cycle: Any) -> bool:
 # ---------------------------------------------------------------- the Earning rollup
 def earning_breakdown(conn: Any, band: str, cycle_id: str, cosmonaut_id: str, cycle_start: Any, cycle_end: Any, today: Any) -> Dict[str, Any]:
     """The whole Earning KRA of one person in a cycle: one entry per active index and the total (points out of the band's Earning weightage + percent)."""
-    w = weights(band)
+    w = weights(band, cycle_id)
     items = []
     if w["RI"]:
         items.append(ri_progress(get_ri(conn, cycle_id, cosmonaut_id), w["RI"]))

@@ -5603,7 +5603,7 @@ textarea,
 /* The title (or breadcrumb) sits directly under the arrows; a cycle bar (Dashboard, Badges) fills the right side of both rows */
 .app-back-strip > .app-strip-title, .app-back-strip > .app-crumbs { grid-area: title; margin-top: -2px; line-height: 1.1; }
 .app-strip-mid { grid-area: mid; align-self: center; width: min(560px, 46vw); pointer-events: auto; }
-.app-strip-mid:has(.cyp, .gl-acts, .gl-tabs, .is-points) { grid-row: 2; width: auto; max-width: 62vw; }      /* the dropdowns share the title's line */
+.app-strip-mid:has(.cyp, .gl-acts, .gl-tabs, .is-points, .cc-tools) { grid-row: 2; width: auto; max-width: 62vw; }      /* the dropdowns share the title's line */
 .app-strip-mid .cyp { flex-wrap: wrap; justify-content: flex-end; gap: 8px 18px; }
 .app-strip-mid .gl-tabs { margin: 0; }
 @media (max-width: 900px) {
@@ -10177,6 +10177,8 @@ textarea,
 .cc-stat { padding: 6px 14px; border-radius: 999px; font-size: 0.875rem; font-weight: 700; background: #ffffff; border: 1.5px solid rgba(157, 183, 213, 0.65); }
 .cc-stat b { font-family: var(--font-family-mono); font-size: 1rem; margin-right: 3px; }
 .cc-stat.is-good { color: #065f46; background: #d1fae5; border-color: #6ee7b7; }
+.cc-bandpick { width: 200px; }
+.cc-tools .cc-bandpick .liquid-glass-select, .cc-tools .cc-search .liquid-glass-control { height: 42px; }
 .cc-saved-btn { height: 42px; display: inline-flex; align-items: center; gap: 8px; font-weight: 800; }
 .cc-filter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
 .cc-search { width: 280px; max-width: 100%; }
@@ -10195,7 +10197,7 @@ textarea,
 .cc-modal-check { display: flex; align-items: center; gap: 10px; margin: 4px 0 6px; font-size: 0.9375rem; font-weight: 700; cursor: pointer; }
 .cc-modal-check input { width: 18px; height: 18px; accent-color: #17345c; }
 .cc-modal-note { margin: 0 0 6px; font-size: 0.8125rem; font-weight: 600; opacity: 0.75; }
-@media (max-width: 560px) { .cc-table th, .cc-table td { padding: 10px 10px; } .cc-tools { width: 100%; margin-left: 0; } .cc-search { flex: 1 1 100%; width: 100%; } .cc-saved-btn { width: 100%; justify-content: center; } }
+@media (max-width: 560px) { .cc-table th, .cc-table td { padding: 10px 10px; } .cc-tools { width: 100%; margin-left: 0; } .cc-search { flex: 1 1 100%; width: 100%; } .cc-saved-btn { width: 100%; justify-content: center; } .cc-bandpick { width: 100%; } }
 
 /* ---- Set Goals > Contribution Goals: a parent card per criteria, its goals on the connected-dot tree (same tree as the reviewer's Upcoming Reviews) ---- */
 .gl-list:has(.cg-parent) { gap: 0; }
@@ -10512,6 +10514,8 @@ textarea,
 
 /* ---- Guardian > Cycles: star metrics (Learning / Earning / Contribution on a red -> yellow -> green bar) and the Metrics dialog ---- */
 .cycle-metrics-btn { height: 40px; display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1.0625rem; padding: 0 18px; flex: 0 0 auto; }
+/* a full-screen blur pops while its backdrop fades, seen as a flash on open / close */
+.modal-backdrop:has(.mt-wrap) { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(7, 22, 41, 0.72); }
 .modal-dialog:has(.mt-wrap) .modal-title { font-size: 1.5rem; font-weight: 800; letter-spacing: 0.01em; }
 .sm-name { font-weight: 800; font-size: 1.0625rem; line-height: 1.25; color: var(--frost-navy); }
 .sm-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.9375rem; font-weight: 700; color: var(--frost-navy); }
@@ -10529,20 +10533,54 @@ textarea,
 .sm-cell.is-na { min-height: 40px; align-content: center; }
 .sm-dash { font-size: 1.25rem; font-weight: 800; opacity: 0.35; }
 .mt-wrap { display: grid; gap: 16px; }
-.mt-table-wrap { border-radius: var(--radius-lg);corner-shape:var(--corner-shape); overflow: auto; background: rgba(246, 250, 255, 0.86); box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.55); }
-.mt-table { width: 100%; border-collapse: collapse; text-align: center; }
-.mt-table th, .mt-table td { padding: 14px 16px; border-bottom: 1px solid rgba(157, 183, 213, 0.4); }
-.mt-table thead th { font-size: 1rem; font-weight: 800; letter-spacing: 0.05em; color: #ffffff; background: #17345c; }
-.mt-table thead th:first-child, .mt-table tbody th { text-align: left; }
-.mt-table tbody th { font-size: 1.0625rem; font-weight: 800; color: var(--frost-navy); background: rgba(219, 234, 254, 0.6); }
-.mt-table tbody tr:last-child th, .mt-table tbody tr:last-child td { border-bottom: 0; }
-.mt-table td b { display: block; font-family: var(--font-family-mono); font-size: 1.5rem; line-height: 1.1; }
-.mt-table td span { display: block; margin-top: 3px; font-size: 0.8125rem; font-weight: 700; opacity: 0.75; }
-.mt-table td.mt-na b { opacity: 0.4; }
-@media (max-width: 600px) { .cycle-metrics-btn { flex: 1 1 100%; justify-content: center; } .mt-table th, .mt-table td { padding: 10px 8px; } .mt-table td b { font-size: 1.25rem; } }
+.mt-foot { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.mt-note { margin: 0; font-size: 0.875rem; font-weight: 700; color: var(--frost-navy); }
+.modal-dialog:has(.mt-wrap) { max-width: min(1180px, 96vw); width: 100%; }
+/* Metrics editor: one panel per KRA, parted by a gap column; header shade = that KRA's segment in the total bar */
+.mt-wrap { --mt-learning: #17345c; --mt-earning: #2c5282; --mt-contribution: #9db7d5; --mt-line: #9db7d5; }
+.mt-grid-scroll { overflow-x: auto; }
+.mt-editor .mt-note { font-size: 1rem; }
+.mt-grid { width: 100%; min-width: 860px; border-collapse: separate; border-spacing: 0; text-align: center; color: var(--frost-navy); }
+.mt-grid th, .mt-grid td { padding: 8px 6px; text-align: center; vertical-align: middle; }
+.mt-grid .mt-gap { width: 10px; padding: 0; background: none; border: 0; }
+.mt-grid .l { border-left: 1px solid var(--mt-line); }
+.mt-grid .r { border-right: 1px solid var(--mt-line); }
+.mt-grid thead th { font-size: 1.25rem; font-weight: 800; line-height: 1.25; border-top: 1px solid var(--mt-line); }
+.mt-grid thead .g-l { background: var(--mt-learning); color: #ffffff; }
+.mt-grid thead .g-e { background: var(--mt-earning); color: #ffffff; }
+.mt-grid thead .g-c { background: var(--mt-contribution); }
+.mt-grid thead .g-x { background: #dbe9fa; }
+.mt-grid thead .mt-parts th { font-size: 1.0625rem; background: #dbe9fa; color: var(--frost-navy); border-top: 0; }
+.mt-grid thead tr:first-child th:not(.mt-gap) { border-radius: 14px 14px 0 0; }
+.mt-grid tbody td, .mt-grid tbody th { height: 56px; background: #ffffff; border-top: 1px solid rgba(157, 183, 213, 0.45); }
+.mt-grid tbody th { font-size: 1.3125rem; font-weight: 800; }
+.mt-grid tbody tr:nth-child(even) > :not(.mt-gap) { background: #f4f9ff; }
+.mt-grid tbody tr:last-child > :not(.mt-gap) { border-bottom: 1px solid var(--mt-line); }
+.mt-grid tbody tr:last-child > .l { border-bottom-left-radius: 14px; }
+.mt-grid tbody tr:last-child > .r { border-bottom-right-radius: 14px; }
+.mt-pct { position: relative; display: inline-block; width: 100px; font-size: 1.0625rem; font-weight: 800; }
+/* the % sits inside the box and the padding is even, so the box and its number stay centred under the heading */
+.mt-pct > span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.mt-pct > .mt-input { max-width: none; padding-left: 26px; padding-right: 26px; -moz-appearance: textfield; appearance: textfield; }
+.mt-pct > .mt-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.mt-input { width: 100%; max-width: 90px; min-height: 44px; padding: 6px 4px; text-align: center; font-family: var(--font-family-mono); font-size: 1.3125rem; font-weight: 800; color: #071629;
+    background: linear-gradient(160deg, #ffffff, #eaf4ff); border: 1.5px solid #5f82ab; border-radius: 10px; box-shadow: inset 0 1px 2px rgba(7, 22, 41, 0.08); transition: border-color 0.16s ease-out, box-shadow 0.16s ease-out; }
+.mt-input:focus-visible { outline: none; border-color: #17345c; box-shadow: 0 0 0 3px rgba(23, 52, 92, 0.22); }
+.mt-sum { font-family: var(--font-family-mono); font-size: 1.375rem; font-weight: 900; color: #071629; }
+.mt-total { font-family: var(--font-family-mono); font-size: 1.375rem; font-weight: 900; }
+.mt-val { font-family: var(--font-family-mono); font-size: 1.3125rem; font-weight: 800; color: #071629; }
+.mt-view .mt-parts th { width: 11%; }
+.mt-points { font-weight: 700; }
+.mt-grid.mt-points tbody th { font-size: 1.125rem; width: 46%; }
+.mt-grid.mt-points thead th { height: 46px; }
+.mt-grid tbody tr.is-off > :not(.mt-gap) { background: #fef2f2; }
+.mt-grid thead .mt-parts th.mt-subtotal { background: #c5daf3; border-left: 2px solid var(--mt-earning); }
+.mt-grid tbody tr > td.mt-subtotal:not(.mt-gap) { background: #dbe9fa; border-left: 2px solid var(--mt-earning); }
+.mt-grid tbody tr.is-off > td.mt-subtotal { background: #fef2f2; }
+.mt-grid tbody tr.is-off [data-total] { color: #b91c1c; }
+.mt-save:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (max-width: 600px) { .cycle-metrics-btn { flex: 1 1 100%; justify-content: center; } }
 
-/* Extra stars cell (Guardian table + cosmonaut Dashboard) */
-.mt-extra th:last-child, .mt-extra td { text-align: center; }
 
 /* Extra stars card: a compact glass tile (as wide as its content) with a gold star chip, the total and one chip per source */
 .sm-cell.sx { min-width: 0; width: fit-content; max-width: 100%; gap: 6px; padding: 6px 10px 7px; border-radius: 12px; background: rgba(246, 250, 255, 0.86); box-shadow: 0 0 0 1px rgba(157, 183, 213, 0.55), inset 0 1px 0 rgba(255, 255, 255, 1); }
@@ -10713,7 +10751,7 @@ textarea,
 
 /* Big list / table containers that CLIP a long subtree (hundreds of rows) keep a plain round corner: clipping a long list along a squircle outline means
    re-masking all of it on every frame while the page is pushed by the sidebar, and at this size the corner is not distinguishable from a squircle. */
-.cc-table-wrap, .mt-table-wrap, .ba-table-card, .mapping-card, .marksheet-view, .ms-sheet { corner-shape: round !important; }
+.cc-table-wrap, .ba-table-card, .mapping-card, .marksheet-view, .ms-sheet { corner-shape: round !important; }
 
 /* =====================================================================
    BADGES PAGE: Capabilities tab (the expandable capability map)

@@ -94,6 +94,8 @@ SELECT submission_id, assessor_role, decision, total_marks FROM assessment_marks
 > **`performance_cycles.status`** now also takes **`upcoming`** (a saved cycle that has not been started; no CHECK constraint, no enrolments until it starts). See RULES section 10.
 
 > **`kra_weightages`** (new 2026-11-29): `band` (PK), `learning_pct`, `earning_pct`, `contribution_pct` (CHECK: all >= 0 and the three sum to 100), `updated_at`. Seeded by `Database._ensure_kra_weightages` (INSERT OR IGNORE) from `KRA_SEED`; not in `clear_all_tables`. See RULES section 11.
+> **`cycle_weightages`** (new 2026-12-29): `cycle_id`, `band`, the six `*_pct` of an ended cycle. `kra_weightages` also gained `ri_pct`, `qi_pct`, `pi_pct` (their sum is `earning_pct`).
+> **`extra_points`** (new 2026-12-30): `cycle_id` ('' = in force, else an ended cycle), `kind` (`badge_review` / `project_review`), `points`. Edited in Choose Cycle > Metrics; used by `sync_star_events`.
 
 > **`star_events`** (new 2026-11-29, derived ledger): `id` (`se_` + sha1 of the key), `user_id` (FK users, CASCADE) = the reviewer, `cycle_id`, `kind` CHECK `badge_review` / `project_review`, `badge_id`, `cosmonaut_id` (project reviews), `source_id` (the badge-review assignment id), `stars` CHECK > 0, `earned_at`; UNIQUE(kind, user_id, badge_id, cosmonaut_id, source_id); indexes `(user_id, cycle_id)` and `(cycle_id, kind)`. Filled by `Database.sync_star_events` from `badge_reviewer_assignments` (status approved / returned) and `project_submissions` (approved) joined to the reviewer's `assessment_marksheets`; in `clear_all_tables` (rebuilt after a reset). See RULES section 12.
 

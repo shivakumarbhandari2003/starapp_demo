@@ -3,6 +3,7 @@
 Built 2026-12-14 (owner's spec). Code: `starapp/earning_index.py` (rules + SQL), `earning_actions.py` (controller actions), `views_earning.py` (HTML), css `.ei-*`, js `submitQi / piAddRow / submitTimesheet` in bridge.js. Tests: `tests/test_earning_index.py` (28, one class per phase). Demo data: `python scripts/seed_earning_demo.py [YYYY-MM-DD]`.
 
 **Weights (stars = percent of the cycle's 100):** B1 30 = QI 20 + PI 10 (no RI) · B2/B3 40 = RI 20 + QI 10 + PI 10 · B4-B6 70 = RI 30 + QI 30 + PI 10. `kra_weightages` B2/B3 are Learning 40 / Earning 40 / Contribution 20 (was 40/50/10). Each band has ONE fixed KPI per index; the Earning tab of Set Goals / Direct Reports shows these KPI cards instead of earning goals for a running / new cycle (`earning_index.uses_indexes`: status active / evaluating / upcoming, or the cycle already holds index data; older closed cycles keep their goal list).
+Weightages are editable (2026-12-29): Choose Cycle > Metrics > Edit weightages (Guardian only, `starapp/weightages.py`). Each band = Learning + Revenue + Quality + Time + Contribution = 100. Running and upcoming cycles use `kra_weightages`; ended cycles keep their copy in `cycle_weightages`. 1 badge is always 10 points; mandatory badge counts do not change. The numbers above are the seeded values.
 
 | Index | Who writes | Rule |
 |:--|:--|:--|

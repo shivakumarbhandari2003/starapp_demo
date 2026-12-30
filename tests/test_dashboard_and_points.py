@@ -53,7 +53,7 @@ class TestPointsPerSection(unittest.TestCase):
             m.handle_event("approve_cosmonaut_goal", g["id"])
             me.handle_event("complete_cosmonaut_goal", json.dumps({"goal_id": g["id"], "note": "x", "file_name": "", "file_payload": ""}))
             m.handle_event("accept_cosmonaut_goal", g["id"])
-        expect = {"learning": "10 / 10", "contribution": "8 / 10"}      # contribution: 8 earned of 2 + 8 possible (Earning is the RI / QI / PI KPI panel now, no goal points)
+        expect = {"learning": "10 / 65", "contribution": "8 / 5"}        # out of the band's points (Metrics): B1 Learning 65, Contribution 5 (Earning is the RI / QI / PI KPI panel now, no goal points)
         for tab, text in expect.items():
             me.handle_event("nav_cosmonaut", "c_goals")
             me.handle_event("select_goals_tab", tab)
@@ -75,7 +75,7 @@ class TestPointsPerSection(unittest.TestCase):
         m.handle_event("select_reportee", ME)
         m.handle_event("select_reportee_tab", "contribution")
         m.render()
-        self.assertIn('<b>8</b> / 10 points', m.last_rendered_regions["mainContentHtml"])
+        self.assertIn('<b>8</b> / 5 points', m.last_rendered_regions["mainContentHtml"])
         m.handle_event("select_reportee_tab", "earning")                                       # Earning: the RI / QI / PI panel, no goal points
         m.render()
         self.assertIn("Earning progress", m.last_rendered_regions["mainContentHtml"])

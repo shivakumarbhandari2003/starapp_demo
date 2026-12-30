@@ -39,7 +39,7 @@ def main(sim_today: str = "") -> None:
     today = dt.date.fromisoformat(sim_today) if sim_today else end - dt.timedelta(days=10)
     t = ei.effective_today(start, end, today)
     rnd = random.Random(2027)
-    people = [u for u in store.get_all_cosmonauts() if getattr(u, "band", "") in ei.INDEX_WEIGHTS]
+    people = [u for u in store.get_all_cosmonauts() if getattr(u, "band", "") in store.get_kra_weightages()]
     print(f"cycle {cyc.name} ({start} .. {end}), simulated today {t}, {len(people)} people")
     # start clean for this cycle
     for tbl in ("ri_targets", "ri_values", "qi_tasks", "qi_months", "qi_submissions", "pi_ratings", "pi_month_ratings"):

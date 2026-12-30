@@ -402,6 +402,36 @@
       if (err) { err.hidden = true; err.textContent = ""; }
     },
 
+    weightTotals(form) {
+      // Metrics editor: Earning = Revenue + Quality + Time; Save opens only when every band totals 100 (the server checks the same)
+      let allGood = true;
+      form.querySelectorAll('.mt-bands tbody tr').forEach((row) => {
+        const num = (part) => { const v = row.querySelector(`[data-part="${part}"]`).value; return /^\d{1,3}$/.test(v) ? Number(v) : NaN; };
+        const earning = num('ri') + num('qi') + num('pi');
+        const total = num('learning') + earning + num('contribution');
+        row.querySelector('[data-earning]').textContent = Number.isNaN(earning) ? '-' : `${earning}%`;
+        row.querySelector('[data-total]').textContent = Number.isNaN(total) ? '-' : `${total}%`;
+        row.classList.toggle('is-off', total !== 100);
+        allGood = allGood && total === 100;
+      });
+      form.querySelectorAll('[data-extra]').forEach((input) => {
+        allGood = allGood && /^\d{1,3}$/.test(input.value) && Number(input.value) <= 100;
+      });
+      form.querySelector('.mt-save').disabled = !allGood;
+      return allGood;
+    },
+
+    saveWeightages(form) {
+      if (!this.weightTotals(form)) return;
+      const table = { extra: {} };
+      form.querySelectorAll('[data-extra]').forEach((input) => { table.extra[input.dataset.extra] = input.value; });
+      form.querySelectorAll('.mt-input[data-band]').forEach((input) => {
+        table[input.dataset.band] = table[input.dataset.band] || {};
+        table[input.dataset.band][input.dataset.part] = input.value;
+      });
+      this.dispatchAction('save_weightages', JSON.stringify(table));
+    },
+
     earningCalculate() {
       const $ = (id) => document.getElementById(id);
       const person = $("ea-person"), month = $("ea-month"), err = $("ea-error"), res = $("ea-result");

@@ -19,6 +19,7 @@ except ImportError:
     bcrypt = None
 
 _EMAIL_VALIDATION_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+from starapp import weightages
 from starapp.models import (
     DEFAULT_CYCLE_ID, DEFAULT_HIKE_POLICY, DEFAULT_PASS_MARK,
     User, CosmonautProfile, Badge, BadgeTimeline, ProjectSubmission,
@@ -1884,13 +1885,20 @@ class DataStore:
         cid = self.get_effective_read_cycle_id(cycle_id)
         return self._goal_rows("SELECT kind, badge_id, cosmonaut_id, stars, earned_at FROM star_events WHERE user_id = ? AND cycle_id = ? ORDER BY earned_at DESC, id LIMIT ?", (user_id, cid, int(limit)))
 
-    def get_kra_weightages(self) -> Dict[str, Dict[str, int]]:
-        """{band: {learning, earning, contribution}} - the percentage of a cycle's 100 stars each KRA is worth for that band."""
+    def get_extra_points(self, cycle_id: Optional[str] = None) -> Dict[str, int]:
+        """{kind: points per award} for reviewing; `cycle_id` as in `get_kra_weightages`."""
+        cid = self.get_effective_read_cycle_id(cycle_id) if cycle_id is None else cycle_id
+        return weightages.read_points(self.db.conn, cid)
+
+    def get_kra_weightages(self, cycle_id: Optional[str] = None) -> Dict[str, Dict[str, int]]:
+        """{band: {learning, earning, contribution, ri, qi, pi}} - what a cycle's 100 points are split into for each band. `cycle_id` None = the cycle being
+        read, "" = the values in force; an ended cycle answers with the values it ended with (`starapp.weightages`)."""
+        if cycle_id is None:
+            cycle_id = self.get_effective_read_cycle_id()
         try:
-            rows = self.db.conn.execute("SELECT band, learning_pct, earning_pct, contribution_pct FROM kra_weightages ORDER BY band").fetchall()
+            return weightages.read(self.db.conn, cycle_id)
         except Exception:
-            rows = []
-        return {r[0]: {"learning": int(r[1]), "earning": int(r[2]), "contribution": int(r[3])} for r in rows}
+            return {}
 
     def goal_points_by_user(self, cycle_id: Optional[str] = None, user_ids: Optional[List[str]] = None) -> Dict[str, Dict[str, int]]:
         """{cosmonaut_id: {category: points}} of ACCEPTED goals in a cycle, in one query (the cycle performance table uses it for every candidate)."""

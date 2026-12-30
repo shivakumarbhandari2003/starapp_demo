@@ -41,7 +41,7 @@ class TestWeightageTable(StarCase):
         w = store.get_kra_weightages()
         self.assertEqual({b: (v["learning"], v["earning"], v["contribution"]) for b, v in w.items()}, IMAGE_TABLE)
         for b, v in w.items():
-            self.assertEqual(sum(v.values()), 100, b)
+            self.assertEqual(v["learning"] + v["earning"] + v["contribution"], 100, b)
 
     def test_it_is_stored_in_the_database_and_survives_a_reset(self):
         rows = store.db.conn.execute("SELECT band, learning_pct, earning_pct, contribution_pct FROM kra_weightages ORDER BY band").fetchall()
@@ -126,7 +126,7 @@ class TestCandidateTableAndMetricsDialog(StarCase):
         self.g.handle_event("open_cycle_metrics_modal", "{}")
         self.g.render()
         h = self.g.last_rendered_regions["modalHtml"]
-        for part in ("Metrics", "B2&ndash;B3", "B4&ndash;B5", "65%", "30%", "5%", "40%", "10%", "70%", "20%", "Badge review completed", "Project review, badge earned"):
+        for part in ("Metrics", ">B1<", ">B6<", ">Earning total<", "65%", "30%", "5%", "40%", "10%", "70%", "20%", "Badge review completed", "Project review, badge earned"):
             self.assertIn(part, h)
         for gone in ("Every cycle is worth", "30 points", "6.5 badges", "&middot;", "0% of the target", "mt-legend", "sum to 100% per band"):
             self.assertNotIn(gone, h)                                                        # the dialog is just the table

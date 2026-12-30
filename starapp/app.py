@@ -9,6 +9,7 @@ import json
 import time
 import uuid
 from typing import Optional, Dict, Any, Tuple, List
+from starapp import weightages
 from starapp.models import (
     DEFAULT_CYCLE_ID, DEFAULT_PASS_MARK, User, Badge, BadgeTimeline, ProjectSubmission, AssessmentMarksheet,
     LearningMaterial, DeadlineExtension, Announcement, ReviewerProjectPrompt,
@@ -73,7 +74,7 @@ from starapp.views_guardian import (
     render_badge_return_confirm_modal, render_badge_publish_confirm_modal, render_badge_revoke_confirm_modal,
     render_guardian_cycles_view, render_create_cycle_modal, render_cycle_start_confirm_modal, render_cycle_end_confirm_modal, render_edit_cycle_modal, render_cycle_metrics_modal, render_cycle_candidate_detail_modal,
     render_badge_timeline_mapping_modal,
-    render_guardian_earning_page, render_guardian_contribution_page, render_guardian_saved_contributions, render_contribution_option_modal
+    render_guardian_earning_page, render_guardian_contribution_page, render_contribution_tools, render_guardian_saved_contributions, render_contribution_option_modal
 )
 from starapp.mapping_data import (
     get_higher_bands, filter_members_by_band_and_roles, filter_reviewers_by_band_and_roles,
@@ -842,7 +843,7 @@ class StarAppController:
         # the Guardian's final decision on a submission can be undone only by the Guardian
         "open_revoke_decision_confirm", "revoke_guardian_decision",
         # cycles & appraisals (salary / hike / promotion)
-        "activate_cycle", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal", "calculate_cycle_appraisals",
+        "activate_cycle", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal", "edit_weightages", "save_weightages", "calculate_cycle_appraisals",
         "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion", "reset_demo_data",
         # badge authoring & publication
         "save_generated_badge", "preview_badge_json", "load_badge_json_sample", "clear_badge_json", "create_badge", "save_badge_edits", "send_badge_review_request", "cancel_badge_reviewer", "manage_badge_reviewer",
@@ -928,7 +929,7 @@ class StarAppController:
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back", "go_forward", "crumb_to",
         "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "set_dashboard_view", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners",
-        "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal",
+        "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal", "edit_weightages", "save_weightages",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
         "toggle_goals_criteria", "open_rating_modal",
         "view_cycle_candidate_detail", "filter_cycle_performance",
@@ -2081,6 +2082,19 @@ class StarAppController:
         elif action == "open_cycle_metrics_modal":
             self.active_modal = "cycle_metrics_modal"
             self.modal_payload = {}
+
+        elif action == "edit_weightages":
+            self.active_modal = "cycle_metrics_modal"
+            self.modal_payload = {"editing": True}
+
+        elif action == "save_weightages":
+            ok, msg = weightages.save(store.db.conn, payload)
+            if ok:
+                self.modal_payload = {}                             # back to the table, now showing what was saved
+                self.set_flash(msg, "success")
+                self.sync_storage(force_data=True)
+            else:
+                self.set_flash(msg, "error")                        # the editor stays open so nothing typed is lost
 
         elif action == "open_edit_cycle_modal":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -4928,6 +4942,17 @@ if __name__ == "__main__":
     GOAL_PROOF_TYPES = ("image/", "application/pdf", "text/", "application/zip", "application/msword",
                         "application/vnd.openxmlformats-officedocument", "application/vnd.ms-")
 
+    def _goal_totals(self, user_id: str, person: Any, cycle_id: str) -> Dict[str, Any]:
+        """The goal summary as a page heads it: Learning and Contribution are out of the band's points for that cycle (Metrics), not out of the goals picked."""
+        summary = store.goal_summary(user_id, cycle_id)
+        enrolled = next((e for e in store.get_cycle_enrollments(cycle_id) if e.user_id == user_id), None)
+        band = str(getattr(enrolled, "band_code", "") or getattr(person, "band", "")).upper()
+        weights = store.get_kra_weightages(cycle_id).get(band)
+        if weights:
+            for key in ("learning", "contribution"):
+                summary["categories"][key]["possible"] = weights[key]
+        return summary
+
     def _render_direct_reports(self) -> str:
         """The manager's Direct Reports page (B2-B6 in the Cosmonaut portal, and the Guardian for B6 / unmapped people). It always shows the CURRENT cycle:
         the year / cycle choice of the Set Goals page does not reach it (a manager works on today's goals, so there is no dropdown here)."""
@@ -4948,10 +4973,10 @@ if __name__ == "__main__":
         if sel and self.goals_criteria_open and not (self.reportee_tab == "earning" and self.reportee_index_tab):
             enr = next((e for e in store.get_cycle_enrollments(cid) if e.user_id == sel.id), None)          # the band the person had IN the cycle on screen
             band = str(getattr(enr, "band_code", "") or getattr(sel, "band", "")).upper()
-            wts = store.get_kra_weightages().get(band, {"learning": 0, "earning": 0, "contribution": 0})
+            wts = store.get_kra_weightages(cid).get(band, {"learning": 0, "earning": 0, "contribution": 0})
             panel = render_band_criteria_panel(band, self._track_code(sel), self.reportee_tab, wts, cycle_slot(getattr(cyc, "start_date", "")))
         return render_direct_reports(
-            reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id, cid) if sel else [], store.goal_summary(sel.id, cid) if sel else {},
+            reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id, cid) if sel else [], self._goal_totals(sel.id, sel, cid) if sel else {},
             self.reportee_tab, cycle_name=getattr(cyc, "name", "") or "", cycle_end=getattr(cyc, "end_date", "") or "",
             editable=(cid == store.get_active_cycle_id() and getattr(cyc, "status", "") in ("active", "evaluating")), manager_id=me.id,
             query=self.reportee_q, mode=self.reportee_filter, limit=self.reportee_limit, menu_open=self.reportee_menu,
@@ -6762,7 +6787,12 @@ if __name__ == "__main__":
 
         elif self.active_modal == "cycle_metrics_modal":
             title = "Metrics"
-            body = render_cycle_metrics_modal(store.get_kra_weightages())
+            _editing = bool((self.modal_payload or {}).get("editing"))
+            _cid = self._get_effective_cycle_id()
+            _cyc = store.get_cycle(_cid)
+            _ended = getattr(_cyc, "status", "") == "closed"
+            _read = "" if _editing else _cid                  # the editor shows the values in force, the table the cycle's own
+            body = render_cycle_metrics_modal(store.get_kra_weightages(_read), store.get_extra_points(_read), ended=_ended, editing=_editing)
 
         elif self.active_modal == "cycle_start_confirm":
             title = "Start Cycle"
@@ -7173,8 +7203,10 @@ if __name__ == "__main__":
 
             elif self.current_view == "g_contribution":
                 page_title = "Contribution — StarApp"
+                _people = store.get_contribution_overview()
+                strip_mid_html = render_contribution_tools(_people, self.contrib_band, self.contrib_q)
                 main_content_html = render_guardian_contribution_page(
-                    store.get_contribution_overview(), self.contrib_band, self.contrib_q, self.contrib_limit,
+                    _people, self.contrib_band, self.contrib_q, self.contrib_limit,
                     targets={b: w["contribution"] for b, w in store.get_kra_weightages().items()})
 
             elif self.current_view == "g_contribution_saved":
@@ -7527,7 +7559,7 @@ if __name__ == "__main__":
                 # the band the person had IN the cycle on screen (a promotion later does not change an old cycle's criteria)
                 _enr = next((e for e in store.get_cycle_enrollments(_gcid) if e.user_id == _me.id), None)
                 _band = str(getattr(_enr, "band_code", "") or getattr(_me, "band", "")).upper()
-                _wts = store.get_kra_weightages().get(_band, {"learning": 0, "earning": 0, "contribution": 0})
+                _wts = store.get_kra_weightages(_gcid).get(_band, {"learning": 0, "earning": 0, "contribution": 0})
                 _editable = _gcid == store.get_active_cycle_id() and getattr(_gcyc, "status", "") in ("active", "evaluating")
                 _extras = render_goal_actions(render_self_rate_button(rating_context(store, _gcyc, _me.id, _me.id, self._today_ist_iso()), _me.id),
                                               render_criteria_toggle(self.goals_criteria_open), render_goal_add_button(self.cosmonaut_goals_tab, _editable))
@@ -7538,7 +7570,7 @@ if __name__ == "__main__":
                     store.get_goals(self.current_user.id, _gcid), self.cosmonaut_goals_tab,
                     cycle_name=getattr(_gcyc, "name", "") or "", cycle_end=getattr(_gcyc, "end_date", "") or "",
                     editable=_editable,
-                    manager_name=_gmgr.name if _gmgr else "your reporting manager", summary=store.goal_summary(self.current_user.id, _gcid),
+                    manager_name=_gmgr.name if _gmgr else "your reporting manager", summary=self._goal_totals(self.current_user.id, self.current_user, _gcid),
                     rating_start=getattr(_gcyc, "rating_start", "") or "", rating_end=getattr(_gcyc, "rating_end", "") or "", today_iso=self._today_ist_iso(),
                     criteria_panel_html=_panel, cycle_status=getattr(_gcyc, "status", ""),
                     learning_plan=learning_plan(store, _me, _gcid),
@@ -7684,7 +7716,9 @@ if __name__ == "__main__":
         """
 
         modal_key = ""
-        if self.active_modal:
+        if self.active_modal == "cycle_metrics_modal":
+            modal_key = self.active_modal          # its table and editor are one window: swap the content in place, no second open animation
+        elif self.active_modal:
             try:
                 modal_key = f"{self.active_modal}:{json.dumps(self.modal_payload, sort_keys=True)}"
             except Exception:

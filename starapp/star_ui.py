@@ -37,17 +37,18 @@ def star_cell(m: Optional[Dict[str, Any]], label: str) -> str:
             f'<em class="sm-tag" style="left:{pct}%"><u></u>{pct}%</em></div></div>')
 
 
-def extra_stars_cell(extra: Optional[Dict[str, int]]) -> str:
-    """Extra points earned by reviewing (5 per badge review, 3 per cosmonaut whose project review ended with the badge earned) as a glass card:
+def extra_stars_cell(extra: Optional[Dict[str, int]], rates: Dict[str, int]) -> str:
+    """Extra points earned by reviewing (`rates`: points per badge review / per project review, for that cycle) as a glass card:
     a gold point chip with the total, and one chip per source with its count and the points it brought."""
     e = extra or {}
     stars, br, pr = int(e.get("stars", 0)), int(e.get("badge_reviews", 0)), int(e.get("project_reviews", 0))
+    per_br, per_pr = rates["badge_review"], rates["project_review"]
     if stars:
-        chips = (f'<span class="sx-chip is-badge">{get_icon("award", 13)}<b>{br}</b><span>badge review{"" if br == 1 else "s"}</span><em>+{br * 5}</em></span>'
-                 f'<span class="sx-chip is-project">{get_icon("clipboard", 13)}<b>{pr}</b><span>project{"" if pr == 1 else "s"}</span><em>+{pr * 3}</em></span>')
+        chips = (f'<span class="sx-chip is-badge">{get_icon("award", 13)}<b>{br}</b><span>badge review{"" if br == 1 else "s"}</span><em>+{br * per_br}</em></span>'
+                 f'<span class="sx-chip is-project">{get_icon("clipboard", 13)}<b>{pr}</b><span>project{"" if pr == 1 else "s"}</span><em>+{pr * per_pr}</em></span>')
     else:
         chips = '<span class="sx-chip is-none"><span>No reviews yet</span></span>'
-    return (f'<div class="sm-cell sx{"" if stars else " is-zero"}" title="Extra points: {stars} ({br} badge reviews x 5, {pr} cosmonauts x 3)">'
+    return (f'<div class="sm-cell sx{"" if stars else " is-zero"}" title="Extra points: {stars} ({br} badge reviews x {per_br}, {pr} cosmonauts x {per_pr})">'
             f'<div class="sx-top"><span class="sx-ico">{get_icon("points", 15)}</span><div class="sx-num"><b>{stars}</b><span>points</span></div></div>'
             f'<div class="sx-chips">{chips}</div></div>')
 

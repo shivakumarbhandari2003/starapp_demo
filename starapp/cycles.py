@@ -1023,11 +1023,12 @@ def compute_star_metrics(cycle_id: str, rows: List[Dict[str, Any]], store: Any) 
     """{user_id: {band, learning, earning, contribution, extra}} for the candidate rows of one cycle.
     Learning = badges earned x 10 points; Earning = 0 for now (nothing is built for it yet); Contribution = the points of the cycle's accepted Contribution goals
     (each pays its catalog points) against the band's target.
-    Extra = the points from the review ledger (5 per badge review, 3 per cosmonaut whose project review ended with the badge earned): no target, a bonus."""
-    weights = store.get_kra_weightages()
+    Extra = the points from the review ledger (badge reviews and project reviews, valued in Choose Cycle > Metrics): no target, a bonus."""
+    weights = store.get_kra_weightages(cycle_id)
     ids = [r["user_id"] for r in rows]
     goal_points = store.goal_points_by_user(cycle_id, ids if len(ids) < 50 else None)
     extras = store.extra_stars_by_user(cycle_id, ids if len(ids) < 50 else None)
+    rates = store.get_extra_points(cycle_id)
     out: Dict[str, Dict[str, Any]] = {}
     from starapp import earning_index as _ei
     _cyc = store.get_cycle(cycle_id)
@@ -1046,5 +1047,6 @@ def compute_star_metrics(cycle_id: str, rows: List[Dict[str, Any]], store: Any) 
                     "learning": _star_metric(int(r.get("badges_earned", 0) or 0) * STARS_PER_BADGE, w["learning"]),
                     "earning": _star_metric(earn, w["earning"]),
                     "contribution": _star_metric(int(goal_points.get(uid, {}).get("contribution", 0)), w["contribution"]),
-                    "extra": extras.get(uid, {"stars": 0, "badge_reviews": 0, "project_reviews": 0})}
+                    "extra": extras.get(uid, {"stars": 0, "badge_reviews": 0, "project_reviews": 0}),
+                    "rates": rates}
     return out

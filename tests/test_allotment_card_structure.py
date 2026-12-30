@@ -3,6 +3,7 @@ Badge Allotment card: plain glass card (no highlighted border); the data is one 
 Mapping and Timeline; the only buttons underneath are Edit (left) and Publish / Revoke (right).
 """
 import os
+import re
 import unittest
 
 from starapp.app import StarAppController
@@ -54,7 +55,8 @@ class TestAllotmentCardButtons(unittest.TestCase):
         rule = css.split(".lg-allot-actions .lg-allot-btn {")[1].split("}")[0]
         self.assertIn("min-height: 32px", rule)
         self.assertIn("font-size: 0.8125rem", rule)
-        self.assertNotIn("46%", css)
+        allot_rules = "".join(re.findall(r"[^{}]*\.lg-allot[^{}]*\{[^}]*\}", css))     # only the card's own rules: 46% is fine elsewhere
+        self.assertNotIn("46%", allot_rules)
 
     def test_only_edit_left_and_publish_or_revoke_right_underneath(self):
         for title, expect in (("Signals Foundations", "Revoke"), ("Data Systems Architecture", "Publish")):

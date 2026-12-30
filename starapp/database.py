@@ -17,6 +17,7 @@ import base64
 import datetime
 from typing import Dict, Any, List, Optional, Tuple
 
+from starapp import weightages
 from starapp.models import DEFAULT_PASS_MARK
 
 SCHEMA_VERSION = 14
@@ -534,9 +535,6 @@ CREATE INDEX IF NOT EXISTS idx_cycle_appraisals_cycle ON cycle_performance_appra
 # DATABASE MANAGER
 # ==============================================================================
 
-STAR_BADGE_REVIEW = 5        # a reviewer completes the review of a badge (approve or return)
-STAR_PROJECT_REVIEW = 3      # a reviewer's project review ends with the cosmonaut earning the badge (per cosmonaut)
-
 STAR_DDL = """
 CREATE TABLE IF NOT EXISTS star_events (
     id TEXT PRIMARY KEY,
@@ -810,11 +808,14 @@ class DatabaseManager:
 
     def sync_star_events(self, cycle_id: Optional[str] = None) -> Tuple[int, int]:
         """Brings the `star_events` ledger in line with the review history, in one pass, and returns (added, removed).
-        * badge_review: +5 stars to the reviewer for every badge review they completed (an assignment `approved` or `returned`), once per assignment;
-        * project_review: +3 stars to the reviewer for every cosmonaut whose badge they assessed and who EARNED it (the submission is `approved`), once per
+        * badge_review: points (Choose Cycle > Metrics, `extra_points`) to the reviewer for every badge review they completed (an assignment `approved` or `returned`), once per assignment;
+        * project_review: points (same place) to the reviewer for every cosmonaut whose badge they assessed and who EARNED it (the submission is `approved`), once per
           (reviewer, cosmonaut, badge) - re-attempts never add more, and a revoked decision removes the stars again.
         Existing rows keep the stars they were written with; only missing rows are inserted and rows that no longer hold are deleted."""
         import hashlib
+        from functools import lru_cache
+        from starapp import weightages
+        points = lru_cache(maxsize=None)(lambda cid: weightages.read_points(self.conn, cid))
         cyc = " AND cycle_id = ?" if cycle_id else ""
         args = (cycle_id,) if cycle_id else ()
         known = {r[0] for r in self.conn.execute("SELECT id FROM users").fetchall()}
@@ -823,14 +824,14 @@ class DatabaseManager:
                 "SELECT id, reviewer_id, badge_id, COALESCE(decided_at, ''), cycle_id FROM badge_reviewer_assignments "
                 f"WHERE status IN ('approved', 'returned') AND COALESCE(reviewer_id, '') != ''{cyc}", args).fetchall():
             if reviewer in known:
-                desired[("badge_review", reviewer, badge, "", aid)] = (cid, "", STAR_BADGE_REVIEW, decided)
+                desired[("badge_review", reviewer, badge, "", aid)] = (cid, "", points(cid)["badge_review"], decided)
         scyc = " AND s.cycle_id = ?" if cycle_id else ""
         for reviewer, cosmo, badge, cid, at in self.conn.execute(
                 "SELECT m.reviewer_id, s.cosmonaut_id, s.badge_id, s.cycle_id, MAX(COALESCE(m.reviewed_at, s.submitted_at, '')) FROM project_submissions s "
                 "JOIN assessment_marksheets m ON m.submission_id = s.id WHERE s.status = 'approved' AND m.assessor_role = 'reviewer' "
                 f"AND COALESCE(m.reviewer_id, '') != ''{scyc} GROUP BY m.reviewer_id, s.cosmonaut_id, s.badge_id, s.cycle_id", args).fetchall():
             if reviewer in known:
-                desired[("project_review", reviewer, badge, cosmo, "")] = (cid, "", STAR_PROJECT_REVIEW, at or "")
+                desired[("project_review", reviewer, badge, cosmo, "")] = (cid, "", points(cid)["project_review"], at or "")
         have = {(r[1], r[2], r[3], r[4], r[5]): r[0] for r in self.conn.execute(
             f"SELECT id, kind, user_id, badge_id, cosmonaut_id, source_id FROM star_events WHERE 1 = 1{cyc}", args).fetchall()}
         added = removed = 0
@@ -881,8 +882,7 @@ class DatabaseManager:
         for band, learning, earning, contribution in KRA_SEED:
             self.conn.execute("INSERT OR IGNORE INTO kra_weightages (band, learning_pct, earning_pct, contribution_pct, updated_at) VALUES (?, ?, ?, ?, ?)",
                               (band, learning, earning, contribution, now))
-        # 2026-12-14: B2 / B3 Earning is 40 % (RI 20 + QI 10 + PI 10) and the other 10 % moved to Contribution (was 40 / 50 / 10)
-        self.conn.execute("UPDATE kra_weightages SET earning_pct = 40, contribution_pct = 20, updated_at = ? WHERE band IN ('B2', 'B3') AND earning_pct = 50 AND contribution_pct = 10", (now,))
+        weightages.ensure_schema(self.conn)
         self.conn.commit()
 
     def _seed_contribution_catalog(self):
@@ -1188,7 +1188,7 @@ class DatabaseManager:
         with self.conn:
             self.conn.execute("PRAGMA foreign_keys = OFF;")
             from starapp.earning_index import EARNING_TABLES
-            tables = [*EARNING_TABLES,
+            tables = [*EARNING_TABLES, "cycle_weightages", "kra_weightages", "extra_points",
                 "band_moves", "cycle_results", "cycle_ratings", "star_events", "cosmonaut_goal_events", "cosmonaut_goals", "cycle_performance_appraisals", "cycle_enrollments", "performance_cycles",
                 "badge_review_events", "badge_reviewer_assignments", "badge_powers",
                 "badge_capabilities", "badge_skills", "badge_prerequisites", "badge_timelines",
@@ -1202,6 +1202,7 @@ class DatabaseManager:
             for t in tables:
                 self.conn.execute(f"DELETE FROM {t};")
             self.conn.execute("PRAGMA foreign_keys = ON;")
+        self._ensure_kra_weightages()                     # back to the seeded band weightages
 
     def seed_system_metadata(self):
         """Seeds system roles, permissions, bands, and learning tracks idempotently."""

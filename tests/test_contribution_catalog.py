@@ -80,7 +80,8 @@ class TestContributionCatalog(unittest.TestCase):
         h = g.last_rendered_regions["mainContentHtml"]
         for gone in ("Contribution Module", "pays the points listed", "Untick a goal", "of 32 goals are available", "cc-group"):
             self.assertNotIn(gone, h, gone)                                          # the intro / eyebrow and the full list are not on this page
-        for part in ("Saved Contributions", "ID", "Name", "Band", "Required points", "Earned points", "Progress"):
+        self.assertIn("Saved Contributions", g.last_rendered_regions["topbarHtml"])      # the tools sit on the title's line
+        for part in ("ID", "Name", "Band", "Required points", "Earned points", "Progress"):
             self.assertIn(part, h, part)
         row = [r for r in store.get_contribution_overview() if r["id"] == ME][0]
         self.assertEqual((row["band"], row["taken"], row["completed"]), ("B1", 3, 2))
@@ -227,7 +228,7 @@ class TestContributionCatalog(unittest.TestCase):
         self.assertIn("ctb-elb", h)
         self.assertIn('8 points', h)
         self.assertIn('<span class="ctb-sv">0 / 10 points</span>', h)                    # the group's points
-        self.assertIn('<b>0</b> / 10 points', h)                                          # the header total: possible = 2 + 8
+        self.assertIn('<b>0</b> / 5 points', h)                                           # the header total: out of the B1 band's Contribution points
 
     def test_approved_completed_and_paid_the_listed_points_again_and_again(self):
         me, m = _login(ME), _login(MGR)

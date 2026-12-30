@@ -175,7 +175,7 @@ def freeze_cycle_results(store: Any, cycle_id: str) -> int:
     stars = compute_star_metrics(cycle_id, rows, store)
     users = [u for u in (store.get_user_by_id(r["user_id"]) for r in rows) if u is not None]
     prog = compute_band_progress(store, users)
-    weights = store.get_kra_weightages()
+    weights = store.get_kra_weightages(cycle_id)
     ratings: Dict[str, Dict[str, Any]] = {}
     for rt in store.get_cycle_ratings(cycle_id):
         ratings.setdefault(rt["user_id"], {})[rt["rater_role"]] = {"learning": rt["learning"], "earning": rt["earning"], "contribution": rt["contribution"]}
