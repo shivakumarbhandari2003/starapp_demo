@@ -89,36 +89,85 @@ ICON_SVGS = {
 }
 
 # what the result popup is headed, by the action that produced it (anything else is simply "Done")
-_POPUP_TITLES = {
-    "add_cosmonaut_goal": "Goal added", "resubmit_cosmonaut_goal": "Goal sent again", "accept_cosmonaut_goal": "Goal accepted", "approve_cosmonaut_goal": "Goal approved",
-    "reject_cosmonaut_goal": "Goal sent back", "qi_task_save": "Task saved", "qi_task_delete": "Task removed", "qi_task_send": "Task sent",
-    "qi_task_submit": "Work submitted", "qi_task_decide": "Review saved", "submit_evaluation_rubric": "Review saved", "submit_reviewer_assessment": "Review saved",
-    "qi_month_rate": "Rating saved", "submit_cycle_rating": "Rating saved", "pi_rate_month": "Rating saved", "pi_rate_months": "Rating saved",
-    "pi_save_day": "Day saved", "bu_save_ri": "Revenue saved", "save_cycle": "Cycle created", "save_cycle_year": "Cycle created",
-    "create_six_month_cycle": "Cycle created", "update_cycle": "Cycle updated", "activate_cycle": "Cycle started", "finalize_and_close_cycle": "Cycle closed",
-    "update_cycle_appraisal": "Appraisal saved", "calculate_cycle_appraisals": "Appraisal saved", "save_weightages": "Weightages saved", "save_employee": "Employee saved",
-    "toggle_employee_status": "Status changed", "create_badge": "Badge saved", "save_badge_form": "Badge saved", "save_generated_badge": "Badge saved",
-    "save_badge_edits": "Badge saved", "save_reviewed_badge": "Badge saved", "save_reviewer_badge_edits": "Badge saved", "approve_submitted_badge": "Badge approved",
-    "confirm_approve_badge": "Badge approved", "return_submitted_badge": "Badge returned", "confirm_return_badge": "Badge returned", "publish_badge": "Badge published",
-    "publish_and_unlock_badge": "Badge published", "confirm_publish_badge": "Badge published", "unpublish_badge": "Badge unpublished", "revoke_badge": "Badge revoked",
-    "revoke_guardian_decision": "Decision revoked", "send_mapping_requests": "Request sent", "send_badge_review_request": "Request sent", "request_project": "Request sent",
-    "resend_mapping_request": "Request sent again", "accept_mapping_request": "Request accepted", "reject_mapping_request": "Request declined", "delete_mapping_request": "Request removed",
-    "cancel_badge_reviewer": "Request removed", "save_band_mapping": "Mapping saved", "save_staged_mapping": "Mapping saved", "execute_cosmonaut_mapping": "Mapping saved",
-    "delete_band_mapping": "Mapping removed", "clear_band_mappings": "Mapping removed", "save_allotment_timeline": "Timeline saved", "submit_project_deliverables": "Project submitted",
-    "submit_deadline_extension_request": "Extension requested", "submit_extension_decision": "Extension updated", "broadcast_announcement": "Announcement sent", "add_skill": "Skill added",
-    "add_custom_skill": "Skill added", "remove_skill": "Skill removed", "add_certification": "Certificate added", "remove_certification": "Certificate removed",
-    "update_material": "Material saved", "delete_material": "Material removed", "promote_cosmonaut": "Promoted", "login": "Signed in",
-}
+# action(s) -> (heading, line). A line of None keeps the sentence the action wrote itself, because its outcome or numbers vary.
+_POPUP_TEXT = {action: (title, line) for actions, title, line in (
+    ('save_cycle_members', 'Members saved', None),
+    ('add_cosmonaut_goal resubmit_cosmonaut_goal', 'Goal submitted', None),
+    ('add_contribution_goals', 'Contributions added', None),
+    ('accept_cosmonaut_goal approve_cosmonaut_goal', 'Goal approved', None),
+    ('reject_cosmonaut_goal return_cosmonaut_goal', 'Goal sent back', None),
+    ('complete_cosmonaut_goal', 'Goal completed', None),
+    ('submit_evaluation_rubric submit_evaluation_marksheet submit_reviewer_assessment submit_guardian_final_assessment', 'Review submitted', None),
+    ('qi_task_save', 'Task saved', "It's in your plan for the month."),
+    ('qi_task_delete', 'Task removed', 'Your plan is up to date.'),
+    ('qi_task_send', 'Sent for approval', "Your manager has been notified."),
+    ('qi_task_submit', 'Work submitted', 'Your manager will review it.'),
+    ('qi_task_decide', 'Review saved', None),
+    ('qi_month_rate submit_cycle_rating pi_rate_month pi_rate_months', 'Rating saved', 'Your rating has been saved.'),
+    ('pi_save_day', 'Timesheet saved', None),
+    ('bu_save_ri', 'Revenue updated', None),
+    ('save_cycle save_cycle_year create_six_month_cycle', 'Cycle created', None),
+    ('update_cycle', 'Cycle updated', 'The cycle now has your changes.'),
+    ('activate_cycle', 'Cycle started', None),
+    ('finalize_and_close_cycle', 'Cycle closed', None),
+    ('update_cycle_appraisal calculate_cycle_appraisals', 'Appraisal saved', None),
+    ('save_weightages', 'Weightages updated', None),
+    ('save_employee', 'Employee saved', None),
+    ('toggle_employee_status', 'Status updated', None),
+    ('create_badge save_badge_form save_generated_badge save_badge_edits save_reviewed_badge save_reviewer_badge_edits', 'Badge saved', 'Your badge has been saved.'),
+    ('approve_submitted_badge confirm_approve_badge', 'Badge approved', None),
+    ('return_submitted_badge confirm_return_badge', 'Sent back for changes', None),
+    ('publish_badge publish_and_unlock_badge confirm_publish_badge', 'Badge published', None),
+    ('unpublish_badge revoke_badge confirm_revoke_badge', 'Badge withdrawn', None),
+    ('revoke_guardian_decision', 'Decision revoked', None),
+    ('send_mapping_requests send_badge_review_request', 'Request sent', None),
+    ('request_project', 'Project requested', None),
+    ('resend_mapping_request', 'Reminder sent', "They have been notified again."),
+    ('accept_mapping_request', 'Request accepted', None),
+    ('reject_mapping_request', 'Request declined', None),
+    ('delete_mapping_request cancel_badge_reviewer', 'Request removed', None),
+    ('save_band_mapping save_staged_mapping execute_cosmonaut_mapping', 'Mapping saved', None),
+    ('delete_band_mapping clear_band_mappings', 'Mapping removed', None),
+    ('save_allotment_timeline', 'Timeline saved', None),
+    ('send_reviewer_project', 'Project sent', None),
+    ('save_reviewer_project_prompt', 'Draft saved', "You can finish it later."),
+    ('submit_project_deliverable submit_project_deliverables', 'Project submitted', None),
+    ('submit_deadline_extension_request', 'Request sent', None),
+    ('submit_extension_decision', 'Extension updated', None),
+    ('broadcast_announcement', 'Announcement sent', None),
+    ('add_skill add_custom_skill add_custom_capability', 'Added to profile', None),
+    ('remove_skill', 'Skill removed', None),
+    ('add_certification', 'Congratulations!', None),
+    ('remove_certification', 'Certificate removed', None),
+    ('update_material save_material_form save_bulk_materials', 'Learning material saved', None),
+    ('delete_material', 'Material removed', None),
+    ('save_contribution_option toggle_contribution_option', 'Options updated', None),
+    ('promote_cosmonaut', 'Congratulations!', None),
+    ('reset_demo_data reset_mapping_demo', 'Data reset', None),
+) for action in actions.split()}
 _SENTENCE_END = re.compile(r"(?<![ .][A-Z])(?<=[.!])\s+(?=[A-Z\"'])")
+
+
+_GOODBYE = re.compile(r"^Goodbye, (.+)\. You have been signed out\.$")
+_GREETING = re.compile(r"^(Good \w+!) Welcome back, (.+)\. (Wishing .+)$")
 
 
 def result_popup(action: str, message: str, kind: str) -> Dict[str, str]:
     """A success says what happened in one sentence; an error or warning keeps its whole explanation."""
     if message.startswith("Nothing to change"):                                   # saved without edits: do not claim anything was saved
         return {"title": "No changes", "message": "", "type": "info"}
+    hello = _GREETING.match(message)
+    if hello:                                                                     # signing in greets the person by name
+        return {"title": f"Welcome back, {hello[2]}", "message": f"{hello[1]} {hello[3]}", "type": kind}
+    bye = _GOODBYE.match(message)
+    if bye:
+        return {"title": f"See you soon, {bye[1]}", "message": "You have been signed out securely.", "type": "success"}
     if kind in ("success", "info"):
         message = _SENTENCE_END.split(message.strip(), 1)[0]
-    return {"title": _POPUP_TITLES.get(action, "Done") if kind == "success" else "", "message": message, "type": kind}
+    if kind != "success":
+        return {"title": "", "message": message, "type": kind}                    # the browser heads errors and warnings by kind
+    title, line = _POPUP_TEXT.get(action, ('Completed', None))
+    return {"title": title, "message": line or message, "type": kind}
 
 
 def empty_state(icon: str, title: str, action: str = "", small: bool = False) -> str:

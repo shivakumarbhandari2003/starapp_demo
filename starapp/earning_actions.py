@@ -249,7 +249,7 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
         except ValueError as e:
             return fail(str(e))
         store.mark_dirty()
-        return ctrl.set_flash(f"Saved the Revenue Index target of {person.name}.", "success")
+        return ctrl.set_flash(f"Revenue target saved for {person.name}.", "success")
 
     if action == "bu_open_calc":
         person = bu_person()
@@ -276,7 +276,7 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
         store.mark_dirty()
         ctrl.active_modal = None
         label = ei.cycle_months(cyc.start_date, cyc.end_date)[month - 1]["label"]
-        ctrl.set_flash(f"Revenue Index {value:g} saved for {person.name}, {label}.", "success")
+        ctrl.set_flash(f"Revenue {value:g} saved for {person.name}, {label}.", "success")
         try:
             store.add_notification(person.id, "Revenue Index updated", f"{user.name} saved your Revenue Index for {label}.", link_section="c_goals")
         except Exception:
@@ -298,7 +298,7 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
             return fail(str(e))
         store.mark_dirty()
         ctrl.pi_date = str(p.get("date") or "")[:10]
-        ctrl.set_flash(f"Timesheet saved: {ei.fmt_hours(total)} h on {ei._d(ctrl.pi_date).strftime('%d %b %Y')}.", "success")
+        ctrl.set_flash(f"{ei.fmt_hours(total)} h logged for {ei._d(ctrl.pi_date).strftime('%d %b %Y')}.", "success")
         return
 
     if action == "pi_rate_months":                                   # the Save button of the Rating window: every month the manager changed, saved together
@@ -312,7 +312,7 @@ def handle(ctrl: Any, action: str, payload: Any) -> None:
         except ValueError as e:
             return fail(str(e))
         store.mark_dirty()
-        ctrl.set_flash(f"Ratings saved ({n} month{'s' if n != 1 else ''}).", "success")
+        ctrl.set_flash(f"Ratings saved for {n} month{'s' if n != 1 else ''}.", "success")
         return
     if action == "pi_rate_month":                                    # the reporting manager rates ONE month of a direct report, 1-10; the average of the months is the index
         cid = str(p.get("cosmonaut_id") or "")

@@ -10,6 +10,7 @@ import time
 import uuid
 from typing import Optional, Dict, Any, Tuple, List
 from starapp import weightages
+from starapp.read_batch import batched_reads
 from starapp.models import (
     DEFAULT_CYCLE_ID, DEFAULT_PASS_MARK, User, Badge, BadgeTimeline, ProjectSubmission, AssessmentMarksheet,
     LearningMaterial, DeadlineExtension, Announcement, ReviewerProjectPrompt,
@@ -59,6 +60,9 @@ from starapp.views_common import (result_popup, empty_state,
 )
 from starapp.views_dashboard import DASHBOARD_OPTIONS, DASHBOARD_VIEW_DEFAULT, build_dashboard_data, render_cosmonaut_insights
 from starapp.employee_actions import EmployeeActions, EMPLOYEE_ACTIONS, EMPLOYEE_MODALS
+from starapp import employees as company
+from starapp import members
+from starapp.views_members import render_members_modal
 from starapp.accounts import is_active as account_is_active
 from starapp.views_guardian import (
     render_decision_revoke_confirm_modal,
@@ -461,7 +465,19 @@ class StarAppController(EmployeeActions):
             self.create_badge_json_mismatch = None
             self.create_badge_json_error = None
             self.create_badge_json_warnings = []
-            self.set_flash("The selection changed, so the preview was cleared. Preview the JSON again.", "info")
+            self.set_flash("Your selection changed. Please preview the JSON again.", "info")
+
+    def _cycle_member_for(self, action: str, payload_json: str) -> bool:
+        subject = self.current_user.id
+        if action in self._ABOUT_MEMBER_ACTIONS:
+            try:
+                data = json.loads(payload_json or "{}")
+            except ValueError:
+                data = {}
+            data = data if isinstance(data, dict) else {}
+            subject = str(data.get("user_id") or data.get("cosmonaut_id") or subject)
+        cycle = self._rating_cycle() if action == "submit_cycle_rating" else store.get_cycle(store.get_active_cycle_id())
+        return cycle is None or members.is_member(store, cycle.id, subject)
 
     def _take_toast(self, is_guardian_view: bool) -> Optional[Dict[str, str]]:
         """The pending message, handed to the browser once."""
@@ -849,7 +865,17 @@ class StarAppController(EmployeeActions):
     _STAR_SYNC_ACTIONS = frozenset({"submit_guardian_final_assessment", "earn_badge", "award_badge", "submit_evaluation_marksheet", "submit_evaluation_rubric",
                                     "revoke_guardian_decision"})
 
+    # what a person does for themselves in a cycle: refused when they are not one of its members
+    _OWN_CYCLE_ACTIONS = frozenset({
+        "add_cosmonaut_goal", "open_goal_add_modal", "open_goal_complete_modal", "complete_cosmonaut_goal", "open_goal_resubmit_modal", "resubmit_cosmonaut_goal",
+        "open_contribution_picker", "add_contribution_goals", "qi_task_save", "qi_task_delete", "qi_task_send", "qi_task_submit", "pi_save_day",
+        "submit_project_deliverables", "submit_project_deliverable", "submit_deadline_extension_request", "request_project",
+    })
+    # actions about somebody else (the id is in the payload) that only make sense for a member
+    _ABOUT_MEMBER_ACTIONS = frozenset({"submit_cycle_rating", "qi_month_rate", "pi_rate_month", "pi_rate_months"})
+
     _GUARDIAN_ONLY_ACTIONS = frozenset({
+        "open_cycle_members", "save_cycle_members",
         *EMPLOYEE_ACTIONS,
         # the list of contribution goals cosmonauts can pick from is the Guardian's alone
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners",
@@ -1042,7 +1068,7 @@ class StarAppController(EmployeeActions):
         self.cosmonaut_submission_badge_id = None
         self.cosmonaut_results_badge_id = None
         self.active_modal = None
-        self.set_flash(f"'{active.name}' has started. You are now in the new cycle (ends {active.end_date}).", "info")
+        self.set_flash(f"'{active.name}' has started. It ends on {active.end_date}.", "info")
 
     def _close_overdue_cycles(self):
         """A cycle closes by itself the day after its end date (IST), for everybody at once; the Guardian can extend the end date before that."""
@@ -1062,8 +1088,13 @@ class StarAppController(EmployeeActions):
         if action != "login" and self.current_user and not account_is_active(store, self.current_user.id):
             self.current_user, self.current_view, self.active_modal = None, "login", None
             action = "get_ui"
+        if self.current_user and (action in self._OWN_CYCLE_ACTIONS or action in self._ABOUT_MEMBER_ACTIONS) and not self._cycle_member_for(action, payload_json):
+            self.set_flash("You are not part of this cycle.", "error")
+            self._last_render_source = f"action:{action}"
+            self.render()
+            return
         if action in self._GUARDIAN_ONLY_ACTIONS and not self._is_guardian_user():
-            self.set_flash("You do not have permission to perform that action.", "error")
+            self.set_flash("You don't have permission for this action.", "error")
             print(f"[Controller] DENIED guardian-only action '{action}' for user "
                   f"{getattr(self.current_user, 'id', None)!r}")
             self._last_render_source = f"action:{action}"
@@ -1073,7 +1104,7 @@ class StarAppController(EmployeeActions):
         curr_cyc = store.get_cycle(eff_cid)
         if curr_cyc and getattr(curr_cyc, "status", "active") == "closed" and action not in self._CYCLE_READONLY_SAFE_ACTIONS:
             self.set_flash(
-                f"Cycle '{curr_cyc.name}' is closed (Read-Only Archive). Switch to an active cycle or launch a new 6-month cycle to make changes.",
+                f"'{curr_cyc.name}' is closed and view-only. Switch to the active cycle to make changes.",
                 "error"
             )
             with store.cycle_scope(eff_cid):
@@ -1094,12 +1125,12 @@ class StarAppController(EmployeeActions):
                     store.resync_from_database()
                 except Exception:
                     pass
-                self.set_flash("Your change could not be saved (database busy). Nothing was modified - please try again.", "error")
+                self.set_flash("Your change wasn't saved because the system was busy. Please try again.", "error")
                 print(f"[Controller] write failure during '{action}': {exc}")
             except Exception as exc:  # never leave the UI frozen on an unexpected handler error
                 import traceback
                 traceback.print_exc()
-                self.set_flash("Something went wrong while processing that action. Please try again.", "error")
+                self.set_flash("Something went wrong. Please try again.", "error")
                 print(f"[Controller] unexpected error during '{action}': {exc!r}")
             self._last_render_source = f"action:{action}"
             self.render()
@@ -1271,7 +1302,7 @@ class StarAppController(EmployeeActions):
             self.is_editing_badge = False
             all_caps, skills_for = self._badge_master_lists()
             if not self.create_badge_band:
-                self.set_flash("Select a band first.", "error")
+                self.set_flash("Please select a band first.", "error")
             elif payload.get("file_error"):
                 self.create_badge_json_error = str(payload.get("file_error"))[:200]
                 self.set_flash(self.create_badge_json_error, "error")
@@ -1279,7 +1310,7 @@ class StarAppController(EmployeeActions):
                 result = parse_badge_json(text, powers=POWERS_LIST, capabilities=all_caps, skills_for=skills_for)
                 if not result["ok"]:
                     self.create_badge_json_error = "\n".join(result["errors"])
-                    self.set_flash("The JSON has a problem: fix it and preview again.", "error")
+                    self.set_flash("The JSON has an error. Fix it and preview again.", "error")
                 else:
                     sel = result["selection"]
                     current = {"power": self.create_badge_power, "capability": self.create_badge_capability, "skill": self.create_badge_skill}
@@ -1290,7 +1321,7 @@ class StarAppController(EmployeeActions):
                             "Change the selection, or use the JSON's own selection."
                         )
                         self.create_badge_json_mismatch = sel
-                        self.set_flash("The JSON does not match the selected Power, Capability and Skill.", "error")
+                        self.set_flash("The JSON doesn't match the selected Power, Capability and Skill.", "error")
                     else:
                         if sel != current:
                             self.create_badge_power, self.create_badge_capability, self.create_badge_skill = sel["power"], sel["capability"], sel["skill"]
@@ -1305,7 +1336,7 @@ class StarAppController(EmployeeActions):
                         if same is not None:
                             self.create_badge_json_warnings.append(
                                 f'A badge for the skill "{sel["skill"]}" already exists in Band {self.create_badge_band} ("{same.title}"). Saving will update it.')
-                        self.set_flash("Preview ready. Check it below, then press Save Badge.", "success")
+                        self.set_flash("Preview ready. Review it, then select Save Badge.", "success")
 
         elif action == "load_badge_json_sample":
             from starapp.badge_json import build_badge_json
@@ -1363,7 +1394,7 @@ class StarAppController(EmployeeActions):
                 t = self.created_badge_data.get("title", "")
                 self.created_badge_data["location"] = f"{t} -> {self.create_badge_skill} -> {self.create_badge_capability} -> {self.create_badge_power} -> Band {self.create_badge_band}"
                 self.is_editing_badge = False
-                self.set_flash("Badge edits applied successfully.", "info")
+                self.set_flash("Your badge edits are saved.", "info")
 
         elif action == "save_generated_badge":
             payload_data = None
@@ -1464,7 +1495,7 @@ class StarAppController(EmployeeActions):
                 self.create_badge_json_warnings = []
                 self.create_badge_band = active_band  # Strictly preserve active band workspace!
                 self.is_editing_badge = False
-                self.set_flash(f"Badge '{saved_title}' saved successfully! View it anytime under Saved Badges below.", "success")
+                self.set_flash(f"Badge '{saved_title}' saved successfully. Find it under Saved Badges.", "success")
             else:
                 self.set_flash(msg, "error")
 
@@ -1506,7 +1537,7 @@ class StarAppController(EmployeeActions):
                 self.create_badge_capability = getattr(b, "capability", "Data & Machine")
                 self.create_badge_skill = getattr(b, "skill", "Hardware")
                 self.is_editing_badge = False
-                self.set_flash(f"Loaded saved badge '{b.title}'", "info")
+                self.set_flash(f"'{b.title}' is loaded and ready to edit.", "info")
 
         elif action == "add_custom_capability":
             if isinstance(payload, str):
@@ -1521,14 +1552,14 @@ class StarAppController(EmployeeActions):
                 cap_name = ""
             cap_name = cap_name.strip()
             if not cap_name:
-                self.set_flash("Capability name cannot be empty.", "warning")
+                self.set_flash("Please enter a capability name.", "warning")
             else:
                 success, msg = store.add_custom_capability(cap_name, created_by=self.current_user.id if self.current_user else "guardian_1")
                 if success:
                     self.create_badge_capability = cap_name
                     skills = store.get_custom_skills(cap_name)
                     self.create_badge_skill = skills[0] if skills else f"{cap_name} Core"
-                    self.set_flash(f"Custom capability '{cap_name}' added and saved to database.", "success")
+                    self.set_flash(f"Capability '{cap_name}' added.", "success")
                 else:
                     self.set_flash(msg, "warning")
 
@@ -1556,13 +1587,13 @@ class StarAppController(EmployeeActions):
 
             skill_name = skill_name.strip()
             if not skill_name:
-                self.set_flash("Skill name cannot be empty.", "warning")
+                self.set_flash("Please enter a skill name.", "warning")
             else:
                 success, msg = store.add_custom_skill(skill_name, capability_name=target_cap, created_by=self.current_user.id if self.current_user else "guardian_1")
                 if success:
                     self.create_badge_capability = target_cap
                     self.create_badge_skill = skill_name
-                    self.set_flash(f"Custom skill '{skill_name}' added under '{target_cap}' and saved to database.", "success")
+                    self.set_flash(f"Skill '{skill_name}' added under '{target_cap}'.", "success")
                 else:
                     self.set_flash(msg, "warning")
 
@@ -1600,10 +1631,10 @@ class StarAppController(EmployeeActions):
                 p_obj = json.loads(self.create_badge_prompt_json)
                 self.create_badge_prompt_json = json.dumps(p_obj, indent=2)
                 self.create_badge_json_error = None
-                self.set_flash("Prompt JSON formatted successfully.", "info")
+                self.set_flash("The JSON is formatted.", "info")
             except Exception as e:
                 self.create_badge_json_error = f"Cannot format invalid JSON: {e}"
-                self.set_flash(f"JSON Syntax Error: {e}", "error")
+                self.set_flash(f"Invalid JSON: {e}", "error")
 
         elif action == "preview_new_badge":
             if isinstance(payload, dict):
@@ -1614,25 +1645,25 @@ class StarAppController(EmployeeActions):
                     self.create_badge_prompt_json = payload["prompt_json"]
 
             if not self.create_badge_band:
-                self.set_flash("Please select a target band for the badge.", "error")
+                self.set_flash("Please select a target band.", "error")
             elif self.create_badge_band == "B6":
-                self.set_flash("B6 badges cannot be assigned via standard reviewer workflow (executive council review required).", "error")
+                self.set_flash("B6 badges need an executive council review.", "error")
             elif not self.create_badge_reviewer_id:
-                self.set_flash("Please select an eligible higher-band reviewer.", "error")
+                self.set_flash("Please select an eligible reviewer from a higher band.", "error")
             else:
                 is_elig, elig_err = store.verify_reviewer_eligibility(self.create_badge_reviewer_id, self.create_badge_band)
                 if not is_elig:
-                    self.set_flash(f"Selected reviewer ineligible: {elig_err}", "error")
+                    self.set_flash(f"That reviewer isn't eligible: {elig_err}", "error")
                 else:
                     try:
                         parsed_prompt = json.loads(self.create_badge_prompt_json)
                         if not isinstance(parsed_prompt, dict) or "prompt" not in parsed_prompt:
-                            self.set_flash("Structured JSON prompt must be an object containing a 'prompt' property.", "error")
+                            self.set_flash("The JSON prompt must include a 'prompt' field.", "error")
                         else:
                             code = self.create_badge_metadata.get("code", "").strip()
                             title = self.create_badge_metadata.get("title", "").strip()
                             if not code or not title:
-                                self.set_flash("Badge Code and Title are required.", "error")
+                                self.set_flash("Please enter a badge code and title.", "error")
                             else:
                                 self.active_modal = "badge_creation_preview"
                                 self.modal_payload = {
@@ -1652,12 +1683,12 @@ class StarAppController(EmployeeActions):
                                 }
                     except Exception as e:
                         self.create_badge_json_error = str(e)
-                        self.set_flash(f"Invalid JSON Prompt: {e}", "error")
+                        self.set_flash(f"Invalid JSON prompt: {e}", "error")
 
         elif action == "create_badge":
             user_roles = getattr(self.current_user, "roles", [self.current_user.role]) if self.current_user else []
             if not self.current_user or ("guardian" not in user_roles and self.current_user.role != "guardian"):
-                self.set_flash("Only Guardian / Training Mentors can author new badges.", "error")
+                self.set_flash("Only Guardians and Training Mentors can create badges.", "error")
             else:
                 draft = (
                     payload
@@ -1720,12 +1751,12 @@ class StarAppController(EmployeeActions):
                 if success:
                     rev_user = store.get_user_by_id(reviewer_id)
                     rev_name = rev_user.name if rev_user else reviewer_id
-                    self.set_flash(f"Badge '{code}: {title}' successfully created and submitted to {rev_name} for approval.", "success")
+                    self.set_flash(f"Badge '{code}: {title}' sent to {rev_name} for approval.", "success")
                     self.active_modal = None
                     self.modal_payload = {}
                     self.current_view = "g_badge_approval"
                 else:
-                    self.set_flash(f"Failed to create badge: {msg}", "error")
+                    self.set_flash(f"The badge wasn't created: {msg}", "error")
 
         elif action == "filter_badge_approval":
             self.badge_approval_filter = payload if isinstance(payload, str) else payload.get("filter", "all")
@@ -1740,7 +1771,7 @@ class StarAppController(EmployeeActions):
                 self.active_modal = "badge_inspect"
                 self.modal_payload = {"badge_id": b_id}
             else:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
 
         elif action == "open_badge_activity_log":
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
@@ -1749,7 +1780,7 @@ class StarAppController(EmployeeActions):
                 self.active_modal = "badge_activity_log"
                 self.modal_payload = {"badge_id": b_id}
             else:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
 
         elif action in ("open_cosmonaut_badge_page", "toggle_cosmonaut_badge_card", "open_cosmonaut_badge_preview"):
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
@@ -1769,13 +1800,13 @@ class StarAppController(EmployeeActions):
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
             badge = store.get_badge(b_id)
             if not badge:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             else:
                 user_roles = getattr(self.current_user, "roles", [self.current_user.role]) if self.current_user else []
                 is_assigned = (getattr(badge, "assigned_reviewer_id", "") == (self.current_user.id if self.current_user else ""))
                 is_guardian = "guardian" in user_roles
                 if not (is_assigned or is_guardian):
-                    self.set_flash("Unauthorized: Only the assigned Badge Reviewer or Guardian can edit this submission.", "error")
+                    self.set_flash("Only the assigned reviewer or Guardian can edit this submission.", "error")
                 else:
                     self.active_modal = "badge_reviewer_edit"
                     self.modal_payload = {"badge_id": b_id}
@@ -1785,7 +1816,7 @@ class StarAppController(EmployeeActions):
             b_id = str(b_id).strip().replace('"', '')
             badge = store.get_badge(b_id)
             if not badge:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             elif not self._can_open_badge_review(badge):
                 raise ActionDenied("This badge was not sent to you for review.")
             else:
@@ -1816,7 +1847,7 @@ class StarAppController(EmployeeActions):
             if denied:
                 self.set_flash(denied, "error")
             elif not isinstance(payload, dict):
-                self.set_flash("Nothing to save.", "warning")
+                self.set_flash("There are no changes to save.", "warning")
             else:
                 from starapp.badge_generator import structured_badge_from_row, apply_badge_edits
                 data = structured_badge_from_row(badge)
@@ -1826,9 +1857,9 @@ class StarAppController(EmployeeActions):
                 clash = next((o for o in store.get_all_badges(cycle_id=getattr(badge, "cycle_id", None))
                               if o.id != badge.id and getattr(o, "target_band", "") == band and o.title.strip().lower() == new_title.lower()), None)
                 if not new_title or not data.get("outcomes"):
-                    self.set_flash("A badge needs a title and at least one outcome.", "warning")
+                    self.set_flash("Add a badge title and at least one outcome.", "warning")
                 elif clash:
-                    self.set_flash(f"Band {band} already has a badge titled '{clash.title}'. Pick a different title.", "warning")
+                    self.set_flash(f"Band {band} already has a badge titled '{clash.title}'. Choose another title.", "warning")
                 else:
                     skill, cap, power = getattr(badge, "skill", ""), getattr(badge, "capability", ""), getattr(badge, "power", "")
                     data["location"] = f"{new_title} -> {skill} -> {cap} -> {power} -> Band {band}"
@@ -1852,21 +1883,21 @@ class StarAppController(EmployeeActions):
                                 message=f"{self.current_user.name} corrected '{new_title}' (Band {band}) during review. The saved badge now shows the reviewer's changes.",
                                 link_section="g_create_badge", event_type="badge_edited", related_badge_id=badge.id,
                             )
-                        self.set_flash(f"Changes saved to '{new_title}'. The Guardian sees the same updated badge; it is still awaiting your decision.", "success")
+                        self.set_flash(f"Changes to '{new_title}' saved. It still awaits your decision.", "success")
                     else:
-                        self.set_flash(f"Failed to save changes: {msg}", "error")
+                        self.set_flash(f"Your changes weren't saved: {msg}", "error")
 
         elif action == "save_reviewed_badge":
             b_id = payload.get("badge_id") if isinstance(payload, dict) else ""
             badge = store.get_badge(b_id)
             if not badge:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             else:
                 user_roles = getattr(self.current_user, "roles", [self.current_user.role]) if self.current_user else []
                 is_assigned = (getattr(badge, "assigned_reviewer_id", "") == (self.current_user.id if self.current_user else ""))
                 is_guardian = "guardian" in user_roles
                 if not (is_assigned or is_guardian):
-                    self.set_flash("Unauthorized: Only the assigned Badge Reviewer or Guardian can save edits.", "error")
+                    self.set_flash("Only the assigned reviewer or Guardian can save edits.", "error")
                 else:
                     updates = {
                         "title": payload.get("title", badge.title),
@@ -1892,25 +1923,25 @@ class StarAppController(EmployeeActions):
                         if payload.get("and_approve", False):
                             ok, app_msg = store.approve_badge(b_id, reviewer_id, reviewer_name, notes=notes_val)
                             if ok:
-                                self.set_flash(f"Badge '{badge.code}: {updates['title']}' updated and authorized successfully!", "success")
+                                self.set_flash(f"Badge '{badge.code}: {updates['title']}' updated and approved.", "success")
                             else:
-                                self.set_flash(f"Edits saved, but authorization failed: {app_msg}", "warning")
+                                self.set_flash(f"Edits saved, but approval failed: {app_msg}", "warning")
                         else:
-                            self.set_flash(f"Changes to '{badge.code}' saved successfully. Badge remains pending authorization.", "success")
+                            self.set_flash(f"Changes to '{badge.code}' saved successfully. It still awaits approval.", "success")
                         self.active_modal = None
                         self.modal_payload = {}
                     else:
-                        self.set_flash(f"Failed to update badge: {msg}", "error")
+                        self.set_flash(f"The badge wasn't updated: {msg}", "error")
 
         elif action == "confirm_approve_badge":
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
             badge = store.get_badge(b_id)
             if not badge:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             else:
                 user_roles = getattr(self.current_user, "roles", [self.current_user.role]) if self.current_user else []
                 if "badge_reviewer" not in user_roles:
-                    self.set_flash("Unauthorized: Only authorized Badge Reviewers can authorize badges.", "error")
+                    self.set_flash("Only badge reviewers can approve badges.", "error")
                 else:
                     self.active_modal = "badge_approval_confirm"
                     self.modal_payload = {"badge_id": b_id}
@@ -1919,19 +1950,19 @@ class StarAppController(EmployeeActions):
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
             badge = store.get_badge(b_id)
             if not badge:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             else:
                 user_roles = getattr(self.current_user, "roles", [self.current_user.role]) if self.current_user else []
                 if "badge_reviewer" not in user_roles:
-                    self.set_flash("Unauthorized: Only users with the Badge Reviewer role can approve badges.", "error")
+                    self.set_flash("Only badge reviewers can approve badges.", "error")
                 else:
                     success, msg = store.approve_badge(b_id, self.current_user.id)
                     if success:
-                        self.set_flash(f"Badge '{badge.code}: {badge.title}' has been successfully authorized and approved.", "success")
+                        self.set_flash(f"Badge '{badge.code}: {badge.title}' is approved.", "success")
                         self.active_modal = None
                         self.modal_payload = {}
                     else:
-                        self.set_flash(f"Approval failed: {msg}", "error")
+                        self.set_flash(f"The badge wasn't approved: {msg}", "error")
 
         elif action == "send_badge_review_request":
             if isinstance(payload, str) and payload.strip():
@@ -1942,7 +1973,7 @@ class StarAppController(EmployeeActions):
             b_id = payload.get("badge_id", "")
             r_id = payload.get("reviewer_id", "")
             if not b_id or not r_id:
-                self.set_flash("Please select an eligible higher-band reviewer.", "warning")
+                self.set_flash("Please select an eligible reviewer from a higher band.", "warning")
             else:
                 creator_id = self.current_user.id if self.current_user else "guardian_1"
                 success, msg = store.assign_and_request_badge_review(b_id, r_id, creator_id)
@@ -1961,13 +1992,13 @@ class StarAppController(EmployeeActions):
                 self.active_modal = "badge_reviewer_manage"
                 self.modal_payload = {"badge_id": b_id}
             else:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
 
         elif action == "cancel_badge_reviewer":
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
             b_id = str(b_id).strip().replace('"', '')
             if not store.get_badge(b_id):
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             else:
                 actor_id = self.current_user.id if self.current_user else "guardian_1"
                 success, msg = store.cancel_badge_review_request(b_id, actor_id)
@@ -1980,7 +2011,7 @@ class StarAppController(EmployeeActions):
             b_id = payload if isinstance(payload, str) else payload.get("badge_id", "")
             badge = store.get_badge(b_id)
             if not badge:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             else:
                 self.active_modal = "badge_reviewer_return"
                 self.modal_payload = {"badge_id": b_id}
@@ -1995,13 +2026,13 @@ class StarAppController(EmployeeActions):
             notes = payload.get("notes", "")
             badge = store.get_badge(b_id)
             if not badge:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
             else:
                 rev_id = self.current_user.id if self.current_user else "guardian_1"
                 rev_name = self.current_user.name if self.current_user else "Reviewer"
                 success, msg = store.return_badge(b_id, rev_id, rev_name, notes)
                 if success:
-                    self.set_flash(f"Badge '{badge.code}' returned with revision feedback.", "info")
+                    self.set_flash(f"Badge '{badge.code}' returned with your feedback.", "info")
                     self.active_modal = None
                     self.modal_payload = {}
                 else:
@@ -2014,20 +2045,21 @@ class StarAppController(EmployeeActions):
             self.cosmo_requests_search = payload if isinstance(payload, str) else payload.get("query", "")
 
         elif action == "logout":
+            leaving = self.current_user.name if self.current_user else ""
             self.current_user = None
             self.current_view = "login"
             self.active_modal = None
             self.login_error = None
             self.login_email_draft = ""
             self._reset_history()
-            self.set_flash("You have been signed out.", "info")
+            self.set_flash(f"Goodbye, {leaving}. You have been signed out." if leaving else "You have been signed out.", "info")
 
         elif action == "reset_demo_data":
             store.reset_to_seed()
             self.selected_cycle_id = store.get_active_cycle_id()
             self.active_modal = None
             self._reset_history()
-            self.set_flash("StarApp demo data has been restored to factory default.", "success")
+            self.set_flash("Demo data has been restored.", "success")
 
         # --- 6-Month Cycle & Performance Management Actions ---
         elif action == "select_cycle_year":                                  # the cycles page shows one performance year (its H1 and H2) at a time
@@ -2039,7 +2071,7 @@ class StarAppController(EmployeeActions):
             c_id = str(c_id).strip().replace('"', '')
             cyc = store.get_cycle(c_id)
             if cyc and getattr(cyc, "status", "") == "upcoming":
-                self.set_flash(f"'{cyc.name}' has not started yet. Start it to open it.", "info")
+                self.set_flash(f"'{cyc.name}' hasn't started. Start it to open it.", "info")
             elif cyc:
                 self.selected_cycle_id = cyc.id
                 self._manual_cycle_pick_for = store.get_active_cycle_id() if cyc.id != store.get_active_cycle_id() else ""
@@ -2057,16 +2089,39 @@ class StarAppController(EmployeeActions):
                 self.active_modal = None
                 st_note = "Previous Cycle Archive (Filtered View)" if cyc.status == "closed" else "Active Cycle"
                 if self._is_guardian_user():
-                    self.set_flash(f"Global Filter set to {cyc.name} ({cyc.start_date} → {cyc.end_date}) — {st_note}.", "info")
+                    self.set_flash(f"Now viewing {cyc.name} ({cyc.start_date} → {cyc.end_date}), {st_note}.", "info")
                 else:                                                      # cosmonauts / reviewers: plain words
-                    self.set_flash(f"Showing {cyc.name}" + (": it has ended, so it is view-only." if cyc.status == "closed" else ", the active cycle."), "info")
+                    self.set_flash(f"Now viewing {cyc.name}" + (", which has ended and is view-only." if cyc.status == "closed" else ", the active cycle."), "info")
                 self.sync_storage()
                 self._last_render_source = f"action:{action}"
                 with store.cycle_scope(cyc.id):
                     self.render()
                 return
             else:
-                self.set_flash("Selected performance cycle not found.", "error")
+                self.set_flash("We couldn't find that cycle.", "error")
+
+        elif action == "open_cycle_members":
+            data = payload if isinstance(payload, dict) else {}
+            target = store.get_cycle(str(data.get("cycle_id", "")))
+            if target and target.status != "closed":
+                self.active_modal, self.modal_payload = "cycle_members", {"cycle_id": target.id}
+            else:
+                self.set_flash("An ended cycle can't be changed.", "error")
+
+        elif action == "save_cycle_members":
+            data = payload if isinstance(payload, dict) else {}
+            cid, chosen = str(data.get("cycle_id", "")), data.get("members")
+            staff = [p["id"] for p in company.employees(store) if p["active"]]
+            ok, msg = members.save(store, self.current_user, cid, chosen if isinstance(chosen, list) else [], staff)
+            if not ok:
+                self.set_flash(msg, "error")                                   # the dialog stays open
+            else:
+                self.active_modal, self.modal_payload = None, {}
+                if data.get("start"):
+                    self.handle_event("activate_cycle", json.dumps({"cycle_id": cid}))
+                    return
+                self.set_flash(msg, "success")
+                self.sync_storage(force_data=True)
 
         elif action == "activate_cycle" and not (isinstance(payload, dict) and payload.get("confirmed")) and self._cycle_start_warning(payload):
             pass                                                           # the warning dialog is open: nothing starts until the Guardian confirms
@@ -2118,9 +2173,9 @@ class StarAppController(EmployeeActions):
             c_id = str(p_dict.get("cycle_id") or "") if isinstance(payload, dict) else str(payload or "").strip().replace('"', '')
             cyc = store.get_cycle(c_id or self._get_effective_cycle_id())
             if not cyc:
-                self.set_flash("Cycle not found.", "error")
+                self.set_flash("We couldn't find that cycle.", "error")
             elif getattr(cyc, "status", "") == "closed":
-                self.set_flash(f"'{cyc.name}' has ended. A closed cycle is final and cannot be edited.", "error")
+                self.set_flash(f"'{cyc.name}' has ended and can't be edited.", "error")
             else:
                 self.active_modal = "edit_cycle_modal"
                 self.modal_payload = {"cycle_id": cyc.id}
@@ -2207,7 +2262,7 @@ class StarAppController(EmployeeActions):
             c_id = p_dict.get("cycle_id") or self._get_effective_cycle_id()
             actor_id = self.current_user.id if self.current_user else "guardian_1"
             saved = calculate_and_save_cycle_appraisals(c_id, store, actor_id=actor_id)
-            self.set_flash(f"Calculated cycle performance (Cosmonaut + Reviewer) for {len(saved)} members.", "success")
+            self.set_flash(f"Performance calculated for {len(saved)} members.", "success")
 
         elif action == "update_cycle_appraisal":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -2215,7 +2270,7 @@ class StarAppController(EmployeeActions):
             u_id = p_dict.get("user_id", "")
             cyc = store.get_cycle(c_id)
             if cyc and cyc.status == "closed":
-                self.set_flash("Cannot edit appraisals on a finalized/closed cycle.", "error")
+                self.set_flash("Appraisals in a closed cycle can't be edited.", "error")
             elif u_id:
                 calculate_and_save_cycle_appraisals(c_id, store, actor_id=self.current_user.id if self.current_user else "guardian_1", preserve_manual_overrides=True)
                 app_obj = store.get_cycle_appraisal(c_id, u_id)
@@ -2245,7 +2300,7 @@ class StarAppController(EmployeeActions):
                         store.save_cycle_enrollment(enr)
 
                     self.active_modal = None
-                    self.set_flash(f"Saved cycle appraisal adjustment (+{hike_pct:.1f}% hike).", "success")
+                    self.set_flash(f"Appraisal saved with a {hike_pct:.1f}% hike.", "success")
 
         elif action == "finalize_and_close_cycle":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -2263,9 +2318,9 @@ class StarAppController(EmployeeActions):
             c_id = str(p_dict.get("cycle_id") or self._get_effective_cycle_id())
             cyc = store.get_cycle(c_id)
             if not cyc:
-                self.set_flash("Cycle not found.", "error")
+                self.set_flash("We couldn't find that cycle.", "error")
             elif getattr(cyc, "status", "") not in ("active", "evaluating"):
-                self.set_flash(f"'{cyc.name}' is not running, so there is nothing to end.", "error")
+                self.set_flash(f"'{cyc.name}' isn't running, so there's nothing to end.", "error")
             else:
                 self.active_modal = "cycle_end_confirm"
                 self.modal_payload = {"cycle_id": c_id}
@@ -2412,7 +2467,7 @@ class StarAppController(EmployeeActions):
             sid = str((payload.get("user_id") if isinstance(payload, dict) else payload) or (me.id if me else "")).strip().strip('"')
             ctx = rating_context(store, self._rating_cycle(), me.id if me else "", sid, self._today_ist_iso())
             if not me or sid not in {u.id for u in store.get_all_cosmonauts()} or not ctx["role"]:
-                self.set_flash(ctx["why"] or "You cannot open this rating.", "error")
+                self.set_flash(ctx["why"] or "You don't have access to this rating.", "error")
             else:
                 self.active_modal = "cycle_rating"
                 self.modal_payload = {"user_id": sid}
@@ -2422,7 +2477,7 @@ class StarAppController(EmployeeActions):
             p_dict = payload if isinstance(payload, dict) else {}
             sid = str(p_dict.get("user_id") or (me.id if me else ""))
             if not me or sid not in {u.id for u in store.get_all_cosmonauts()}:
-                self.set_flash("You cannot rate this person.", "error")
+                self.set_flash("You can't rate this person.", "error")
             else:
                 ok, msg = submit_rating(store, self._rating_cycle(), me.id, sid, p_dict, self._today_ist_iso())
                 if ok:
@@ -2716,7 +2771,7 @@ class StarAppController(EmployeeActions):
             self.mapping_range_start = ""
             self.mapping_expanded_badge_key = ""
             self.mapping_review_dates = ["2026-11-18", "2026-11-19", "2026-11-20"]
-            self.set_flash("Mapping configuration reset to baseline.", "info")
+            self.set_flash("Mapping settings reset.", "info")
 
         elif action == "select_mapping_review_anchor":
             date_iso = payload if isinstance(payload, str) else (payload.get("date") if isinstance(payload, dict) else "")
@@ -2856,11 +2911,11 @@ class StarAppController(EmployeeActions):
                 if self.current_view == "g_mapping_badge_detail":
                     self._push_history()
                     self.current_view = "g_mapping"
-                self.set_flash(f"Editing mapping '{self.mapping_selected_badge}' (Band {self.mapping_selected_band}). Adjust selections and click 'Update Badge Mapping'.", "info")
+                self.set_flash(f"Editing '{self.mapping_selected_badge}' (Band {self.mapping_selected_band}). Select Update Badge Mapping when done.", "info")
 
         elif action == "cancel_edit_band_mapping":
             self.editing_mapping_id = None
-            self.set_flash("Exited mapping editing mode.", "info")
+            self.set_flash("Editing closed.", "info")
 
         elif action == "save_band_mapping":
             import time
@@ -3029,26 +3084,26 @@ class StarAppController(EmployeeActions):
                 summary=f"{action_word} Badge '{saved_badge_title}' for Band {self.mapping_selected_band}",
                 details=f"Roles: {', '.join(self.mapping_selected_roles)} &bull; {saved_cosmo_count} Cosmonaut(s) &bull; Reviewers: {saved_rev_count} ({self.mapping_selected_reviewer_band}) &bull; Review Dates: {', '.join(saved_rev_dates)} &bull; Ready for publishing"
             )
-            self.set_flash(f"Successfully {action_word.lower()} '{saved_badge_title}' mapping! Saved directly into badge with {saved_cosmo_count} cosmonaut(s), reviewer(s), and review dates. Mapping page reset & ready for timeline publishing in Badge Allotment.", "success")
+            self.set_flash(f"Mapping for '{saved_badge_title}' {action_word.lower()} with {saved_cosmo_count} cosmonaut(s), ready for timeline publishing.", "success")
 
         elif action == "delete_band_mapping":
             m_id = payload if isinstance(payload, str) else (payload.get("mapping_id") if isinstance(payload, dict) else "")
             if m_id:
                 store.delete_band_mapping(m_id)
-                self.set_flash("Band badge mapping deleted successfully.", "info")
+                self.set_flash("Badge mapping removed.", "info")
 
         elif action == "send_mapping_requests":
             effective_band = self.create_badge_band if getattr(self, "create_badge_band", None) else self.mapping_selected_band
             if not getattr(self, "mapping_selected_badge", "") and not getattr(self, "mapping_selected_badge_id", ""):
-                self.set_flash("Please select a badge before sending requests.", "warning")
+                self.set_flash("Please select a badge first.", "warning")
             else:
                 b_id, b_title, b_code = self.resolve_mapping_badge(store, effective_band)
                 if not b_id and not b_title:
-                    self.set_flash("Please select a valid badge before sending requests.", "warning")
+                    self.set_flash("Please select a valid badge first.", "warning")
                 elif not self.mapping_selected_cosmonauts:
-                    self.set_flash("Please select at least 1 cosmonaut before sending requests.", "warning")
+                    self.set_flash("Select at least one cosmonaut.", "warning")
                 elif not self.mapping_selected_reviewers:
-                    self.set_flash("Please select at least 1 reviewer before sending requests.", "warning")
+                    self.set_flash("Select at least one reviewer.", "warning")
                 else:
                     # SERVER-SIDE RULE ENFORCEMENT (the UI only offers valid choices, the server must not trust it):
                     #   * the badge must be approved,
@@ -3126,7 +3181,7 @@ class StarAppController(EmployeeActions):
                     self.mapping_reviewer_search = ""
                     self.mapping_expanded_badge_key = ""
                     self.mapping_show_final_stage = True
-                    self.set_flash(f"Sent review request for '{b_title}' ({effective_band}) to {created_count} reviewer(s). Click the '{b_title}' card below to inspect requests and map candidates.", "success")
+                    self.set_flash(f"Review request for '{b_title}' ({effective_band}) sent to {created_count} reviewer(s).", "success")
 
         elif action == "save_allotment_timeline":
             data = payload if isinstance(payload, dict) else {}
@@ -3199,9 +3254,9 @@ class StarAppController(EmployeeActions):
                     details=f"Deadline: {normalized['submission_deadline'] or 'unchanged'} | Review: {normalized['review_date'] or 'unchanged'}"
                 )
                 store.mark_dirty()
-                self.set_flash("Timeline schedule configured and saved successfully!", "success")
+                self.set_flash("The timeline is saved.", "success")
             else:
-                self.set_flash("Badge ID missing for timeline save.", "warning")
+                self.set_flash("No badge was selected for this timeline.", "warning")
 
         elif action in ("accept_mapping_request", "reject_mapping_request", "delete_mapping_request"):
             req_id = payload.strip().replace('"', '') if isinstance(payload, str) else (payload.get("request_id") if isinstance(payload, dict) else "")
@@ -3259,7 +3314,7 @@ class StarAppController(EmployeeActions):
                         event_type="mapping_accepted",
                         related_badge_id=b_ref
                     )
-                    self.set_flash("Review request accepted. Reviewer confirmed for milestone mapping.", "success")
+                    self.set_flash("Review request accepted.", "success")
                 elif action == "reject_mapping_request":
                     store.update_mapping_request_status(req_id, "rejected")
                     store.add_activity(
@@ -3279,7 +3334,7 @@ class StarAppController(EmployeeActions):
                         event_type="mapping_rejected",
                         related_badge_id=b_ref
                     )
-                    self.set_flash("Review request declined / rejected.", "info")
+                    self.set_flash("Review request declined.", "info")
                 else:
                     store.delete_mapping_request(req_id)
                     store.add_activity(
@@ -3315,7 +3370,7 @@ class StarAppController(EmployeeActions):
                 event_type="mapping_request",
                 related_badge_id=fresh.get("badge_id", ""),
             )
-            self.set_flash(f"Request re-sent to {fresh.get('reviewer_name', 'the reviewer')}. They have 24 hours to respond.", "success")
+            self.set_flash(f"Request sent again to {fresh.get('reviewer_name', 'the reviewer')}. They have 24 hours to respond.", "success")
 
         elif action == "sync_badge_reviews":
             pass  # a review countdown reached zero in the browser: the sweep at the top of handle_event already closed it
@@ -3341,9 +3396,9 @@ class StarAppController(EmployeeActions):
                 store, effective_band, b_id, b_title, b_code, prefer_selected_cosmonauts=False
             )
             if not accepted_reqs:
-                self.set_flash(f"No accepted reviewers available for '{b_title}'. Ensure reviewers accept requests first.", "warning")
+                self.set_flash(f"No reviewer has accepted '{b_title}' yet.", "warning")
             elif not cosmo_ids:
-                self.set_flash(f"No cosmonauts associated with '{b_title}'. Select cosmonauts and send requests first.", "warning")
+                self.set_flash(f"Select cosmonauts for '{b_title}' and send requests first.", "warning")
             else:
                 num_guardians = len(accepted_reqs)
                 guardian_buckets = {r["reviewer_id"]: [] for r in accepted_reqs}
@@ -3373,7 +3428,7 @@ class StarAppController(EmployeeActions):
                 }
                 self.mapping_expanded_badge_key = b_id or b_title
                 self.mapping_detail_badge_key = b_id or b_title
-                self.set_flash(f"Mapped {len(cosmo_ids)} cosmonaut(s) across {num_guardians} accepted reviewer(s) for '{b_title}'. Review the pairings and click Save Mapping to finalize.", "info")
+                self.set_flash(f"{len(cosmo_ids)} cosmonaut(s) paired with {num_guardians} reviewer(s) for '{b_title}'. Review, then select Save Mapping.", "info")
 
         elif action == "save_staged_mapping":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -3393,9 +3448,9 @@ class StarAppController(EmployeeActions):
                 store, effective_band, b_id, b_title, b_code, prefer_selected_cosmonauts=False
             )
             if not accepted_reqs:
-                self.set_flash(f"No accepted reviewers available for '{b_title}'.", "warning")
+                self.set_flash(f"No reviewer has accepted '{b_title}' yet.", "warning")
             elif not cosmo_ids:
-                self.set_flash(f"No cosmonauts available for '{b_title}'.", "warning")
+                self.set_flash(f"No cosmonauts are available for '{b_title}'.", "warning")
             else:
                 self._commit_badge_mapping(store, effective_band, b_id, b_title, b_code, accepted_reqs, cosmo_ids, r_dates)
                 self.mapping_selected_badge = ""
@@ -3404,7 +3459,7 @@ class StarAppController(EmployeeActions):
                 self.mapping_selected_reviewers = []
                 self.mapping_expanded_badge_key = b_id or b_title
                 self.editing_mapping_id = None
-                self.set_flash(f"Successfully saved mapping for '{b_title}' (Band {effective_band}) across {len(accepted_reqs)} accepted reviewer(s).", "success")
+                self.set_flash(f"Mapping for '{b_title}' (Band {effective_band}) saved with {len(accepted_reqs)} reviewer(s).", "success")
 
         elif action == "execute_cosmonaut_mapping":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -3431,9 +3486,9 @@ class StarAppController(EmployeeActions):
                 store, effective_band, b_id, b_title, b_code, prefer_selected_cosmonauts=prefer_sel
             )
             if not accepted_reqs:
-                self.set_flash(f"No accepted reviewers available for '{b_title}'. Please ensure reviewers accept requests for this badge first.", "warning")
+                self.set_flash(f"No reviewer has accepted '{b_title}' yet.", "warning")
             elif not cosmo_ids:
-                self.set_flash("No cosmonauts selected for mapping. Please select cosmonauts above.", "warning")
+                self.set_flash("Please select cosmonauts to map.", "warning")
             else:
                 self._commit_badge_mapping(store, effective_band, b_id, b_title, b_code, accepted_reqs, cosmo_ids, r_dates)
                 self.mapping_selected_badge = ""
@@ -3443,7 +3498,7 @@ class StarAppController(EmployeeActions):
                 self.mapping_expanded_badge_key = b_id or b_title
                 self.mapping_show_final_stage = False
                 self.editing_mapping_id = None
-                self.set_flash(f"Successfully saved '{b_title}' mapping! Badge updated with mapped reviewers, cosmonauts, and review schedule.", "success")
+                self.set_flash(f"Mapping for '{b_title}' saved with reviewers, cosmonauts and review dates.", "success")
 
         elif action == "clear_band_mappings":
             p_dict = payload if isinstance(payload, dict) else {}
@@ -3474,7 +3529,7 @@ class StarAppController(EmployeeActions):
                         store.db.conn.commit()
                     except Exception:
                         pass
-                self.set_flash(f"Active mappings for '{badge_ref or badge_id_ref}' (Band {band}) cleared.", "info")
+                self.set_flash(f"Mappings for '{badge_ref or badge_id_ref}' (Band {band}) cleared.", "info")
             else:
                 store.band_mappings = [
                     m for m in store.band_mappings
@@ -3486,7 +3541,7 @@ class StarAppController(EmployeeActions):
                         store.db.conn.commit()
                     except Exception:
                         pass
-                self.set_flash(f"Active mappings for Band {band} cleared.", "info")
+                self.set_flash(f"Band {band} mappings cleared.", "info")
             store.mark_dirty()
 
         elif action in ("reset_all_mapping_state", "reset_mapping_demo"):
@@ -3528,7 +3583,7 @@ class StarAppController(EmployeeActions):
             self.mapping_last_sent_badge_by_band = {}
             self.editing_mapping_id = None
             self.mapping_show_final_stage = False
-            self.set_flash("Mapping workspace and demo state reset successfully. Ready for a clean demonstration run.", "info")
+            self.set_flash("The mapping workspace has been reset.", "info")
 
         elif action == "open_locked_milestone_notice":
             idx = payload if isinstance(payload, (str, int)) else payload.get("index", "5")
@@ -3588,7 +3643,7 @@ class StarAppController(EmployeeActions):
                     summary=f"Published & Unlocked Milestone {badge.code}: {badge.title}",
                     details="Milestone unlocked on both Guardian and Cosmonaut 25-level roadmaps."
                 )
-                self.set_flash(f"Published and unlocked {badge.code}: {badge.title} across Guardian & Cosmonaut roadmaps!", "success")
+                self.set_flash(f"{badge.code}: {badge.title} is now published on the roadmaps.", "success")
 
         elif action == "open_revoke_decision_confirm":
             sub_id = payload if isinstance(payload, str) else (payload.get("submission_id", "") if isinstance(payload, dict) else "")
@@ -3597,7 +3652,7 @@ class StarAppController(EmployeeActions):
                 self.active_modal = "decision_revoke_confirm"
                 self.modal_payload = {"submission_id": sub_id}
             else:
-                self.set_flash("There is no final decision to revoke on this submission.", "warning")
+                self.set_flash("There is no final decision to revoke yet.", "warning")
 
         elif action == "revoke_guardian_decision":
             sub_id = payload if isinstance(payload, str) else (payload.get("submission_id", "") if isinstance(payload, dict) else "")
@@ -3610,7 +3665,7 @@ class StarAppController(EmployeeActions):
                 self.active_modal = "badge_publish_confirm" if action == "confirm_publish_badge" else "badge_revoke_confirm"
                 self.modal_payload = {"badge_id": b_id}
             else:
-                self.set_flash("Badge not found.", "warning")
+                self.set_flash("We couldn't find that badge.", "warning")
 
         elif action == "revoke_badge":
             self.active_modal = None            # the confirmation dialog closes whatever the outcome
@@ -3637,7 +3692,7 @@ class StarAppController(EmployeeActions):
                     summary=f"Revoked Badge {badge.code}: {badge.title}",
                     details="Milestone revoked by Guardian; removed from active Cosmonaut roadmap and returned to catalog."
                 )
-                self.set_flash(f"Revoked {badge.code}: {badge.title}. It has been removed from the Cosmonaut roadmap and returned to catalog.", "info")
+                self.set_flash(f"{badge.code}: {badge.title} is removed from roadmaps and back in the catalog.", "info")
 
         elif action == "publish_badge":
             self.active_modal = None            # the confirmation dialog closes whatever the outcome
@@ -3815,7 +3870,7 @@ class StarAppController(EmployeeActions):
                         details=f"Band {b_band} milestone unlocked for mapped cadet."
                     )
                 store.add_activity("badge_published", self.current_user.id if self.current_user else "guardian_1", self.current_user.name if self.current_user else "Guardian", "", badge.id, f"Published {badge.code}: {badge.title} — ready for mapping & curriculum")
-                self.set_flash(f"Published {badge.code}: {badge.title}! It is now active on Reviewer and Cosmonaut roadmaps.", "success")
+                self.set_flash(f"{badge.code}: {badge.title} is now live for reviewers and cosmonauts.", "success")
 
         elif action == "unpublish_badge":
             badge_id = payload.get("badge_id") if isinstance(payload, dict) else payload
@@ -3824,7 +3879,7 @@ class StarAppController(EmployeeActions):
                 badge.is_published = False
                 store.save_badge(badge)
                 store.add_activity("badge_unpublished", self.current_user.id, self.current_user.name, "", badge.id, f"Unpublished {badge.code}: {badge.title}")
-                self.set_flash(f"Unpublished {badge.code} from active roadmaps.", "info")
+                self.set_flash(f"{badge.code} is removed from active roadmaps.", "info")
 
         elif action == "open_create_badge_modal":
             self.active_modal = "create_badge"
@@ -3854,7 +3909,7 @@ class StarAppController(EmployeeActions):
         elif action == "delete_material":
             mat_id = payload.get("material_id") if isinstance(payload, dict) else payload
             store.delete_material(mat_id)
-            self.set_flash("Learning material deleted successfully.", "info")
+            self.set_flash("The learning material is deleted.", "info")
 
         elif action == "open_extension_decision_modal":
             self.active_modal = "decide_extension"
@@ -3882,7 +3937,7 @@ class StarAppController(EmployeeActions):
                 if skill not in profile.skills:
                     profile.skills.append(skill)
                     store.save_profile(profile)
-                    self.set_flash(f"Added skill '{skill}' to profile.", "success")
+                    self.set_flash(f"'{skill}' added to your profile.", "success")
 
         elif action == "remove_skill":
             skill = payload if isinstance(payload, str) else payload.get("skill")
@@ -3891,14 +3946,14 @@ class StarAppController(EmployeeActions):
                 if skill in profile.skills:
                     profile.skills.remove(skill)
                     store.save_profile(profile)
-                    self.set_flash(f"Removed skill '{skill}'.", "info")
+                    self.set_flash(f"'{skill}' removed from your profile.", "info")
 
         elif action == "add_certification":
             if isinstance(payload, dict) and self.current_user:
                 profile = store.get_cosmonaut_profile(self.current_user.id)
                 profile.certifications.append(payload)
                 store.save_profile(profile)
-                self.set_flash(f"Added certification '{payload.get('name')}' to profile.", "success")
+                self.set_flash(f"'{payload.get('name')}' added to your certifications.", "success")
 
         elif action == "remove_certification":
             idx = int(payload if isinstance(payload, (int, str)) else payload.get("index", 0))
@@ -3907,7 +3962,7 @@ class StarAppController(EmployeeActions):
                 if 0 <= idx < len(profile.certifications):
                     del profile.certifications[idx]
                     store.save_profile(profile)
-                    self.set_flash("Removed certification.", "info")
+                    self.set_flash("Certification removed.", "info")
 
         elif action == "change_submission_target_badge":
             badge_id = payload if isinstance(payload, str) else payload.get("badge_id")
@@ -3966,7 +4021,7 @@ class StarAppController(EmployeeActions):
         elif action == "open_submission_review_page":
             is_guardian = (getattr(self.current_user, "role", "") == "guardian" or "guardian" in getattr(self.current_user, "roles", []))
             if not is_guardian:
-                self.set_flash("Unauthorized: Only Guardians can access the Guardian review detail portal.", "error")
+                self.set_flash("Only Guardians can open this review.", "error")
                 return
             self._push_history()
             sub_id = payload if isinstance(payload, str) else payload.get("submission_id", "")
@@ -3991,7 +4046,7 @@ class StarAppController(EmployeeActions):
         elif action == "open_reviewer_assessment_page":
             self._push_history()
             if not self.current_user:
-                self.set_flash("Authentication required.", "error")
+                self.set_flash("Please sign in to continue.", "error")
                 return
             sub_id = payload if isinstance(payload, str) else (payload.get("submission_id", "") if isinstance(payload, dict) else "")
             sub = store.get_submission(sub_id) if sub_id else None
@@ -4012,7 +4067,7 @@ class StarAppController(EmployeeActions):
                                 is_assigned = True
                                 break
                 if not (is_assigned or is_guardian):
-                    self.set_flash("Unauthorized: You are not assigned to evaluate this submission.", "error")
+                    self.set_flash("You aren't assigned to this submission.", "error")
                     self.current_view = "c_badge_reviews"
                     return
             self.selected_reviewer_sub_id = sub_id
@@ -4027,7 +4082,7 @@ class StarAppController(EmployeeActions):
             if (self.current_user and b_id and not self._is_guardian_user()
                     and not store.get_project_prompt_for_cadet(b_id, self.current_user.id)):
                 # Deliverables are only collected for a project the mapped reviewer has sent.
-                self.set_flash("Your project has not been sent yet. It will appear under \"Project Allocated\" as soon as your mapped reviewer sends it.", "info")
+                self.set_flash("Your project has not been sent yet. It will appear under \"Project Allocated\" once your reviewer sends it.", "info")
             else:
                 self.active_modal = "submission_portal_modal"
                 self.modal_payload = {"badge_id": b_id}
@@ -4222,7 +4277,7 @@ class StarAppController(EmployeeActions):
                     summary=f"Saved Project Draft: '{title}' by {rev_name}",
                     details=f"Draft saved for {b_title} ({len(cosmonaut_ids)} mapped cadets)."
                 )
-                self.set_flash(f"Project draft for '{title}' saved successfully.", "success")
+                self.set_flash(f"Draft of '{title}' saved.", "success")
             else:
                 for cid in cosmonaut_ids:
                     store.add_notification(
@@ -4251,7 +4306,7 @@ class StarAppController(EmployeeActions):
                         summary=f"Project Released: '{title}' by {rev_name}",
                         details=f"{rev_name} released project '{title}' for {b_title}."
                     )
-                self.set_flash(f"Project '{title}' sent to {len(cosmonaut_ids)} mapped cosmonaut{'s' if len(cosmonaut_ids) != 1 else ''}.", "success")
+                self.set_flash(f"'{title}' sent to {len(cosmonaut_ids)} cosmonaut{'s' if len(cosmonaut_ids) != 1 else ''}.", "success")
 
             self.active_modal = None
             self.modal_payload = {}
@@ -4266,7 +4321,7 @@ class StarAppController(EmployeeActions):
             ann_id = payload.get("announcement_id") if isinstance(payload, dict) else payload
             if self.current_user:
                 store.mark_announcement_read(ann_id, self.current_user.id)
-                self.set_flash("Marked announcement as read.", "info")
+                self.set_flash("Marked as read.", "info")
 
         elif action == "recalc_rubric_total":
             if IS_BROWSER:
@@ -4321,7 +4376,7 @@ class StarAppController(EmployeeActions):
             sub = store.get_submission(self.selected_reviewer_sub_id)
 
         if not sub:
-            self.set_flash("Submission record not found.", "error")
+            self.set_flash("We couldn't find that submission.", "error")
             return
 
         assessor_role = payload_dict.get("assessor_role") or default_role
@@ -4333,7 +4388,7 @@ class StarAppController(EmployeeActions):
         # and saved with INSERT OR REPLACE, so a second grading used to silently overwrite the final result
         # (for example turning an earned badge back into a retake).
         if sub.status in ("approved", "retake_required", "resubmission_requested"):
-            self.set_flash("This attempt has already received a final decision and can no longer be re-graded.", "info")
+            self.set_flash("This attempt already has a final decision and can't be re-graded.", "info")
             return
 
         try:
@@ -4437,18 +4492,18 @@ class StarAppController(EmployeeActions):
                     is_authorized_reviewer = store.get_mapped_reviewer_id(sub.badge_id, sub.cosmonaut_id) == self.current_user.id
                 is_guardian = "guardian" in user_roles
                 if not (is_authorized_reviewer or is_guardian):
-                    self.set_flash("Unauthorized: You are not assigned to evaluate this cadet's milestone project.", "error")
+                    self.set_flash("You aren't assigned to evaluate this project.", "error")
                     return
 
                 # Marks are final per attempt: once submitted they cannot be redone - a new assessment opens only for a new attempt
                 if store.get_reviewer_assessment_for_submission(sub.id) or sub.status in ("reviewer_assessed", "approved", "retake_required", "resubmission_requested"):
-                    self.set_flash("Marks for this attempt are already submitted and locked. A new assessment opens only if the cosmonaut makes a new attempt.", "info")
+                    self.set_flash("These marks are submitted and locked. A new attempt opens a new assessment.", "info")
                     return
 
                 # The reviewer RECOMMENDS (Give Badge / Re-attempt / Reject); the Guardian checks it and gives the final decision.
                 rec = normalize_decision(decision)
                 if rec == "approve" and pct < badge_thresh:
-                    self.set_flash(f"Score {pct:.1f}% is below the {badge_thresh:.0f}% pass mark, so the badge cannot be recommended. Choose Re-attempt or Reject.", "error")
+                    self.set_flash(f"{pct:.1f}% is below the {badge_thresh:.0f}% pass mark. Choose Re-attempt or Reject.", "error")
                     return
                 rec_label = REVIEWER_RECOMMENDATIONS[rec]["label"] if rec else ""
 
@@ -4511,14 +4566,14 @@ class StarAppController(EmployeeActions):
                     link_section="g_reviews"
                 )
 
-                self.set_flash(f"Reviewer assessment for {cosmo_name} saved successfully ({marksheet.total_marks:.1f}/50). Awaiting Guardian final decision" + (f" (you recommended: {rec_label})." if rec_label else "."), "success")
+                self.set_flash(f"Assessment for {cosmo_name} submitted: {marksheet.total_marks:.1f}/50" + (f", recommended {rec_label}" if rec_label else "") + ". It now awaits the Guardian's decision.", "success")
 
             else:  # guardian
                 asm_id = f"asm_g_{sub.id}_{sub.attempt_number}"
                 # The Guardian's choice (Earn Badge / Resubmit / Reject) decides; with no choice the pass mark decides, as before.
                 g_choice = normalize_decision(decision) or ("approve" if pct >= badge_thresh else "resubmission_requested")
                 if g_choice == "approve" and pct < badge_thresh:
-                    self.set_flash(f"Score {pct:.1f}% is below the {badge_thresh:.0f}% pass mark, so the badge cannot be awarded. Choose Resubmit or Reject.", "error")
+                    self.set_flash(f"{pct:.1f}% is below the {badge_thresh:.0f}% pass mark. Choose Resubmit or Reject.", "error")
                     return
                 is_pass = g_choice == "approve"
                 if is_pass:
@@ -4583,7 +4638,7 @@ class StarAppController(EmployeeActions):
                         message=f"Congratulations! You were awarded {b_name} with a final score of {marksheet.total_marks:.1f}/50 ({marksheet.percentage:.1f}%).",
                         link_section="c_submission"
                     )
-                    self.set_flash(f"🏆 Badge Earned! Final assessment published! {cosmo_name} achieved {marksheet.total_marks:.1f}/50 ({marksheet.percentage:.1f}% >= {badge_thresh}% threshold). Badge awarded! (Gold certification)", "success")
+                    self.set_flash(f"Badge Earned! Badge awarded! {cosmo_name} scored {marksheet.total_marks:.1f}/50 ({marksheet.percentage:.1f}%).", "success")
                 else:
                     store.add_activity(
                         event_type="retake_required",
@@ -4602,7 +4657,7 @@ class StarAppController(EmployeeActions):
                         message=f"Score for Attempt #{sub.attempt_number} was {marksheet.total_marks:.1f}/50 ({marksheet.percentage:.1f}% vs {badge_thresh}% passing threshold). Please review feedback and resubmit Attempt #{sub.attempt_number + 1}.",
                         link_section="c_submission"
                     )
-                    self.set_flash(f"Final assessment published. Score {marksheet.total_marks:.1f}/50 ({marksheet.percentage:.1f}%) is below {badge_thresh}% threshold. Retake required for {cosmo_name}.", "warning")
+                    self.set_flash(f"Retake required for {cosmo_name}: {marksheet.percentage:.1f}% is below the {badge_thresh}% pass mark.", "warning")
 
             self.active_modal = None
         except Exception as e:
@@ -4619,11 +4674,11 @@ class StarAppController(EmployeeActions):
         sub = store.get_submission(sub_id) if sub_id else None
         g_asm = store.get_guardian_assessment_for_submission(sub_id) if sub else None
         if not (sub and g_asm and sub.status in ("approved", "retake_required", "resubmission_requested")):
-            self.set_flash("There is no final decision to revoke on this submission.", "warning")
+            self.set_flash("There is no final decision to revoke yet.", "warning")
             return
         newest = (store.get_submissions_for_cosmonaut(sub.cosmonaut_id, sub.badge_id) or [sub])[-1]
         if newest.id != sub.id:
-            self.set_flash("The cosmonaut has already started a newer attempt, so this earlier decision cannot be revoked.", "warning")
+            self.set_flash("A newer attempt has started, so this decision can't be revoked.", "warning")
             return
         badge = store.get_badge(sub.badge_id)
         b_name = badge.code if badge else sub.badge_id
@@ -4658,7 +4713,7 @@ class StarAppController(EmployeeActions):
                 recipient_id=rev_id, title=f"Guardian revoked a decision: {cosmo_name}",
                 message=f"The Guardian revoked the final decision on {cosmo_name}'s Attempt #{sub.attempt_number} for {b_name}. Your marks and recommendation are unchanged.",
                 link_section="c_badge_reviews")
-        self.set_flash(f"Decision revoked for {cosmo_name} ({b_name}, Attempt #{sub.attempt_number}). You can decide again.", "success")
+        self.set_flash(f"Decision for {cosmo_name} on {b_name} (attempt {sub.attempt_number}) revoked. You can decide again.", "success")
 
     def execute_request_project(self, badge_id: str):
         """A cosmonaut asks the reviewer they are mapped to for the project of an allotted badge."""
@@ -4673,18 +4728,18 @@ class StarAppController(EmployeeActions):
             raise ActionDenied("This badge is not allotted to you, so you cannot request its project.")
         if (my_tl and getattr(my_tl, "status", "") == "completed") or any(
                 s.status == "approved" for s in store.get_submissions_for_cosmonaut(user.id, badge_id)):
-            self.set_flash(f"{badge.code} has already been earned.", "info")
+            self.set_flash(f"You've already earned {badge.code}.", "info")
             return
         if store.get_project_prompt_for_cadet(badge_id, user.id):
-            self.set_flash("Your project has already been sent. Use Submit Project Deliverables.", "info")
+            self.set_flash("Your project is already here. Use Submit Project Deliverables.", "info")
             return
         if store.get_project_request(badge_id, user.id):
-            self.set_flash("You have already requested this project. Your reviewer has been notified.", "info")
+            self.set_flash("You've already requested this project. Your reviewer has been notified.", "info")
             return
         reviewer_id = store.get_mapped_reviewer_id(badge_id, user.id)
         reviewer = store.get_user_by_id(reviewer_id) if reviewer_id else None
         if not reviewer:
-            self.set_flash("No reviewer is mapped to you for this badge yet. Please ask your Guardian.", "error")
+            self.set_flash("No reviewer is assigned to you for this badge. Please contact your Guardian.", "error")
             return
         now = current_iso_timestamp()
         store.save_reviewer_project_prompt(ReviewerProjectPrompt(
@@ -4716,7 +4771,7 @@ class StarAppController(EmployeeActions):
             summary=f"Project requested for {badge.code} from {reviewer.name}",
             details=f"{user.name} requested the project for {badge.title} from mapped reviewer {reviewer.name}.",
         )
-        self.set_flash(f"Project requested from {reviewer.name}. You will be notified when it arrives.", "success")
+        self.set_flash(f"Project requested from {reviewer.name}. We'll notify you when it arrives.", "success")
 
     def _submission_modal_error(self, message: str):
         """The Submit Deliverables dialog covers the page, so a refusal (missing file, wrong type, too large, already graded...) is shown INSIDE the dialog,
@@ -4944,7 +4999,7 @@ if __name__ == "__main__":
 
             self.active_modal = None
             self.modal_payload = {}
-            self.set_flash(f"Deliverables for {badge.code} {action_word.lower()} successfully! PDF, Source Code, and GitHub repository are ready for formal assessment.", "success")
+            self.set_flash(f"Your {badge.code} deliverables are {action_word.lower()} and ready for assessment.", "success")
         except Exception as e:
             print("EXCEPTION in execute_submit_project:", e)
             self._submission_modal_error(f"Submission failed: {e}")
@@ -5078,22 +5133,22 @@ if __name__ == "__main__":
             title = " ".join(str(p.get("title", "")).split())
             detail = " ".join(str(p.get("detail", "")).split())[:500]
             if category not in store.GOAL_CATEGORIES:
-                self.set_flash("Choose Learning, Earning or Contribution for the goal.", "error")
+                self.set_flash("Choose Learning, Earning or Contribution.", "error")
                 return
             if category == "contribution":
-                self.set_flash("Contribution goals are picked from the list: use Add contribution.", "info")
+                self.set_flash("Pick contribution goals from the list using Add contribution.", "info")
                 return
             if len(title) < 3 or len(title) > 120:
-                self.set_flash("A goal needs a short title (3-120 characters).", "error")
+                self.set_flash("Please enter a goal title of 3 to 120 characters.", "error")
                 return
             power = ""
             if category == "learning" and str(p.get("power", "")).strip():
                 power = power_group(p.get("power", ""))                  # a Learning goal names the Power of its badge; only Tech / Domain / Leadership are accepted
                 if not power:
-                    self.set_flash("Choose the Power of the badge: Tech, Domain or Leadership.", "error")
+                    self.set_flash("Choose a Power: Tech, Domain or Leadership.", "error")
                     return
             if store.count_goals(user.id, category, active_cid) >= 30:
-                self.set_flash("You already have 30 goals in this section - complete some first.", "warning")
+                self.set_flash("You've reached 30 goals in this section. Complete some first.", "warning")
                 return
             cyc = store.get_cycle(active_cid)
             goal = store.add_goal(f"goal_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}", user.id, category, title, getattr(cyc, "end_date", "") or "", detail=detail, criteria=power)
@@ -5102,9 +5157,9 @@ if __name__ == "__main__":
             self.cosmonaut_goals_tab = category
             if goal.get("manager_id") == "guardian_1":                      # nobody above this person: the goal approves itself
                 store.goal_update(goal["id"], ("pending",), {"status": "approved", "decided_by": "auto", "decided_at": current_iso_timestamp(), "decision_note": ""}, "auto_approved", "auto")
-                self.set_flash("Goal added and approved automatically (there is no manager above you).", "success")
+                self.set_flash("Your goal is added and approved automatically.", "success")
                 return
-            self.set_flash(f"Goal sent to {mgr.name if mgr else 'your reporting manager'} for approval.", "success")
+            self.set_flash(f"Your goal is with {mgr.name if mgr else 'your reporting manager'} for approval.", "success")
             return
         if action in ("open_contribution_picker", "add_contribution_goals"):
             if getattr(user, "role", "") != "cosmonaut":
@@ -5133,12 +5188,12 @@ if __name__ == "__main__":
                 wanted[oid] = wanted.get(oid, 0) + qty
             options = [(store.get_contribution_option(i), q) for i, q in wanted.items()]
             if bad_qty or not wanted or any((o is None or not o["active"]) for o, _q in options):
-                self.set_flash("Tick at least one contribution and choose 1 to 10 times for each." if (bad_qty or not wanted) else "One of those contributions is no longer available.", "error")
+                self.set_flash("Select at least one contribution, 1 to 10 times each." if (bad_qty or not wanted) else "One of those contributions is no longer available.", "error")
                 self.active_modal = "contribution_picker"
                 return
             total = sum(q for _o, q in options)
             if store.count_goals(user.id, "contribution", active_cid) + total > 30:
-                self.set_flash("That would be more than 30 contribution goals in this cycle.", "warning")
+                self.set_flash("A cycle can hold up to 30 contribution goals.", "warning")
                 self.active_modal = "contribution_picker"
                 return
             cyc = store.get_cycle(active_cid)
@@ -5157,14 +5212,13 @@ if __name__ == "__main__":
             self.cosmonaut_goals_tab = "contribution"
             self.active_modal = None
             self.modal_payload = {}
-            self.set_flash((f"{total} contribution goal{'s' if total != 1 else ''} added and approved automatically (there is no manager above you)." if mgr_id == "guardian_1"
-                            else f"{total} contribution goal{'s' if total != 1 else ''} sent to {mgr.name if mgr else 'your reporting manager'} for approval."), "success")
+            self.set_flash((f"{total} contribution goal{'s' if total != 1 else ''} added and approved automatically." if mgr_id == "guardian_1" else f"{total} contribution goal{'s' if total != 1 else ''} sent to {mgr.name if mgr else 'your reporting manager'} for approval."), "success")
             return
 
         # ---- everything below works on ONE goal ----
         goal = store.get_goal(raw_id) if raw_id else None
         if not goal:
-            self.set_flash("That goal was not found.", "error")
+            self.set_flash("We couldn't find that goal.", "error")
             return
         if store.rehome_goals([goal["cosmonaut_id"]]):                          # the owner's reporting manager changed since the goal was written
             goal = store.get_goal(raw_id) or goal
@@ -5173,24 +5227,24 @@ if __name__ == "__main__":
         if action == "open_goal_proof_modal":
             name, data = store.get_goal_proof(raw_id)
             if not (is_owner or is_manager) or not data:
-                self.set_flash("There is no file to show for this goal.", "info")
+                self.set_flash("No file is attached to this goal.", "info")
                 return
             self.active_modal = "goal_proof"
             self.modal_payload = {"goal_id": raw_id}
             return
         if goal["cycle_id"] != active_cid:
-            self.set_flash("Goals can only be changed in the active cycle.", "warning")
+            self.set_flash("Goals can be changed only in the active cycle.", "warning")
             return
 
         # ---- cosmonaut side ----
         if action in ("open_goal_complete_modal", "complete_cosmonaut_goal", "open_goal_resubmit_modal", "resubmit_cosmonaut_goal"):
             if not is_owner or getattr(user, "role", "") != "cosmonaut":
-                self.set_flash("That goal was not found.", "error")
+                self.set_flash("We couldn't find that goal.", "error")
                 return
             self.cosmonaut_goals_tab = goal["category"]
             if action == "open_goal_complete_modal":
                 if goal["status"] not in ("approved", "returned"):
-                    self.set_flash("A goal can be completed once your manager has approved it.", "info")
+                    self.set_flash("You can complete this goal once your manager approves it.", "info")
                     return
                 self.active_modal = "goal_complete"
                 self.modal_payload = {"goal_id": raw_id}
@@ -5204,7 +5258,7 @@ if __name__ == "__main__":
             if action == "resubmit_cosmonaut_goal":
                 title = goal["title"] if goal.get("catalog_id") else " ".join(str(p.get("title", "")).split())
                 if len(title) < 3 or len(title) > 120:
-                    self.set_flash("A goal needs a short title (3-120 characters).", "error")
+                    self.set_flash("Please enter a goal title of 3 to 120 characters.", "error")
                     self.active_modal = "goal_resubmit"
                     self.modal_payload = {"goal_id": raw_id}
                     return
@@ -5212,7 +5266,7 @@ if __name__ == "__main__":
                 if store.goal_update(raw_id, ("rejected",), {"title": title, "status": "pending", "manager_id": mid, "decided_by": "", "decided_at": "", "decision_note": ""},
                                      "resubmitted", user.id, title):
                     self._goal_notify(mid, f"Goal resubmitted for approval: {user.name}", f"{user.name} updated a goal and sent it again: \"{title}\".")
-                    self.set_flash("Goal updated and sent to your reporting manager again.", "success")
+                    self.set_flash("Your updated goal is back with your reporting manager.", "success")
                 self.active_modal = None
                 self.modal_payload = {}
                 return
@@ -5242,26 +5296,26 @@ if __name__ == "__main__":
                 fields.update({"evaluated_by": "auto", "evaluated_at": stamp, "points": goal["point_value"]})
             if store.goal_update(raw_id, ("approved", "returned"), fields, "completed_auto" if top else "submitted", user.id, note):
                 if top:
-                    self.set_flash(f"Goal completed: +{goal['point_value']} points.", "success")
+                    self.set_flash(f"Goal completed. You earned {goal['point_value']} points.", "success")
                     self.active_modal = None
                     self.modal_payload = {}
                     return
                 self._goal_notify(goal["manager_id"], f"Goal completed - awaiting your approval: {user.name}", f"{user.name} completed \"{goal['title']}\". Review what was submitted and approve it.")
-                self.set_flash("Goal submitted to your reporting manager for approval.", "success")
+                self.set_flash("Your goal is with your reporting manager for approval.", "success")
             self.active_modal = None
             self.modal_payload = {}
             return
 
         # ---- reporting manager side ----
         if not is_manager:
-            self.set_flash("That goal belongs to someone who does not report to you.", "error")
+            self.set_flash("This person doesn't report to you.", "error")
             return
         owner = store.get_user_by_id(goal["cosmonaut_id"])
         owner_name = owner.name if owner else goal["cosmonaut_id"]
         if action == "approve_cosmonaut_goal":
             if store.goal_update(raw_id, ("pending",), {"status": "approved", "decided_by": user.id, "decided_at": now_label(), "decision_note": ""}, "approved", user.id):
                 store.add_notification(goal["cosmonaut_id"], f"Goal approved by {user.name}", f"\"{goal['title']}\" is approved. You can start working on it.", link_section="c_goals")
-                self.set_flash(f"Goal approved for {owner_name}.", "success")
+                self.set_flash(f"{owner_name}'s goal is approved.", "success")
             return
         if action == "open_goal_verify_modal":
             if goal["status"] != "in_review":
@@ -5284,7 +5338,7 @@ if __name__ == "__main__":
                 store.add_notification(goal["cosmonaut_id"], f"Goal completed: +{goal['point_value']} points",
                                        (f"All your goals this cycle are completed - {summary['points']} points." if done else f"\"{goal['title']}\" was approved by {user.name}."),
                                        link_section="c_goals")
-                self.set_flash(f"Goal approved: +{goal['point_value']} points awarded to {owner_name}." + (" All goals of this cycle are now completed." if done else ""), "success")
+                self.set_flash(f"{goal['point_value']} points awarded to {owner_name}." + (" All goals for this cycle are complete." if done else ""), "success")
             self.active_modal = None
             self.modal_payload = {}
             return
@@ -5293,7 +5347,7 @@ if __name__ == "__main__":
             reject = action == "reject_cosmonaut_goal"
             self.modal_payload = {"goal_id": raw_id, "mode": "reject" if reject else "return"}
             if len(note) < 3 or len(note) > 500:
-                self.set_flash("Give a short reason (3-500 characters) so the cosmonaut knows what to change.", "error")
+                self.set_flash("Please add a short reason (3 to 500 characters) so they know what to change.", "error")
                 self.active_modal = "goal_review"
                 return
             if reject:
@@ -5302,7 +5356,7 @@ if __name__ == "__main__":
                 ok = store.goal_update(raw_id, ("in_review",), {"status": "returned", "evaluated_by": user.id, "evaluated_at": now_label(), "evaluation_note": note}, "returned", user.id, note)
             if ok:
                 store.add_notification(goal["cosmonaut_id"], f"Goal {'rejected' if reject else 'returned'} by {user.name}", f"\"{goal['title']}\": {note}", link_section="c_goals")
-                self.set_flash(f"Goal {'rejected' if reject else 'returned'}; {owner_name} has been told why.", "success")
+                self.set_flash(f"Goal {'rejected' if reject else 'returned'}, and {owner_name} has your reason.", "success")
             self.active_modal = None
             self.modal_payload = {}
             return
@@ -5342,7 +5396,7 @@ if __name__ == "__main__":
             return
         if action == "open_contribution_option_modal":
             if raw_id and not store.get_contribution_option(raw_id):
-                self.set_flash("That contribution goal was not found.", "error")
+                self.set_flash("We couldn't find that contribution goal.", "error")
                 return
             self.active_modal = "contribution_option_modal"
             self.modal_payload = {"id": raw_id}
@@ -5350,7 +5404,7 @@ if __name__ == "__main__":
         if action == "toggle_contribution_option":
             opt = store.get_contribution_option(raw_id)
             if not opt:
-                self.set_flash("That contribution goal was not found.", "error")
+                self.set_flash("We couldn't find that contribution goal.", "error")
                 return
             store.set_contribution_active(raw_id, not opt["active"])
             self.set_flash(f"\"{opt['name']}\" is now {'hidden from' if opt['active'] else 'available to'} cosmonauts.", "success")
@@ -5366,7 +5420,7 @@ if __name__ == "__main__":
         self.active_modal = "contribution_option_modal"
         self.modal_payload = {"id": raw_id}
         if not (3 <= len(criteria) <= 80) or not (3 <= len(name) <= 80):
-            self.set_flash("Give the criteria and the goal a name of 3-80 characters.", "error")
+            self.set_flash("Please enter a criteria and goal name of 3 to 80 characters.", "error")
             return
         if not (1 <= points <= 50):
             self.set_flash("Points must be a whole number from 1 to 50.", "error")
@@ -5374,20 +5428,20 @@ if __name__ == "__main__":
         if raw_id:
             result = store.update_contribution_option(raw_id, criteria, name, points, active)
             if result == "duplicate":
-                self.set_flash("That contribution goal already exists under this criteria.", "warning")
+                self.set_flash("This goal already exists under that criteria.", "warning")
                 return
             if result == "missing":
-                self.set_flash("That contribution goal was not found.", "error")
+                self.set_flash("We couldn't find that contribution goal.", "error")
                 return
-            self.set_flash(f"\"{name}\" saved. Goals already picked keep their points.", "success")
+            self.set_flash(f"\"{name}\" saved. Goals already chosen keep their points.", "success")
         else:
             opt = store.add_contribution_option(criteria, name, points, self.current_user.id)
             if not opt:
-                self.set_flash("That contribution goal already exists under this criteria.", "warning")
+                self.set_flash("This goal already exists under that criteria.", "warning")
                 return
             if not active:
                 store.set_contribution_active(opt["id"], False)
-            self.set_flash(f"\"{name}\" ({points} points) added. Cosmonauts can pick it now." if active else f"\"{name}\" added (hidden from cosmonauts).", "success")
+            self.set_flash(f"\"{name}\" ({points} points) is now available to cosmonauts." if active else f"\"{name}\" added and hidden from cosmonauts.", "success")
         self.active_modal = None
         self.modal_payload = {}
 
@@ -5408,13 +5462,13 @@ if __name__ == "__main__":
             tl = store.get_timeline(badge_id, self.current_user.id)
             if not tl:
                 # Previously a made-up default deadline was used, so extensions could be requested for ANY badge.
-                self.set_flash("You can only request an extension for a milestone that is allotted to you.", "error")
+                self.set_flash("You can request extensions only for your own milestones.", "error")
                 return
             if getattr(tl, "status", "") == "completed":
-                self.set_flash("This milestone is already completed; no extension is needed.", "info")
+                self.set_flash("This milestone is complete, so no extension is needed.", "info")
                 return
             if any(e.badge_id == badge_id and e.status == "pending" for e in store.get_extensions_for_cosmonaut(self.current_user.id)):
-                self.set_flash("You already have a pending extension request for this milestone.", "info")
+                self.set_flash("An extension request for this milestone is already pending.", "info")
                 return
             curr_date = tl.submission_deadline
 
@@ -5455,7 +5509,7 @@ if __name__ == "__main__":
                 link_section="g_extensions"
             )
 
-            self.set_flash("Extension request submitted to Guardian.", "success")
+            self.set_flash("Your extension request is with the Guardian.", "success")
         except Exception as e:
             self.set_flash(f"Failed to submit extension request: {e}", "error")
 
@@ -5508,7 +5562,7 @@ if __name__ == "__main__":
             )
 
             self.active_modal = None
-            self.set_flash(f"Extension request marked as {decision}.", "success")
+            self.set_flash(f"Extension request {decision}.", "success")
 
     def execute_broadcast_announcement(self, payload: Dict[str, Any]):
         title = payload.get("title", "").strip()
@@ -5556,7 +5610,7 @@ if __name__ == "__main__":
         )
 
         self.active_modal = None
-        self.set_flash("Announcement broadcasted successfully.", "success")
+        self.set_flash("Your announcement has been sent.", "success")
 
     def _save_badge_allotment_edit(self, badge: Badge, payload: Dict[str, Any]):
         """
@@ -5597,7 +5651,7 @@ if __name__ == "__main__":
         blocked = [cid for cid in removed if store.get_submissions_for_cosmonaut(cid, badge_id=badge.id)]
         if blocked:
             names = ", ".join((store.get_user_by_id(cid).name if store.get_user_by_id(cid) else cid) for cid in blocked)
-            self.set_flash(f"Cannot remove {names}: they already have work submitted for {badge.code}.", "error")
+            self.set_flash(f"{names} already submitted work for {badge.code}, so can't be removed.", "error")
             return
 
         # ---- reviewers: who is mapped to this badge now, and who should each cosmonaut belong to
@@ -5620,7 +5674,7 @@ if __name__ == "__main__":
         for cid in wanted:
             rid = (requested.get(cid) if isinstance(requested, dict) and cid in requested else current_owner.get(cid, "")) or ""
             if rid and rid not in present_reviewers:
-                self.set_flash("A cosmonaut can only be assigned to a reviewer who is already mapped to this badge.", "error")
+                self.set_flash("Assign cosmonauts only to reviewers already mapped to this badge.", "error")
                 return
             assign[cid] = rid
 
@@ -5635,12 +5689,12 @@ if __name__ == "__main__":
             try:
                 _dt.date.fromisoformat(str(v)[:10])
             except ValueError:
-                self.set_flash(f"'{v}' is not a valid date.", "error")
+                self.set_flash(f"'{v}' isn't a valid date.", "error")
                 return
         for a_key, b_key, label in (("learning_start_date", "learning_end_date", "Learning"),
                                     ("project_start_date", "project_end_date", "Project")):
             if new_vals[a_key] and new_vals[b_key] and str(new_vals[b_key])[:10] < str(new_vals[a_key])[:10]:
-                self.set_flash(f"{label} time cannot end before it starts.", "error")
+                self.set_flash(f"The {label} end time must be after its start.", "error")
                 return
 
         # ---- everything validated: write
@@ -5727,8 +5781,7 @@ if __name__ == "__main__":
         )
         self.active_modal = None
         self.set_flash(
-            f"{badge.code} updated: {len(wanted)} cosmonauts (+{len(added)}, -{len(removed)}), "
-            f"{len(moved_in)} assigned to a reviewer, timeline saved.", "success")
+            f"{badge.code} updated: {len(wanted)} cosmonauts (+{len(added)}, -{len(removed)}), {len(moved_in)} assigned to a reviewer, timeline saved.", "success")
 
     def execute_save_badge(self, payload: Dict[str, Any]):
         badge_id = payload.get("badge_id", "")
@@ -5866,7 +5919,7 @@ if __name__ == "__main__":
         topic = payload.get("topic", "General")
 
         if not title or not url_or_data:
-            self.set_flash("Title and Resource URL/Data are required.", "error")
+            self.set_flash("Please add a title and a resource link or file.", "error")
             return
 
         mat_id = f"mat_{len(store.get_materials()) + 1}"
@@ -5896,7 +5949,7 @@ if __name__ == "__main__":
         )
 
         self.active_modal = None
-        self.set_flash(f"Resource '{title}' published for {b_name}.", "success")
+        self.set_flash(f"'{title}' is now available for {b_name}.", "success")
 
     def execute_save_bulk_materials(self, payload: Any):
         if isinstance(payload, str) and payload.strip():
@@ -5980,9 +6033,9 @@ if __name__ == "__main__":
                 summary=f"Published {saved_count} Learning Materials for {b_name}",
                 details=f"Topic: {topic} &bull; {len(pdfs)} PDF(s), {len(youtube_links)} Video(s)"
             )
-            self.set_flash(f"Successfully published {saved_count} learning resources for {b_name}.", "success")
+            self.set_flash(f"{saved_count} learning resource{'s' if saved_count != 1 else ''} published for {b_name}.", "success")
         else:
-            self.set_flash("Please provide at least one PDF file or YouTube link.", "error")
+            self.set_flash("Add at least one PDF or YouTube link.", "error")
 
         self.active_modal = None
 
@@ -5998,7 +6051,7 @@ if __name__ == "__main__":
         mat_id = payload.get("material_id", "")
         mat = store.get_material(mat_id)
         if not mat:
-            self.set_flash("Material record not found.", "error")
+            self.set_flash("We couldn't find that material.", "error")
             return
 
         mat.badge_id = payload.get("badge_id", mat.badge_id)
@@ -6012,7 +6065,7 @@ if __name__ == "__main__":
 
         store.save_material(mat)
         self.active_modal = None
-        self.set_flash(f"Updated learning material '{mat.title}'.", "success")
+        self.set_flash(f"'{mat.title}' has been updated.", "success")
 
     # ==========================================================================
     # MODAL DIALOG RENDERER
@@ -6805,6 +6858,11 @@ if __name__ == "__main__":
             title = "New performance cycle"
             body = render_create_cycle_modal(store.get_all_cycles(), year=(self.modal_payload or {}).get("year", "") if isinstance(self.modal_payload, dict) else "")
 
+        elif self.active_modal == "cycle_members" and self._is_guardian_user():
+            _mc = store.get_cycle(str(self.modal_payload.get("cycle_id", "")))
+            if _mc and _mc.status != "closed":
+                title = f"Cycle members \u00b7 {_mc.name}"
+                body = render_members_modal(_mc, [p for p in company.employees(store) if p["active"]], members.default_excluded(store, _mc), company.BANDS)
         elif self.active_modal in EMPLOYEE_MODALS and self._is_guardian_user():
             title, body = self.render_employee_modal(self._get_effective_cycle_id())
 
@@ -6912,6 +6970,8 @@ if __name__ == "__main__":
             modal_dialog_class += " modal-form"
         elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal", "employee_password", "employee_add", "employee_edit", "pi_chart", "pi_ratings"):
             modal_dialog_class += " modal-lg"
+        elif self.active_modal == "cycle_members":
+            modal_dialog_class += " modal-members"
         elif self.active_modal == "mapping_calendar_modal":
             modal_dialog_class += " modal-cal"
 
@@ -7057,6 +7117,7 @@ if __name__ == "__main__":
         if root:
             root.innerHTML = full_html
 
+    @batched_reads()
     def render(self) -> str:
         """Constructs the complete application view HTML and dispatches incremental region updates."""
         self.render_generation += 1
@@ -7221,12 +7282,14 @@ if __name__ == "__main__":
 
             elif self.current_view == "g_earning":
                 page_title = "Earning — StarApp"
-                main_content_html = render_guardian_earning_page(store.get_all_cosmonauts(), selected_cycle_obj, store.db.conn, self._today_ist_iso(),
+                _out = members.excluded_ids(store, getattr(selected_cycle_obj, "id", ""))
+                main_content_html = render_guardian_earning_page([u for u in store.get_all_cosmonauts() if u.id not in _out], selected_cycle_obj, store.db.conn, self._today_ist_iso(),
                                                                   self.earn_band, self.earn_q, self.earn_limit)
 
             elif self.current_view == "g_contribution":
                 page_title = "Contribution — StarApp"
-                _people = store.get_contribution_overview()
+                _out = members.excluded_ids(store, store.get_effective_read_cycle_id())
+                _people = [r for r in store.get_contribution_overview() if r["id"] not in _out]
                 strip_mid_html = render_contribution_tools(_people, self.contrib_band, self.contrib_q)
                 main_content_html = render_guardian_contribution_page(
                     _people, self.contrib_band, self.contrib_q, self.contrib_limit,
@@ -7576,6 +7639,10 @@ if __name__ == "__main__":
             elif self.current_view == "c_announcements":
                 page_title = "Academy Announcement Center"
                 main_content_html = render_cosmonaut_announcements(store.get_announcements_for_cosmonaut(self.current_user.id), self.current_user.id)
+
+            elif self.current_view == "c_goals" and not members.is_member(store, store.get_effective_read_cycle_id(), self.current_user.id):
+                page_title = "Set Goals"
+                main_content_html = '<h2 class="gl-page-title">Set Goals</h2>' + empty_state("calendar", "You're not in this cycle")
 
             elif self.current_view == "c_goals":
                 page_title = "Set Goals"

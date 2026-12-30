@@ -7,6 +7,8 @@ Manages 6-month cycle creation, participant enrollment, dual-role candidate perf
 import json
 import datetime
 from typing import List, Dict, Any, Optional, Tuple
+from starapp.read_batch import batched_reads
+from starapp.members import REMOVED, carry_over, excluded_ids
 from starapp.models import (
     DEFAULT_CYCLE_ID,
     DEFAULT_HIKE_POLICY,
@@ -44,6 +46,11 @@ def _resolve_tier_and_hike(score: float, policy: Optional[Dict[str, Any]] = None
     return "Needs Development", 0.0
 
 
+def _members_only(store: Any, cycle_id: str, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out = excluded_ids(store, cycle_id)
+    return [dict(r) for r in rows if r["user_id"] not in out]
+
+
 def compute_cycle_candidate_performance(
     cycle_id: str,
     store: Any,
@@ -61,7 +68,7 @@ def compute_cycle_candidate_performance(
 
         rows, by_uid = store._memoized(f"cycle_perf:{cycle_id}", build, extra=cycle_id, scope="learning")
         if users_override is None:
-            return [dict(r) for r in rows]
+            return _members_only(store, cycle_id, rows)
         # A single user's row does not depend on anybody else's, so serve it from the cached cohort result
         # instead of regrouping every table of the cycle for one person (done on every cadet page view).
         if all(u.id in by_uid for u in users_override):
@@ -70,9 +77,11 @@ def compute_cycle_candidate_performance(
                 key=lambda u: ({b: i for i, b in enumerate(BAND_CODES)}.get(getattr(u, "band", "B1"), 99), getattr(u, "name", ""))
             )
             return [dict(by_uid[u.id]) for u in ordered]
-    return _compute_cycle_candidate_performance_uncached(cycle_id, store, users_override)
+    rows = _compute_cycle_candidate_performance_uncached(cycle_id, store, users_override)
+    return rows if users_override is not None else _members_only(store, cycle_id, rows)
 
 
+@batched_reads()
 def _compute_cycle_candidate_performance_uncached(
     cycle_id: str,
     store: Any,
@@ -630,10 +639,12 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
             )
             store.save_cycle_enrollment(enr)
 
+    if was_upcoming:
+        carry_over(store, target)
     store.adopt_orphan_content(target.id)
 
     for enr in store.get_cycle_enrollments(target.id):          # everybody is told; the message opens Set Goals
-        if enr.user_id in ("guardian_1", "admin"):
+        if enr.user_id in ("guardian_1", "admin") or enr.status == REMOVED:
             continue
         store.add_notification(
             recipient_id=enr.user_id, title=f"New cycle started: {target.name}",

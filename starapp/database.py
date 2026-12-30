@@ -813,9 +813,8 @@ class DatabaseManager:
           (reviewer, cosmonaut, badge) - re-attempts never add more, and a revoked decision removes the stars again.
         Existing rows keep the stars they were written with; only missing rows are inserted and rows that no longer hold are deleted."""
         import hashlib
-        from functools import lru_cache
         from starapp import weightages
-        points = lru_cache(maxsize=None)(lambda cid: weightages.read_points(self.conn, cid))
+        points = weightages.points_by_cycle(self.conn)
         cyc = " AND cycle_id = ?" if cycle_id else ""
         args = (cycle_id,) if cycle_id else ()
         known = {r[0] for r in self.conn.execute("SELECT id FROM users").fetchall()}

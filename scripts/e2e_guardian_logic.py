@@ -273,7 +273,7 @@ def run():
     h = page()
     pub = q("SELECT published_at FROM badges WHERE id='badge_b1_signals'")[0]["published_at"]
     check("publishing stamped the time (DB)", bool(pub))
-    check("reviewer: 72-hour project countdown on the badge + asm connected-dot tree", "left to send projects" in h and 'data-sync="sync_badge_reviews"' in h and "asm-tree-cosmo-branch" in h)
+    check("reviewer: 72-hour project countdown on the badge + asm connected-dot tree", "left to send projects" in h and 'data-sync="sync_badge_reviews"' in h and "rv-tree" in h and "ctb-node" in h)
     h = page()
     check("reviewer schedule: the Assessment button is DISABLED while nothing is submitted; no deliverables list, no Assessments page link",
           "rv-assess is-locked" in h and "Inspect" not in h and "c_assessments" not in h and 'data-nav-id="c_assessments"' not in h)

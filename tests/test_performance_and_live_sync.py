@@ -127,7 +127,8 @@ class TestClientBehaviour(unittest.TestCase):
         body = self.js.split("function startLiveSync()")[1].split("startRequestCountdowns")[0]
         for part in ("let busy = false;", "pending.finally(", "IDLE_AFTER_MS", "document.hidden", "pointerdown", "% 4"):
             self.assertIn(part, body, part)
-        self.assertIn("return fetch(\"/api/v1/dispatch\"", self.js)                # the promise is returned so a poll can be awaited
+        self.assertIn("const request = fetch(\"/api/v1/dispatch\"", self.js)
+        self.assertIn("return request;", self.js)                # the promise is returned so a poll can be awaited
 
     def test_the_countdown_ticker_sleeps_in_a_hidden_tab(self):
         body = self.js.split("function startRequestCountdowns()")[1]

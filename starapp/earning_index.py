@@ -22,6 +22,8 @@ import datetime as _dt
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
+from starapp.read_batch import person_rows
+
 from starapp.models import current_iso_timestamp
 
 # ---------------------------------------------------------------- constants
@@ -310,9 +312,9 @@ def set_ri_value(conn: Any, cycle_id: str, cosmonaut_id: str, month_no: int, val
 
 
 def get_ri(conn: Any, cycle_id: str, cosmonaut_id: str) -> Dict[str, Any]:
-    row = conn.execute("SELECT target FROM ri_targets WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchone()
+    row = next(iter(person_rows(conn, "ri_targets", "target", cycle_id, cosmonaut_id)), None)
     vals, inputs = {}, {}
-    for m, v, e, s in conn.execute("SELECT month_no, value, earning, salary FROM ri_values WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall():
+    for m, v, e, s in person_rows(conn, "ri_values", "month_no, value, earning, salary", cycle_id, cosmonaut_id):
         vals[int(m)] = float(v)
         if e is not None and s is not None:
             inputs[int(m)] = (float(e), float(s))
@@ -332,9 +334,9 @@ def ri_progress(ri: Dict[str, Any], weight: int) -> Dict[str, Any]:
 def qi_rows(conn: Any, cycle_id: str, cosmonaut_id: str, cycle_start: Any, cycle_end: Any, today: Any) -> List[Dict[str, Any]]:
     """The six months of a cycle with what one person has of each: `sub` is None while nothing is rated, else {rating} (None until rated).
     A month rated before the monthly plan existed (two entries a month) keeps the average of those two ratings."""
-    own = {int(r[0]): r[1] for r in conn.execute("SELECT month_no, rating FROM qi_months WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall()}
+    own = {int(r[0]): r[1] for r in person_rows(conn, "qi_months", "month_no, rating", cycle_id, cosmonaut_id)}
     old: Dict[int, List[int]] = {}
-    for period, rating in conn.execute("SELECT period_no, rating FROM qi_submissions WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall():
+    for period, rating in person_rows(conn, "qi_submissions", "period_no, rating", cycle_id, cosmonaut_id):
         marks = old.setdefault((int(period) + 1) // 2, [])
         if rating is not None:
             marks.append(int(rating))
@@ -476,8 +478,8 @@ def pi_summary(conn: Any, cosmonaut_id: str, cycle_start: Any, cycle_end: Any) -
 
 def pi_month_ratings(conn: Any, cycle_id: str, cosmonaut_id: str) -> Dict[int, Dict[str, Any]]:
     """The reporting manager's rating (1-10) of each month of the cycle that has one: {month_no: {rating, note, rated_by, rated_at}}."""
-    return {int(r[0]): {"rating": int(r[1]), "note": r[2], "rated_by": r[3], "rated_at": r[4]} for r in conn.execute(
-        "SELECT month_no, rating, note, rated_by, rated_at FROM pi_month_ratings WHERE cycle_id = ? AND cosmonaut_id = ?", (cycle_id, cosmonaut_id)).fetchall()}
+    return {int(r[0]): {"rating": int(r[1]), "note": r[2], "rated_by": r[3], "rated_at": r[4]} for r in person_rows(
+        conn, "pi_month_ratings", "month_no, rating, note, rated_by, rated_at", cycle_id, cosmonaut_id)}
 
 
 def pi_rate_month(conn: Any, cycle_id: str, cosmonaut_id: str, month_no: Any, rating: Any, by: str, note: str = "") -> int:

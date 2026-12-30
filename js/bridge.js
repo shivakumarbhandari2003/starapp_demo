@@ -30,6 +30,21 @@
   const currentWindowId = "win_" + Math.random().toString(36).substring(2, 10);
   let lastSyncTimestamp = 0;
   let localActionSeq = 0;
+  // Feedback while the server answers: the pressed control, a top bar for slow answers, and no second copy of a save still on its way.
+  const PROGRESS_DELAY_MS = 150;
+  const PRESS_MEMORY_MS = 1000;
+  const WRITE_ACTION = /^(save|submit|send|approve|reject|add|create|delete|publish|confirm|complete|accept|update|deactivate|activate)_/;
+  const inFlight = new Map();
+  let lastPress = { el: null, at: 0 };
+  let progressTimer = null;
+  let pendingCount = 0;
+  if (typeof document !== "undefined" && document.addEventListener) {
+    const remember = (ev) => {
+      const el = ev.target && ev.target.closest && ev.target.closest("button, a, [role='button'], summary");
+      if (el) lastPress = { el, at: Date.now() };
+    };
+    document.addEventListener("click", remember, true);
+  }
   const debounceTimers = {};
   let lastKnownDataJson = null;
   let pendingSyncTimer = null;
@@ -156,13 +171,59 @@
   }
 
   const TOAST_KINDS = {
-    success: { title: "Done", mark: "M7 12.5l3.2 3.2L17 9" },
-    error: { title: "Not completed", mark: "M8.5 8.5l7 7M15.5 8.5l-7 7" },
+    success: { title: "Completed", mark: "M7 12.5l3.2 3.2L17 9" },
+    error: { title: "Action not completed", mark: "M8.5 8.5l7 7M15.5 8.5l-7 7" },
     warning: { title: "Please check", mark: "M12 7v6M12 16.6v.1" },
-    info: { title: "Notice", mark: "M12 11v6M12 7.4v.1" },
+    info: { title: "Please note", mark: "M12 11v6M12 7.4v.1" },
   };
 
   window.StarAppBridge = {
+    // Cycle members dialog: move people between the two lists, filter by band and name, then send the chosen ids once.
+    members(root, target) {
+      const button = target && target.closest("[data-cmd]");
+      const cmd = button && button.dataset.cmd;
+      const column = side => root.querySelector(`.cm-col[data-side="${side}"]`);
+      const put = (row, side) => {
+        const list = column(side).querySelector("ul");
+        const after = [...list.children].find(other => Number(other.dataset.order) > Number(row.dataset.order));
+        list.insertBefore(row, after || null);
+        const move = row.querySelector(".cm-move");
+        move.textContent = side === "in" ? "\u2212" : "+";
+        move.setAttribute("aria-label", `${side === "in" ? "Remove" : "Add"} ${row.querySelector("b").textContent}`);
+      };
+      if (cmd === "close") return this.dispatchAction("close_modal", "{}");
+      if (cmd === "save") {
+        const ids = [...column("in").querySelectorAll(".cm-row")].map(row => row.dataset.id);
+        return this.dispatchAction("save_cycle_members", JSON.stringify({ cycle_id: button.dataset.cycle, members: ids, start: button.dataset.start === "1" }));
+      }
+      if (cmd === "move") {
+        const row = button.closest(".cm-row");
+        put(row, row.closest(".cm-col").dataset.side === "in" ? "out" : "in");
+      }
+      if (cmd === "all") {
+        const from = button.closest(".cm-col").dataset.side;
+        column(from).querySelectorAll(".cm-row:not([hidden])").forEach(row => put(row, from === "in" ? "out" : "in"));
+      }
+      if (cmd === "band") {
+        root.querySelectorAll(".cm-tab").forEach(tab => {
+          tab.classList.toggle("is-on", tab === button);
+          tab.setAttribute("aria-selected", String(tab === button));
+        });
+      }
+      const band = root.querySelector(".cm-tab.is-on").dataset.band;
+      const text = root.querySelector(".cm-search").value.trim().toLowerCase();
+      root.querySelectorAll(".cm-row").forEach(row => {
+        row.hidden = (band !== "all" && row.dataset.band !== band) || (text !== "" && !row.dataset.text.includes(text));
+      });
+      root.querySelectorAll(".cm-col").forEach(col => {
+        const shown = col.querySelectorAll(".cm-row:not([hidden])").length;
+        col.querySelector(".cm-n").textContent = shown;
+        col.querySelector(".cm-none").hidden = shown > 0;
+        col.querySelector(".cm-all").disabled = shown === 0;
+      });
+      root.querySelector(".cm-total").textContent = column("in").querySelectorAll(".cm-row").length;
+    },
+
     // Result popup for every action. The timer bar closes it when it runs out; it waits while the pointer is on it and closes at once on click.
     toast(message, type, title) {
       const kind = TOAST_KINDS[type] ? type : "info";
@@ -621,9 +682,9 @@
       add("Evaluation", bullets(val("rev_proj_eval")));
       const content = blocks.join("\n\n");
       const cosmonautIds = Array.from(document.querySelectorAll(".rev-proj-recipient:checked")).map((el) => el.value);
-      if (!title) { window.StarAppBridge.toast("Please give the project a heading.", "warning"); return; }
-      if (!content) { window.StarAppBridge.toast("Please write the project content.", "warning"); return; }
-      if (!cosmonautIds.length) { window.StarAppBridge.toast("Select at least one mapped cosmonaut to send the project to.", "warning"); return; }
+      if (!title) { window.StarAppBridge.toast("Please add a project heading.", "warning"); return; }
+      if (!content) { window.StarAppBridge.toast("Please add the project content.", "warning"); return; }
+      if (!cosmonautIds.length) { window.StarAppBridge.toast("Select at least one cosmonaut.", "warning"); return; }
       window.StarAppBridge.dispatchAction("send_reviewer_project", JSON.stringify({
         badge_id: badgeId,
         reviewer_id: reviewerId,
@@ -757,7 +818,7 @@
       const pre = document.getElementById("raw-code-store");
       if (pre) {
         navigator.clipboard.writeText(pre.innerText).then(() => {
-          window.StarAppBridge.toast("Source code copied to clipboard!", "success");
+          window.StarAppBridge.toast("Source code copied.", "success");
         }).catch(() => {
           window.StarAppBridge.toast("Source code copied.", "success");
         });
@@ -959,7 +1020,7 @@
       });
 
       if (pdfs.length === 0 && youtubeLinks.length === 0) {
-        window.StarAppBridge.toast("Please select at least one PDF file or enter at least one YouTube link.", "warning");
+        window.StarAppBridge.toast("Add at least one PDF or YouTube link.", "warning");
         return;
       }
 
@@ -986,7 +1047,7 @@
       const desc = document.getElementById("edit-mat-desc")?.value.trim() || "";
 
       if (!title) {
-        window.StarAppBridge.toast("Please enter a title for the material.", "warning");
+        window.StarAppBridge.toast("Please add a material title.", "warning");
         return;
       }
 
@@ -1183,7 +1244,7 @@
         const parsed = JSON.parse(editor.value);
         editor.value = JSON.stringify(parsed, null, 2);
       } catch (err) {
-        window.StarAppBridge.toast("Cannot format: Invalid JSON syntax (" + err.message + ")", "warning");
+        window.StarAppBridge.toast("Invalid JSON (" + err.message + ")", "warning");
       }
     },
 
@@ -1769,7 +1830,11 @@
         // Native FastAPI Full-Stack Backend dispatch with tab-isolated session ID
         const sid = this.getWindowSessionId();
         const payloadStr = typeof payloadJson === "string" ? payloadJson : JSON.stringify(payloadJson);
-        return fetch("/api/v1/dispatch", {
+        const key = `${action}|${payloadStr}`;
+        const isWrite = WRITE_ACTION.test(String(action));
+        if (isWrite && inFlight.has(key)) return inFlight.get(key);
+        const done = isSyncPoll || isTypeAheadAction ? null : this._showPending();
+        const request = fetch("/api/v1/dispatch", {
           method: "POST",
           cache: "no-store",
           headers: {
@@ -1803,8 +1868,66 @@
         })
         .catch(err => {
           console.error("[StarAppBridge] FastAPI backend dispatch error:", err);
+          if (done) {
+            done(true);
+            this.toast("Please check your connection and try again.", "error", "Connection lost");
+          }
+        })
+        .finally(() => {
+          inFlight.delete(key);
+          if (done) done(false);
         });
+        if (isWrite) inFlight.set(key, request);
+        return request;
       }
+    },
+
+    // Marks the pressed control at once (a sidebar link also takes the highlight before the answer); returns done(failed).
+    _showPending() {
+      const el = Date.now() - lastPress.at < PRESS_MEMORY_MS ? lastPress.el : null;
+      lastPress = { el: null, at: 0 };
+      let previousLink = null;
+      if (el) {
+        el.classList.add("is-pending");
+        el.setAttribute("aria-busy", "true");
+        if (el.matches("a.nav-link[data-nav-id]")) {
+          previousLink = document.querySelector("a.nav-link[data-nav-id].active");
+          if (previousLink) previousLink.classList.remove("active");
+          el.classList.add("active");
+        }
+      }
+      pendingCount += 1;
+      if (!progressTimer) progressTimer = setTimeout(() => this._progressBar(true), PROGRESS_DELAY_MS);
+      let settled = false;
+      return (failed) => {
+        if (settled) return;
+        settled = true;
+        if (el) {
+          el.classList.remove("is-pending");
+          el.removeAttribute("aria-busy");
+          if (failed && previousLink) {
+            el.classList.remove("active");
+            previousLink.classList.add("active");
+          }
+        }
+        pendingCount -= 1;
+        if (pendingCount === 0) {
+          clearTimeout(progressTimer);
+          progressTimer = null;
+          this._progressBar(false);
+        }
+      };
+    },
+
+    _progressBar(on) {
+      let bar = document.getElementById("sa-progress");
+      if (!bar && on) {
+        bar = document.createElement("div");
+        bar.id = "sa-progress";
+        bar.setAttribute("aria-hidden", "true");
+        document.body.appendChild(bar);
+      }
+      if (bar) bar.classList.toggle("is-on", on);
     },
 
     // Capture focus + selection within an optional root/container

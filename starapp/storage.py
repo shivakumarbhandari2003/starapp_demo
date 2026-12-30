@@ -1713,7 +1713,9 @@ class DataStore:
 
     def rating_counts(self, cycle_id: str) -> Dict[str, int]:
         out = {"self": 0, "manager": 0}
-        for r in self.db.conn.execute("SELECT rater_role, COUNT(*) FROM cycle_ratings WHERE cycle_id = ? GROUP BY rater_role", (cycle_id,)).fetchall():
+        for r in self.db.conn.execute(
+                "SELECT rater_role, COUNT(*) FROM cycle_ratings r WHERE cycle_id = ? AND NOT EXISTS (SELECT 1 FROM cycle_enrollments e "
+                "WHERE e.cycle_id = r.cycle_id AND e.user_id = r.user_id AND e.status = 'removed') GROUP BY rater_role", (cycle_id,)).fetchall():
             out[r[0]] = r[1]
         return out
 
@@ -1721,7 +1723,7 @@ class DataStore:
         """People enrolled in the cycle who have a real reporting manager above them (not the Guardian): the ones who get a manager rating."""
         row = self.db.conn.execute(
             "SELECT COUNT(*) FROM cycle_enrollments e JOIN users u ON u.id = e.user_id JOIN users m ON m.id = u.reporting_manager_id "
-            "WHERE e.cycle_id = ? AND u.reporting_manager_id != u.id AND m.id NOT IN ('guardian_1', 'admin')", (cycle_id,)).fetchone()
+            "WHERE e.cycle_id = ? AND e.status != 'removed' AND u.reporting_manager_id != u.id AND m.id NOT IN ('guardian_1', 'admin')", (cycle_id,)).fetchone()
         return int(row[0]) if row else 0
 
     def get_cycle_result(self, cycle_id: str, user_id: str) -> Optional[Dict[str, Any]]:

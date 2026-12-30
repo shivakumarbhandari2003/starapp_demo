@@ -8,6 +8,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from starapp import earning_index as ei
+from starapp.members import REMOVED, add_newcomer
 from starapp.band_criteria import BAND_LABELS
 from starapp.clock import today_ist_iso
 from starapp.cycles import compute_cycle_candidate_performance, compute_star_metrics
@@ -112,7 +113,7 @@ def cycle_history(store: Any, people: List[Dict[str, Any]]) -> List[Dict[str, An
     for cycle in sorted(store.get_all_cycles(), key=lambda c: str(c.start_date), reverse=True):
         if cycle.status == "upcoming":
             continue
-        enrolled = {e.user_id for e in store.get_cycle_enrollments(cycle.id)}
+        enrolled = {e.user_id for e in store.get_cycle_enrollments(cycle.id) if e.status != REMOVED}
         inside = [p for p in people if p["id"] in enrolled]
         got = scores(store, cycle.id, inside)
         out += [{"person": p, "cycle": cycle, **got[p["id"]]} for p in inside]
@@ -277,18 +278,9 @@ def _insert(store: Any, actor: Any, values: Dict[str, Any]) -> Tuple[str, str]:
     _set_bu_head(store, user_id, values["bu_head_id"])
     _set_reviewer(store, user_id, values["band"], values["reviewer"])
     _refresh_cache(store, user_id)
-    _enrol_in_running_cycle(store, user_id, values)
+    add_newcomer(store, user_id)
     _log(store, actor, user_id, "employee_added", f"{values['name']} added in band {values['band']}.")
     return user_id, plain
-
-
-def _enrol_in_running_cycle(store: Any, user_id: str, values: Dict[str, Any]) -> None:
-    from starapp.models import CycleEnrollment
-    for cycle in store.get_all_cycles():
-        if cycle.status in ("active", "evaluating"):
-            store.save_cycle_enrollment(CycleEnrollment(
-                id=f"enr_{cycle.id}_{user_id}", cycle_id=cycle.id, user_id=user_id, cycle_role="cosmonaut", band_code=values["band"], track_code=values["track"],
-                base_salary=0.0, reporting_manager_id=values["manager_id"], status=ACTIVE, enrolled_at=current_iso_timestamp()))
 
 
 def create(store: Any, actor: Any, data: Dict[str, Any]) -> Tuple[bool, str, str, str]:

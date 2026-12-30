@@ -3673,7 +3673,7 @@ def render_guardian_create_badge(
         cards_html = []
         band_order = ["B1", "B2", "B3", "B4", "B5", "B6"]
         for b_id in band_order:
-            enr_in_band = [e for e in cyc_enrs if getattr(e, "band_code", "") == b_id]
+            enr_in_band = [e for e in cyc_enrs if getattr(e, "band_code", "") == b_id and e.status != "removed"]
             members = enr_in_band if enr_in_band else store.get_members_by_band(b_id)
             member_count = len(members)
             role_sub = band_role_titles.get(b_id, f"Band {b_id}")
@@ -5704,6 +5704,9 @@ def render_guardian_cycles_view(
                 onclick="window.StarAppBridge.dispatchAction('open_edit_cycle_modal', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
             {get_icon("edit", 15)}<span>Edit Cycle</span>
         </button>
+        <button type="button" class="btn-secondary cy-members-btn" onclick="window.StarAppBridge.dispatchAction('open_cycle_members', JSON.stringify({{cycle_id:'{escape(c_id)}'}}))">
+            {get_icon("users", 15)}<span>Members</span>
+        </button>
         {end_btn}
         <button type="button" class="btn-secondary btn-sm" style="font-size:0.8125rem; font-weight:700; height:38px; padding:0 14px; color:var(--frost-navy);"
                 onclick="window.StarAppBridge.dispatchAction('open_create_cycle_modal', '{{}}')">
@@ -5742,7 +5745,7 @@ def render_guardian_cycles_view(
                 {get_icon("edit", 13)}<span>Edit</span>
             </button>
             <button type="button" class="btn-metal cy-start-btn"
-                    onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction('activate_cycle', JSON.stringify({{cycle_id:'{escape(cyc.id)}'}}));"
+                    onclick="event.stopPropagation(); window.StarAppBridge.dispatchAction('open_cycle_members', JSON.stringify({{cycle_id:'{escape(cyc.id)}'}}));"
                     title="Start this cycle">
                 {get_icon("rocket", 13)}<span>Start cycle</span>
             </button>

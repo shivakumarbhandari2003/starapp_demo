@@ -8,6 +8,8 @@ The extra points for reviewing work the same way, in `extra_points` (cycle_id ""
 import sqlite3
 from typing import Any, Dict, Optional, Tuple
 
+from starapp.read_batch import once
+
 from starapp.models import current_iso_timestamp
 
 BANDS = ("B1", "B2", "B3", "B4", "B5", "B6")
@@ -43,12 +45,24 @@ def ensure_schema(conn: Any) -> None:
 
 def read_points(conn: Any, cycle_id: str = "") -> Dict[str, int]:
     """{kind: points per award} that applies to `cycle_id` ("" = the values in force)."""
+    return once((id(conn), "points", cycle_id), lambda: _read_points(conn, cycle_id))
+
+
+def _read_points(conn: Any, cycle_id: str) -> Dict[str, int]:
     query = "SELECT kind, points FROM extra_points WHERE cycle_id = ?"
     try:
         rows = conn.execute(query, (cycle_id,)).fetchall() or conn.execute(query, ("",)).fetchall()
     except sqlite3.OperationalError:
         rows = []                                                # a database from before the table: the next start creates it
     return {**EXTRA_DEFAULTS, **{r[0]: int(r[1]) for r in rows}}
+
+
+def points_by_cycle(conn: Any):
+    """cycle_id -> {kind: points per award}, from ONE query (for work that spans many cycles)."""
+    stored: Dict[str, Dict[str, int]] = {}
+    for cycle_id, kind, points in conn.execute("SELECT cycle_id, kind, points FROM extra_points").fetchall():
+        stored.setdefault(cycle_id, {})[kind] = int(points)
+    return lambda cycle_id: {**EXTRA_DEFAULTS, **(stored.get(cycle_id) or stored.get("", {}))}
 
 
 def parse_points(values: Any) -> Tuple[Optional[Dict[str, int]], str]:
@@ -64,6 +78,10 @@ def parse_points(values: Any) -> Tuple[Optional[Dict[str, int]], str]:
 
 def read(conn: Any, cycle_id: str = "") -> Dict[str, Dict[str, int]]:
     """{band: {learning, earning, contribution, ri, qi, pi}} that applies to `cycle_id` ("" = the values in force)."""
+    return once((id(conn), "weightages", cycle_id), lambda: _read(conn, cycle_id))
+
+
+def _read(conn: Any, cycle_id: str) -> Dict[str, Dict[str, int]]:
     rows = conn.execute(f"SELECT band, {_COLUMNS} FROM cycle_weightages WHERE cycle_id = ?", (cycle_id,)).fetchall() if cycle_id else []
     rows = rows or conn.execute(f"SELECT band, {_COLUMNS} FROM kra_weightages").fetchall()
     return {r[0]: {k: int(r[i + 1]) for i, k in enumerate(KEYS)} for r in sorted(rows, key=lambda r: r[0])}
@@ -114,4 +132,4 @@ def save(conn: Any, table: Any) -> Tuple[bool, str]:
             for kind, points in extra.items():
                 conn.execute("UPDATE extra_points SET points = ? WHERE cycle_id = '' AND kind = ?", (points, kind))
                 conn.execute("UPDATE star_events SET stars = ? WHERE kind = ? AND cycle_id NOT IN (SELECT id FROM performance_cycles WHERE status = 'closed')", (points, kind))
-    return True, "Weightages saved. They apply to the running and upcoming cycles; ended cycles keep theirs."
+    return True, "Weightages saved for current and upcoming cycles. Ended cycles keep theirs."

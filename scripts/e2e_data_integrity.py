@@ -56,12 +56,6 @@ def expected_goals(db, uid, cid):
     return out
 
 
-def expected_selected(db, uid, cid):
-    return {r["criteria"]: (int(r["done_pts"]), int(r["sel_pts"])) for r in sql(
-        db, "SELECT criteria, COALESCE(SUM(CASE WHEN status = 'accepted' THEN points ELSE 0 END), 0) done_pts, COALESCE(SUM(point_value), 0) sel_pts FROM cosmonaut_goals "
-            "WHERE cosmonaut_id = ? AND cycle_id = ? AND category = 'contribution' AND criteria != '' GROUP BY criteria", (uid, cid))}
-
-
 # ---------------------------------------------------------------------------------------------------------------- HTML readers (shared with the fresh process)
 NUMS = re.compile(r'<div class="sm-nums"><b>(\d+)</b><span>/ (\d+) points</span>')
 EXTRA = re.compile(r'class="sx-num"><b>(\d+)</b>')
@@ -115,18 +109,18 @@ def row_html(html, uid):
     return ""
 
 
-def dash_panel(html):
-    i = html.find("Cycle points")
-    return html[i:i + 9000] if i >= 0 else ""
+def read_dash(html):
+    """Dashboard (scope All): each section's "points / target" under the Cycle progress gauge, and the Extra points hint."""
+    rows = {m[0].lower(): (int(m[1]), int(m[2])) for m in re.findall(r'db-pw-name">(\w+)</span><b>[^<]*</b><small>(\d+) / (\d+) pts', html)}
+    e = re.search(r'Extra points: (\d+)', html)
+    return {"learning": rows.get("learning"), "earning": rows.get("earning"), "contribution": rows.get("contribution"), "extra": int(e.group(1)) if e else None}
 
 
 def read_contribution_row(html, name):
     for part in html.split("<tr>")[1:]:
         if f'class="cc-person">{name}<' in part:
-            block = part.split("</tr>")[0]
-            nums = re.findall(r'class="cc-num[^"]*">(\d+)<', block)
-            lines = {m[0]: (int(m[1]), int(m[2])) for m in re.findall(r'class="cc-cr-nm" title="([^"]+)">.*?<b>(\d+)</b><span>/ (\d+) points', block, re.S)}
-            return {"taken": int(nums[0]) if nums else None, "completed": int(nums[1]) if len(nums) > 1 else None, "points": int(nums[2]) if len(nums) > 2 else None, "lines": lines}
+            nums = re.findall(r'class="cc-num[^"]*">(\d+)<', part.split("</tr>")[0])
+            return {"required": int(nums[0]), "earned": int(nums[1])} if len(nums) == 2 else None
     return None
 
 
@@ -165,7 +159,7 @@ def child(db, uid, mgr, rev):
         c = ctl(who)
         c.handle_event("nav_cosmonaut", "c_insights")
         h = main(c)
-        out["dash_" + who] = read_stars(dash_panel(h))
+        out["dash_" + who] = read_dash(h)
         k = re.search(r'Goal points</span>.*?<div class="db-kpi-val">(\d+)<small> / (\d+)</small>', h, re.S)
         out["dash_goal_kpi_" + who] = [int(k.group(1)), int(k.group(2))] if k else None
         out["dash_cards_" + who] = {m[0]: int(m[1]) for m in re.findall(r'db-gc-name">(\w+) goals</span>.*?db-gc-pts"><b>(\d+)</b>', h, re.S)}
@@ -301,7 +295,7 @@ try:
         ev(mg, "select_reportee_tab", tab)
         h = page(mg)
         if tab == "earning":                                                  # Earning is the three indexes now (RI / QI / PI), not a list of goals
-            check("Direct Reports (earning) lists the band's indexes", "Quality Index" in h and "Productivity Index" in h)
+            check("Direct Reports (earning) lists the band's indexes", "Quality Index" in h and "Time Utilization Index" in h)
             continue
         check(f"Direct Reports ({tab}) lists the new {tab} goals", (("Integrity %s goal" % tab) in h) if tab != "contribution" else all(n in h for n in names[:3]))
 
@@ -435,7 +429,7 @@ try:
     cu = ctl(U)
     ev(cu, "nav_cosmonaut", "c_insights")
     hd = page(cu)
-    compare(f"Dashboard [{U}]", read_stars(dash_panel(hd)), U)
+    compare(f"Dashboard [{U}]", read_dash(hd), U)
     eg_ = expected_goals(DB, U, cid)
     k = re.search(r'Goal points</span>.*?<div class="db-kpi-val">(\d+)<small> / (\d+)</small>', hd, re.S)
     tot_pts, tot_pos = sum(v["pts"] for v in eg_.values()), sum(v["possible"] for v in eg_.values())
@@ -451,9 +445,8 @@ try:
     ev(gd, "nav_guardian", "g_contribution")
     ev(gd, "set_contribution_filter", {"band": "all", "q": store.get_user_by_id(U).name})
     cr = read_contribution_row(page(gd), store.get_user_by_id(U).name)
-    sel = expected_selected(DB, U, cid)
-    check("Contribution page: taken / completed / points = SQL", cr and cr["taken"] == eg_["contribution"]["n"] and cr["completed"] == eg_["contribution"]["done"] and cr["points"] == eg_["contribution"]["pts"], (cr, eg_.get("contribution")))
-    check("Contribution page: only the SELECTED criteria, with completed / selected stars = SQL", cr and cr["lines"] == sel, (cr and cr["lines"], sel))
+    required = expected_stars(DB, U, cid)["shown"]["contribution"][1]
+    check("Contribution page: required = band target, earned = accepted points", cr == {"required": required, "earned": eg_["contribution"]["pts"]}, (cr, required, eg_["contribution"]["pts"]))
     ev(gd, "set_contribution_filter", {"band": "all", "q": ""})
     ranks = store.get_contribution_overview()
     check("Contribution overview points = SQL for every person", all(r["points"] == sql(DB, "SELECT COALESCE(SUM(points), 0) n FROM cosmonaut_goals WHERE cosmonaut_id = ? AND cycle_id = ? AND category = 'contribution' AND status = 'accepted'", (r["id"], cid))[0]["n"] for r in ranks))
@@ -477,8 +470,7 @@ try:
             compare(f"[fresh] Guardian cycle table [{who}]", {k: (tuple(v) if isinstance(v, list) else v) for k, v in d["table_" + who].items()}, who)
             compare(f"[fresh] Dashboard [{who}]", {k: (tuple(v) if isinstance(v, list) else v) for k, v in d["dash_" + who].items()}, who)
         check("[fresh] Dashboard Goal points KPI = SQL", d["dash_goal_kpi_" + U] == [tot_pts, tot_pos], (d["dash_goal_kpi_" + U], tot_pts, tot_pos))
-        check("[fresh] Contribution page row = SQL", d["contribution"] and d["contribution"]["points"] == eg_["contribution"]["pts"] and d["contribution"]["completed"] == eg_["contribution"]["done"]
-              and {k: tuple(v) for k, v in d["contribution"]["lines"].items()} == sel, d["contribution"])
+        check("[fresh] Contribution page row = SQL", d["contribution"] == {"required": required, "earned": eg_["contribution"]["pts"]}, d["contribution"])
         check_kpis(f"[fresh] Dashboard KPIs [{U}]", {k: tuple(v) for k, v in d["kpis_" + U].items()}, expected_kpis(DB, U, U, cid) | {"Direct reports": 0, "To approve": 0, "To evaluate": 0, "Points awarded": 0})
         check_kpis(f"[fresh] Dashboard KPIs [{MGR} as manager]", {k: tuple(v) for k, v in d["kpis_" + MGR].items()}, expected_kpis(DB, MGR, MGR, cid))
         check("[fresh] Set Goals shows every stored goal", d["goals_titles_present"])
@@ -519,7 +511,7 @@ try:
     ev(cn, "nav_cosmonaut", "c_insights")
     hn = page(cn)
     check_kpis(f"New-cycle Dashboard KPIs [{U}]", read_kpis(hn), expected_kpis(DB, U, U, ncid) | {"Direct reports": 0, "To approve": 0, "To evaluate": 0, "Points awarded": 0})
-    check("new-cycle Dashboard stars = SQL", read_stars(dash_panel(hn))["learning"] == (0, 65))
+    check("new-cycle Dashboard stars = SQL", read_dash(hn)["learning"] == (0, 65))
     ev(cn, "nav_cosmonaut", "c_goals")
     ev(cn, "select_goals_tab", "learning")
     hg = page(cn)

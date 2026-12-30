@@ -187,3 +187,6 @@ composite      = ((cosmo × cw) + (reviewer × rw)) / (cw + rw)   with cw = 0.55
 
 ## Employees (2026-12-30)
 Guardian only. Employees are never deleted, only deactivated (no sign-in, not enrolled in new cycles, session ends). A band change waits for the next cycle while one is running. A manager with active reportees cannot be deactivated. New passwords are random, stored as bcrypt, shown once. The export never reads passwords.
+
+## Cycle members
+A person is out of a cycle only when their enrolment says `removed` (`starapp/members.py`); nothing is deleted. Members only are counted on Choose Cycle, Earning, Contribution and appraisals, and only they may add goals, tasks or ratings. A removed manager still approves and rates their team. New employees do not join a running or already chosen cycle until added. Ended cycles cannot be changed.
