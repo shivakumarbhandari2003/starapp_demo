@@ -29,7 +29,7 @@ from starapp import earning_actions, earning_index
 from starapp.views_qi import render_qi_form
 from starapp.views_earning import render_bu_ri_page, render_bu_calc_modal, render_earning_panel, render_pi_chart_modal, render_pi_ratings_modal, uses_indexes, index_points
 from starapp.cycle_progress import learning_plan
-from starapp.band_criteria import cycle_slot, power_group
+from starapp.band_criteria import cycle_place, power_group
 from starapp.band_progress import (band_progress_for, compute_band_progress, promote_cosmonaut, cancel_pending_promotion, pending_moves_by_user,
                                    can_be_promoted)
 from starapp.ratings import rating_context, submit_rating, manager_of, KEYS as RATING_KEYS, LABELS as RATING_LABELS
@@ -49,7 +49,7 @@ from starapp.validation import (
 from starapp.analytics import (
     get_guardian_cohort_profiles
 )
-from starapp.views_common import (
+from starapp.views_common import (result_popup, empty_state, 
     ist_plain,
     normalize_decision, REVIEWER_RECOMMENDATIONS,
     get_icon, render_global_back_bar, hoist_page_title, TITLE_HOIST_VIEWS,
@@ -58,6 +58,8 @@ from starapp.views_common import (
     is_reviewer_band, COSMONAUT_REVIEWER_VIEWS
 )
 from starapp.views_dashboard import DASHBOARD_OPTIONS, DASHBOARD_VIEW_DEFAULT, build_dashboard_data, render_cosmonaut_insights
+from starapp.employee_actions import EmployeeActions, EMPLOYEE_ACTIONS, EMPLOYEE_MODALS
+from starapp.accounts import is_active as account_is_active
 from starapp.views_guardian import (
     render_decision_revoke_confirm_modal,
     _bi_render_raw_prompt, _fmt_nice_date, render_badge_edit_assignees, _extract_badge_mapping_details,
@@ -138,7 +140,7 @@ def _login_greeting(name: str) -> str:
     return f"Good {part}! Welcome back, {name}. Wishing you a wonderful day."
 
 
-class StarAppController:
+class StarAppController(EmployeeActions):
     def __init__(self):
         self.current_user: Optional[User] = None
         self.current_view: str = "login"
@@ -187,6 +189,7 @@ class StarAppController:
         self.flash_message: Optional[str] = None
         self.last_flash_message: Optional[str] = None
         self.flash_type: str = "info"
+        self._popup_action: str = ""
         self.login_error: Optional[str] = None
         self.login_email_draft: str = ""
         self.render_generation: int = 0
@@ -282,6 +285,7 @@ class StarAppController:
         self._manual_cycle_pick_for: str = ""               # the active cycle that was running when this person deliberately opened an OLDER cycle
         self.cycle_band_filter: str = "all"
         self.cycle_q: str = ""
+        self._init_employee_state()
 
     # Landing page of the Cosmonaut portal (first sidebar item).
     COSMONAUT_HOME_VIEW = "c_insights"
@@ -291,7 +295,7 @@ class StarAppController:
         "g_learning", "g_earning", "g_contribution",
         "g_create_badge", "g_badge_approval",
         "g_roadmap", "g_cosmonauts", "g_allotment", "g_badge_allotment", "g_mapping", "g_mapping_badge_detail", "g_reviews", "g_review_detail",
-        "g_materials", "g_extensions", "g_announcements", "g_activity", "g_cycles", "g_profile", "g_contribution_saved"
+        "g_materials", "g_extensions", "g_announcements", "g_activity", "g_cycles", "g_profile", "g_contribution_saved", "g_employees"
     }
     _BU_VIEWS = {"b_ri", "g_cycles", "g_profile"}          # what a BU Head can open (the Guardian pages are read-only for them: the server refuses every Guardian action)
     _COSMONAUT_VIEWS = {
@@ -458,6 +462,14 @@ class StarAppController:
             self.create_badge_json_error = None
             self.create_badge_json_warnings = []
             self.set_flash("The selection changed, so the preview was cleared. Preview the JSON again.", "info")
+
+    def _take_toast(self, is_guardian_view: bool) -> Optional[Dict[str, str]]:
+        """The pending message, handed to the browser once."""
+        if not self.flash_message:
+            return None
+        message = self.flash_message if is_guardian_view else cosmonaut_terms(self.flash_message)
+        self.flash_message = None
+        return result_popup(self._popup_action, message, self.flash_type)
 
     def set_flash(self, message: str, ftype: str = "info"):
         self.flash_message = message
@@ -838,6 +850,7 @@ class StarAppController:
                                     "revoke_guardian_decision"})
 
     _GUARDIAN_ONLY_ACTIONS = frozenset({
+        *EMPLOYEE_ACTIONS,
         # the list of contribution goals cosmonauts can pick from is the Guardian's alone
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners",
         # the Guardian's final decision on a submission can be undone only by the Guardian
@@ -886,10 +899,9 @@ class StarAppController:
     @staticmethod
     def _cycle_label(cyc: Any) -> str:
         """'2027 - 2028 · H1 · Apr–Sep': the year and cycle as plain text (Direct Reports shows only the current cycle, no dropdown)."""
-        from starapp.band_criteria import cycle_slot, cycle_slot_label, cycle_year_label
-        start = getattr(cyc, "start_date", "")
-        year = cycle_year_label(start)
-        return f"{year} \u00b7 {cycle_slot_label(cycle_slot(start))}" if year else ""
+        from starapp.band_criteria import cycle_slot_label
+        year, slot = cycle_place(cyc)
+        return f"{year} \u00b7 {cycle_slot_label(slot)}" if year else ""
 
     def _is_bu_head_user(self) -> bool:
         u = self.current_user
@@ -929,6 +941,7 @@ class StarAppController:
         "login", "select_demo_account", "logout", "reset_demo_data", "go_back", "go_forward", "crumb_to",
         "nav_guardian", "select_earning_index", "select_reportee_earning_index", "qi_select_period", "pi_select_date", "pi_select_month", "open_pi_chart", "open_pi_ratings", "bu_select_person", "open_qi_file", "nav_cosmonaut", "nav_to_submit_badge", "select_goals_tab", "select_badges_tab", "set_dashboard_view", "select_reportee", "select_reportee_tab", "open_goal_proof_modal", "set_reportee_filter", "show_more_reportees", "toggle_reportee_menu",
         "save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners",
+        *EMPLOYEE_ACTIONS,
         "select_cycle", "select_cycle_year", "activate_cycle", "open_create_cycle_modal", "create_six_month_cycle", "save_cycle", "save_cycle_year", "pick_cycle_year", "open_cycle_metrics_modal", "edit_weightages", "save_weightages",
         "calculate_cycle_appraisals", "update_cycle_appraisal", "finalize_and_close_cycle", "open_cycle_end_confirm", "open_edit_cycle_modal", "update_cycle", "open_promote_confirm", "promote_cosmonaut", "cancel_promotion",
         "toggle_goals_criteria", "open_rating_modal",
@@ -1041,10 +1054,14 @@ class StarAppController:
             print(f"[Controller] cycle auto-close sweep failed: {exc!r}")
 
     def handle_event(self, action: str, payload_json: str = "{}"):
+        self._popup_action = action
         self._expire_overdue_mapping_requests()
         self._expire_overdue_badge_reviews()
         self._close_overdue_cycles()
         self._follow_active_cycle()
+        if action != "login" and self.current_user and not account_is_active(store, self.current_user.id):
+            self.current_user, self.current_view, self.active_modal = None, "login", None
+            action = "get_ui"
         if action in self._GUARDIAN_ONLY_ACTIONS and not self._is_guardian_user():
             self.set_flash("You do not have permission to perform that action.", "error")
             print(f"[Controller] DENIED guardian-only action '{action}' for user "
@@ -2450,6 +2467,9 @@ class StarAppController:
 
         elif action in self._GOAL_ACTIONS:
             self.execute_goal_action(action, payload)
+
+        elif action in EMPLOYEE_ACTIONS:
+            self.execute_employee_action(action, payload)
 
         elif action in ("save_contribution_option", "toggle_contribution_option", "open_contribution_option_modal", "set_contribution_filter", "show_more_contributors", "set_earning_filter", "show_more_earners"):
             self.execute_contribution_catalog_action(action, payload)
@@ -4974,7 +4994,7 @@ if __name__ == "__main__":
             enr = next((e for e in store.get_cycle_enrollments(cid) if e.user_id == sel.id), None)          # the band the person had IN the cycle on screen
             band = str(getattr(enr, "band_code", "") or getattr(sel, "band", "")).upper()
             wts = store.get_kra_weightages(cid).get(band, {"learning": 0, "earning": 0, "contribution": 0})
-            panel = render_band_criteria_panel(band, self._track_code(sel), self.reportee_tab, wts, cycle_slot(getattr(cyc, "start_date", "")))
+            panel = render_band_criteria_panel(band, self._track_code(sel), self.reportee_tab, wts, cycle_place(cyc)[1])
         return render_direct_reports(
             reports, store.manager_goal_counts(me.id), sel, store.get_goals(sel.id, cid) if sel else [], self._goal_totals(sel.id, sel, cid) if sel else {},
             self.reportee_tab, cycle_name=getattr(cyc, "name", "") or "", cycle_end=getattr(cyc, "end_date", "") or "",
@@ -6017,7 +6037,7 @@ if __name__ == "__main__":
                     <div style="font-size:0.6875rem; color:var(--frost-navy-50); margin-top:4px;">{escape(ist_plain(n.created_at))}</div>
                 </div>
                 """)
-            body = "".join(items) if items else "<p style='padding:20px; text-align:center; color:var(--frost-navy-50);'>No notifications.</p>"
+            body = "".join(items) if items else empty_state('bell', "No notifications")
 
         elif self.active_modal == "badge_detail":
             badge_id = self.modal_payload.get("badge_id")
@@ -6785,6 +6805,9 @@ if __name__ == "__main__":
             title = "New performance cycle"
             body = render_create_cycle_modal(store.get_all_cycles(), year=(self.modal_payload or {}).get("year", "") if isinstance(self.modal_payload, dict) else "")
 
+        elif self.active_modal in EMPLOYEE_MODALS and self._is_guardian_user():
+            title, body = self.render_employee_modal(self._get_effective_cycle_id())
+
         elif self.active_modal == "cycle_metrics_modal":
             title = "Metrics"
             _editing = bool((self.modal_payload or {}).get("editing"))
@@ -6799,7 +6822,7 @@ if __name__ == "__main__":
             _tgt = store.get_cycle(self.modal_payload.get("cycle_id", ""))
             _today = self._today_ist_iso()
             _run = cycles_still_running(store, _tgt.id, _today) if _tgt else []
-            body = render_cycle_start_confirm_modal(_tgt, _run, _today) if _tgt and _run else "<p style='padding:20px;'>Nothing to confirm.</p>"
+            body = render_cycle_start_confirm_modal(_tgt, _run, _today) if _tgt and _run else empty_state('rocket', "Nothing to confirm")
 
         elif self.active_modal == "cycle_rating":
             _rcyc = self._rating_cycle()
@@ -6816,7 +6839,7 @@ if __name__ == "__main__":
                     print(f"[Controller] rating summary failed: {exc!r}")
                 body = render_rating_modal(_rctx, _rsub, _rcyc, _sum)
             else:
-                body = "<p style='padding:20px;'>Nothing to rate.</p>"
+                body = empty_state('star', "Nothing to rate")
 
         elif self.active_modal == "promote_confirm":
             title = "Promote"
@@ -6839,7 +6862,7 @@ if __name__ == "__main__":
                 _erows = compute_cycle_candidate_performance(_ecyc.id, store)
                 body = render_cycle_end_confirm_modal(_ecyc, len(_erows), sum(int(r.get("badges_earned", 0) or 0) for r in _erows), self._today_ist_iso())
             else:
-                body = "<p style='padding:20px;'>Nothing to end.</p>"
+                body = empty_state('calendar', "Nothing to end")
 
         elif self.active_modal == "cycle_candidate_detail_modal":
             c_id = self.modal_payload.get("cycle_id") or self._get_effective_cycle_id()
@@ -6862,7 +6885,7 @@ if __name__ == "__main__":
                         _extra = ""
                     body = render_cycle_candidate_detail_modal(rows[0], cyc, is_closed=(cyc.status == "closed"), stars=_st, events=_ev, extra_html=_extra)
                 else:
-                    body = "<p style='padding:20px;'>No data.</p>"
+                    body = empty_state('folder', "No data")
             else:
                 title = "Cycle Candidate Details"
                 body = "<p style='padding:20px; text-align:center;'>Candidate or cycle not found.</p>"
@@ -6887,7 +6910,7 @@ if __name__ == "__main__":
             modal_dialog_class += " modal-lg"
         elif self.active_modal in ("submission_portal_modal", "cosmonaut_extension_view", "goal_add", "goal_complete", "goal_resubmit", "goal_review", "contribution_option_modal", "create_cycle_modal", "edit_cycle_modal", "cycle_start_confirm", "cycle_end_confirm", "cycle_rating", "promote_confirm"):
             modal_dialog_class += " modal-form"
-        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal", "pi_chart", "pi_ratings"):
+        elif self.active_modal in ("goal_proof", "goal_verify", "contribution_picker", "cycle_metrics_modal", "employee_password", "employee_add", "employee_edit", "pi_chart", "pi_ratings"):
             modal_dialog_class += " modal-lg"
         elif self.active_modal == "mapping_calendar_modal":
             modal_dialog_class += " modal-cal"
@@ -7054,7 +7077,7 @@ if __name__ == "__main__":
                     "sidebarBadges": {},
                     "sidebarHtml": "",
                     "pageContainerClass": "",
-                    "flashHtml": "",
+                    "toast": self._take_toast(False),
                     "mainContentHtml": html_output,
                     "activeModal": "",
                     "modalKey": "",
@@ -7208,6 +7231,10 @@ if __name__ == "__main__":
                 main_content_html = render_guardian_contribution_page(
                     _people, self.contrib_band, self.contrib_q, self.contrib_limit,
                     targets={b: w["contribution"] for b, w in store.get_kra_weightages().items()})
+
+            elif self.current_view == "g_employees":
+                page_title = "Employees — StarApp"
+                main_content_html, strip_mid_html = self.render_employees(effective_cid)
 
             elif self.current_view == "g_contribution_saved":
                 page_title = "Saved Contributions — StarApp"
@@ -7563,7 +7590,7 @@ if __name__ == "__main__":
                 _editable = _gcid == store.get_active_cycle_id() and getattr(_gcyc, "status", "") in ("active", "evaluating")
                 _extras = render_goal_actions(render_self_rate_button(rating_context(store, _gcyc, _me.id, _me.id, self._today_ist_iso()), _me.id),
                                               render_criteria_toggle(self.goals_criteria_open), render_goal_add_button(self.cosmonaut_goals_tab, _editable))
-                _panel = render_band_criteria_panel(_band, self._track_code(_me), self.cosmonaut_goals_tab, _wts, cycle_slot(getattr(_gcyc, "start_date", ""))) if self.goals_criteria_open else ""
+                _panel = render_band_criteria_panel(_band, self._track_code(_me), self.cosmonaut_goals_tab, _wts, cycle_place(_gcyc)[1]) if self.goals_criteria_open else ""
                 if not (self.cosmonaut_goals_tab == "earning" and self.earning_index_tab):      # an opened Earning index is a page of its own: no actions
                     strip_mid_html = f'<div class="gl-head">{_extras}</div>'                    # Self Rate + Band criteria share the title's line
                 main_content_html = render_cosmonaut_goals(
@@ -7682,16 +7709,7 @@ if __name__ == "__main__":
             modal_html = cosmonaut_terms(modal_html)
             page_title = cosmonaut_terms(page_title)
 
-        flash_html = ""
-        if self.flash_message:
-            flash_border = "var(--deep-frozen-midnight)" if self.flash_type == "success" else "var(--frost-navy)"
-            flash_html = f"""
-            <div style="margin-bottom:16px; padding:12px 18px; border-radius:var(--radius-md); background:rgba(234,244,255,0.9); border:1px solid {flash_border}; border-left:5px solid {flash_border}; font-size:0.84375rem; font-weight:600; color:var(--frost-navy); display:flex; justify-content:space-between; align-items:center;">
-                <span>{escape(cosmonaut_terms(self.flash_message) if not is_guardian_view else self.flash_message)}</span>
-                <span style="cursor:pointer; font-size:1.125rem;" onclick="this.parentElement.remove();">&times;</span>
-            </div>
-            """
-            self.flash_message = None  # Consume flash
+        toast = self._take_toast(is_guardian_view)
 
         page_container_cls = "page-container page-review-detail" if self.current_view in ("g_review_detail", "c_assessment_detail") else "page-container"
         strip_title = ""
@@ -7708,7 +7726,6 @@ if __name__ == "__main__":
         <div id="starapp-main-viewport" class="app-main">
             <div id="starapp-topbar-slot">{topbar_html}</div>
             <main id="starapp-page-slot" class="{page_container_cls}">
-                <div id="starapp-flash-slot">{flash_html}</div>
                 <div id="starapp-page-body">{main_content_html}</div>
             </main>
         </div>
@@ -7738,7 +7755,7 @@ if __name__ == "__main__":
                 "sidebarHtml": sidebar_html,
                 "topbarHtml": topbar_html,
                 "pageContainerClass": page_container_cls,
-                "flashHtml": flash_html,
+                "toast": toast,
                 "mainContentHtml": main_content_html,
                 "activeModal": self.active_modal or "",
                 "modalKey": modal_key,

@@ -8,7 +8,7 @@ from typing import Any, Dict, Tuple
 
 from starapp import earning_index as ei
 from starapp import qi_plan
-from starapp.views_common import get_icon
+from starapp.views_common import empty_state, get_icon
 
 D = "window.StarAppBridge.dispatchAction"
 CAT_COLORS = {"Development": "#2563eb", "POC": "#7c3aed", "Meeting": "#d97706", "Upskilling": "#059669", "Idle": "#64748b"}
@@ -114,7 +114,7 @@ def render_qi_page(conn: Any, person: Any, cycle: Any, today: str, viewer: str, 
     if not items:
         empty = ("Add the tasks you will work on this month." if writable else
                  (f"{label} has not started yet." if sel > cur else "No tasks for this month."))
-        body = f'<p class="qp-empty">{empty}</p>'
+        body = empty_state("clipboard", empty.rstrip("."))
     add = (f'<div class="qp-add">{_btn("Add task", "qi_form_open", "btn-secondary", "plus", kind="task", month=sel)}</div>' if writable else "")
 
     html = (f'<div class="qp-page"><div class="gl-tabs qi-months" role="tablist" aria-label="Months of the cycle">{tabs}</div>'

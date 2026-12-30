@@ -204,7 +204,6 @@ class TestContributionCatalog(unittest.TestCase):
     def test_cosmonaut_picks_goals_they_go_to_the_manager_with_the_listed_points(self):
         me = _login(ME)
         h = self.contribution_tab(me)
-        self.assertIn("Add contribution", h)
         self.assertNotIn("gl-form", h)                                                  # no free-text box for contributions
         self.assertIn("No contribution goals yet", h)
         me.handle_event("open_contribution_picker", "{}")

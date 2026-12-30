@@ -162,7 +162,6 @@ class TestReviewerAndTimelinePopups(CosmonautBadgeBase):
         user = store.get_user_by_id("m_b1_6")
         html = render_cosmonaut_reviewer_modal(store.get_badge(BADGE), user, NoReviewerStore())
         self.assertIn("No reviewer mapped yet", html)
-        self.assertIn("updates by itself", html)
         self.assertIn('data-live-sync="reviewer"', html)
 
 

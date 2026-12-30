@@ -14,7 +14,7 @@ from starapp.clock import today_ist_iso
 from starapp.cycles import RATING_WINDOW_DAYS, rating_window_end
 from starapp.views_band import render_promote_cell
 from starapp.models import User, Badge, ProjectSubmission, AssessmentMarksheet, LearningMaterial, DeadlineExtension, Announcement, ActivityEvent, DEFAULT_PASS_MARK
-from starapp.views_common import (
+from starapp.views_common import (empty_state, 
     normalize_decision as normalize_decision_value,
     humanize_internal_ids,
     get_icon,
@@ -98,7 +98,7 @@ def render_guardian_sidebar(
 
     if active_view == "g_create_badge" and not active_band:
         active_view = "g_learning"                 # choosing a band is still the Learning pillar: the main sidebar stays
-    is_pillar_home = bu_mode or active_view in ("g_cycles", "g_learning", "g_earning", "g_contribution", "g_contribution_saved", "g_profile", "b_ri")
+    is_pillar_home = bu_mode or active_view in ("g_cycles", "g_learning", "g_earning", "g_contribution", "g_contribution_saved", "g_employees", "g_profile", "b_ri")
 
     if is_pillar_home:
         nav_items = [
@@ -123,6 +123,12 @@ def render_guardian_sidebar(
             {
                 "id": "g_contribution",
                 "label": "Contribution",
+                "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/></svg>',
+                "badge": 0,
+            },
+            {
+                "id": "g_employees",
+                "label": "Employees",
                 "icon": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
                 "badge": 0,
             },
@@ -450,8 +456,7 @@ def render_badge_timeline_mapping_modal(badge: Badge, store: Any = None, section
 
     def _reviewer_branch(title_html: str, band_role_html: str, window_html: str, cosmo_ids: List[str], loose: bool = False) -> str:
         body = "".join(_cosmo_branch(cid) for cid in cosmo_ids) or (
-            '<div style="padding:12px 14px; font-size:0.8125rem; font-weight:700; color:var(--frost-navy); background:rgba(255,255,255,0.75); '
-            'border-radius:var(--radius-sm); border:1px solid rgba(157,183,213,0.45);">No cosmonauts assigned yet.</div>'
+            empty_state("users", "No cosmonauts assigned yet", small=True)
         )
         return f"""
             <div class="asm-tree-reviewer-branch">
@@ -526,10 +531,7 @@ def render_badge_timeline_mapping_modal(badge: Badge, store: Any = None, section
             """
         else:
             mapping_body_html = f"""
-            <div class="lg-mapping-glass-card tm-note">
-                <span>No reviewer-to-cosmonaut mapping finalized for {escape(badge.code)} yet.</span>
-                <button type="button" class="btn-metal btn-sm" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_mapping')">Assign in Mapping Matrix</button>
-            </div>
+            {empty_state("network", "No mapping for this badge yet", '<button type="button" class="btn-metal" onclick="window.StarAppBridge.dispatchAction(\'nav_guardian\', \'g_mapping\')">Open Mapping</button>')}
             """
 
     # ------------------------------------------------------------------ timeline (READ-ONLY: dates are changed from Edit Badge)
@@ -892,7 +894,7 @@ def render_guardian_badge_allotment(
                 <span class="status-pill status-approved" style="font-weight:800; font-size:0.75rem; padding:4px 12px;">{len(published)} Active on Roadmap</span>
             </div>
             <div class="lg-allot-grid">
-                {"".join(published_cards) if published_cards else "<div class='liquid-glass-card' style='padding:24px; color:var(--frost-navy); font-weight:700;'>No published badges in this view.</div>"}
+                {"".join(published_cards) if published_cards else empty_state('award', "No published badges")}
             </div>
         </div>
         """)
@@ -1257,14 +1259,7 @@ def render_guardian_review_queue(
             </details>
             """)
 
-        attempts_body = "".join(attempt_cards) if attempt_cards else f"""
-        <div class="liquid-glass-card" style="padding:36px 24px; text-align:center;">
-            <div style="font-size:1.1rem; font-weight:800; color:var(--frost-navy); margin-bottom:6px;">No Deliverables Submitted Yet</div>
-            <div style="font-size:0.84375rem; font-weight:600; color:var(--frost-navy);">
-                {escape(cosmo_name)} has not uploaded project deliverables for {escape(badge_title)} yet. Assigned Reviewer: <strong>{escape(rev_name)}{f' (Band {escape(rev_band)})' if rev_band else ''}</strong>.
-            </div>
-        </div>
-        """
+        attempts_body = "".join(attempt_cards) if attempt_cards else empty_state("upload", "No Deliverables Submitted Yet")
 
         return f"""
         <div>
@@ -1391,9 +1386,7 @@ def render_guardian_review_queue(
                 """)
 
             cosmo_tree_body = "".join(cosmo_branches) if cosmo_branches else (
-                '<div style="padding:12px 14px; font-size:0.8125rem; font-weight:700; color:var(--frost-navy); '
-                'background:rgba(255,255,255,0.75); border-radius:var(--radius-sm); border:1px solid rgba(157,183,213,0.45);">'
-                'No cosmonauts assigned to this reviewer yet.</div>'
+                empty_state("users", "No cosmonauts assigned to this reviewer yet", small=True)
             )
 
             reviewer_branches.append(f"""
@@ -1420,12 +1413,7 @@ def render_guardian_review_queue(
         reviewers_tree = (
             f'<div class="asm-tree-trunk">{"".join(reviewer_branches)}</div>'
             if reviewer_branches
-            else """
-            <div class="liquid-glass-card" style="padding:36px 24px; margin-top:16px; text-align:center;">
-                <div style="font-size:1.1rem; font-weight:800; color:var(--frost-navy); margin-bottom:6px;">No Reviewers or Cosmonauts Mapped Yet</div>
-                <div style="font-size:0.84375rem; font-weight:600; color:var(--frost-navy);">Map reviewers and cosmonauts to this badge in Mapping to track their deliverables and results here.</div>
-            </div>
-            """
+            else empty_state("network", "No Reviewers or Cosmonauts Mapped Yet", '<button type="button" class="btn-metal" onclick="window.StarAppBridge.dispatchAction(\'nav_guardian\', \'g_mapping\')">Open Mapping</button>')
         )
 
         return f"""
@@ -1594,12 +1582,7 @@ def render_guardian_review_queue(
         """)
 
     badge_cards_html.sort(key=lambda h: 0 if 'data-attn="1"' in h[:300] else 1)      # badges that need the Guardian come first (stable)
-    grid_html = f'<div class="asm-badge-grid">{"".join(badge_cards_html)}</div>' if badge_cards_html else """
-    <div class="liquid-glass-card" style="padding:44px 24px; text-align:center;">
-        <div style="font-size:1.15rem; font-weight:800; color:var(--frost-navy); margin-bottom:6px;">No Matching Badges</div>
-        <div style="font-size:0.84375rem; font-weight:600; color:var(--frost-navy);">Adjust the Power, Capability, or Status filter above to view assessment badges.</div>
-    </div>
-    """
+    grid_html = f'<div class="asm-badge-grid">{"".join(badge_cards_html)}</div>' if badge_cards_html else empty_state("search", "No Matching Badges")
 
     return f"""
     <div>
@@ -2355,7 +2338,7 @@ def render_guardian_extensions(extensions: List[DeadlineExtension], cosmonauts_m
         </div>
 
         <div>
-            {"".join(items) if items else "<div style='padding:40px 20px; text-align:center; color:var(--frost-navy-50); font-style:italic; background:rgba(255,255,255,0.7); border-radius:var(--radius-md); border:1px dashed var(--icy-steel);'>No deadline extension requests pending or evaluated.</div>"}
+            {"".join(items) if items else empty_state('calendar', "No extension requests")}
         </div>
     </div>
     """
@@ -2410,7 +2393,7 @@ def render_guardian_announcements(announcements: List[Announcement], cosmonauts:
         </div>
 
         <div>
-            {"".join(cards) if cards else "<p style='padding:30px; text-align:center; color:var(--frost-navy-50);'>No announcements broadcasted.</p>"}
+            {"".join(cards) if cards else empty_state('bell', "No announcements yet")}
         </div>
     </div>
     """
@@ -2958,11 +2941,7 @@ def render_guardian_mapping(
             <div style="color:var(--frost-navy); margin-bottom:6px;">
                 {get_icon("award", 22)}
             </div>
-            <div style="font-size:0.8125rem; font-weight:800; color:var(--frost-navy);">No Approved Badges Yet</div>
-            <div style="font-size:0.71875rem; font-weight:600; color:var(--frost-navy); opacity:0.82; margin:4px 0 12px 0;">Create and approve a badge for Band {selected_band} first.</div>
-            <button type="button" class="btn-metal btn-sm" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_create_badge')" style="font-size:0.71875rem; padding:5px 14px;">
-                Create Badge
-            </button>
+            {empty_state("award", "No Approved Badges Yet", '<button type="button" class="btn-metal" onclick="window.StarAppBridge.dispatchAction(\'nav_guardian\', \'g_create_badge\')">Create Badge</button>', small=True)}
         </div>
         """
 
@@ -3216,7 +3195,7 @@ def render_guardian_mapping(
                         <button type="button" class="mapping-filter-btn" onclick="window.StarAppBridge.dispatchAction('clear_mapping_cosmonauts', '{{}}')">Clear</button>
                     </div>
                     <div id="mapping-cosmo-scroll" class="mapping-scroll-list">
-                        {"".join(cosmo_list_html) if cosmo_list_html else f"<div style='text-align:center; padding:30px 10px; font-size:0.78125rem; font-weight:600; color:var(--frost-navy);'>No Band {selected_band} candidates match active filters.</div>"}
+                        {"".join(cosmo_list_html) if cosmo_list_html else empty_state('search', f"No Band {selected_band} candidates match", small=True)}
                     </div>
                 </div>
 
@@ -3237,7 +3216,7 @@ def render_guardian_mapping(
                         <button type="button" class="mapping-filter-btn" onclick="window.StarAppBridge.dispatchAction('clear_mapping_reviewers', '{{}}')">Clear</button>
                     </div>
                     <div id="mapping-reviewer-scroll" class="mapping-scroll-list">
-                        {"".join(reviewers_list_html) if reviewers_list_html else f"<div style='text-align:center; padding:30px 10px; font-size:0.78125rem; font-weight:600; color:var(--frost-navy);'>No higher-band reviewers match active filters.</div>"}
+                        {"".join(reviewers_list_html) if reviewers_list_html else empty_state('search', "No higher-band reviewers match", small=True)}
                     </div>
                 </div>
             </div>
@@ -3270,10 +3249,7 @@ def render_guardian_mapping(
 
             {f'<div class="mapping-badge-rect-grid">{"".join(per_badge_cards_html)}</div>' if per_badge_cards_html else f'''
             <div style="text-align:center; padding:32px 20px; background:rgba(255,255,255,0.75); border:1px dashed var(--icy-steel-50); border-radius:var(--radius-sm);">
-                <div style="margin-bottom:8px; color:var(--frost-navy);">{get_icon("mail", 28)}</div>
-                <div style="font-size:0.875rem; font-weight:800; color:var(--frost-navy);">No Badge Requests or Mappings in Band {selected_band} Yet</div>
-                <div style="font-size:0.78125rem; font-weight:600; color:var(--frost-navy); opacity:0.82; max-width:460px; margin:4px auto 0 auto;">
-                    Select a badge, cosmonauts, reviewers, and a review schedule above, then click Send Request to create an independent badge card below.
+                {empty_state("mail", f"No Badge Requests or Mappings in Band {selected_band} Yet")}
                 </div>
             </div>
             '''}
@@ -3315,10 +3291,7 @@ def render_guardian_mapping_badge_detail(
     if not target_grp:
         return f"""
         <div class="liquid-glass-card" style="padding:36px 24px; text-align:center;">
-            <div style="margin-bottom:10px; color:var(--frost-navy);">{get_icon("mail", 30)}</div>
-            <h3 style="font-size:1.3rem; font-weight:800; color:var(--frost-navy); margin:0 0 8px 0;">No Active Requests or Mappings for This Badge</h3>
-            <p style="font-size:0.8125rem; font-weight:600; color:var(--frost-navy); margin:0 0 18px 0;">Return to the Mapping Matrix to select cosmonauts, reviewers, and dispatch requests.</p>
-            <button type="button" class="btn-metal" onclick="window.StarAppBridge.dispatchAction('nav_guardian', 'g_mapping')">Back to Mapping Matrix</button>
+            {empty_state("mail", "No Active Requests or Mappings for This Badge", '<button type="button" class="btn-metal" onclick="window.StarAppBridge.dispatchAction(\'nav_guardian\', \'g_mapping\')">Back to Mapping Matrix</button>')}
         </div>
         """
 
@@ -3525,7 +3498,7 @@ def render_guardian_mapping_badge_detail(
         '<button type="button" class="btn-secondary md-map-btn" disabled>Map</button>'
     )
     map_hint = "" if can_map else '<span class="md-hint">Accept at least one reviewer request to enable mapping.</span>'
-    empty_requests = '<div class="md-empty">No reviewer requests recorded for this badge.</div>'
+    empty_requests = empty_state('mail', "No reviewer requests", small=True)
     history_html = (
         '<div class="rq-table" role="table">'
         '<div class="rq-row rq-head" role="row">'
@@ -3563,7 +3536,7 @@ def render_guardian_mapping_badge_detail(
                         <h4 class="md-panel-title">Selected Cosmonauts</h4><span class="md-count">{len(grp_cosmo_ids)}</span>
                     </div>
                     <div class="md-list">
-                        {"".join(grp_cosmo_rows) if grp_cosmo_rows else '<div class="md-empty">No cosmonauts attached.</div>'}
+                        {"".join(grp_cosmo_rows) if grp_cosmo_rows else empty_state('users', "No cosmonauts attached", small=True)}
                     </div>
                 </div>
                 <div class="md-panel">
@@ -3571,7 +3544,7 @@ def render_guardian_mapping_badge_detail(
                         <h4 class="md-panel-title is-ok">Accepted Reviewers</h4><span class="md-count is-ok">{len(grp_acc)}</span>
                     </div>
                     <div class="md-list">
-                        {"".join(grp_acc_rows) if grp_acc_rows else '<div class="md-empty">Awaiting reviewer acceptance above.</div>'}
+                        {"".join(grp_acc_rows) if grp_acc_rows else empty_state('clock', "Awaiting reviewer acceptance", small=True)}
                     </div>
                 </div>
             </div>
@@ -4493,7 +4466,7 @@ def render_guardian_badge_approval_queue(
                         </select>
                     </div>
                     <button type="button" class="btn-metal btn-sm"
-                            onclick="const s=document.getElementById('g-queue-rev-{b.id}'); if(!s.value){{alert('Please select an eligible higher-band reviewer'); return;}} window.StarAppBridge.dispatchAction('send_badge_review_request', JSON.stringify({{badge_id:'{b.id}', reviewer_id:s.value}}));">
+                            onclick="const s=document.getElementById('g-queue-rev-{b.id}'); if(!s.value){{window.StarAppBridge.toast('Please select an eligible higher-band reviewer', 'warning'); return;}} window.StarAppBridge.dispatchAction('send_badge_review_request', JSON.stringify({{badge_id:'{b.id}', reviewer_id:s.value}}));">
                         Send
                     </button>
                 </div>
@@ -4564,21 +4537,9 @@ def render_guardian_badge_approval_queue(
             </article>
             """)
 
-    empty_html = """
-    <tr>
-        <td colspan="7" style="text-align:center; padding:48px 20px; color:var(--frost-navy);">
-            <div style="font-size:1rem; font-weight:800; color:var(--frost-navy); margin-bottom:6px;">No Badges Found</div>
-            <div style="font-size:0.875rem; font-weight:600; color:var(--frost-navy);">No review events match the selected filter criteria.</div>
-        </td>
-    </tr>
-    """
+    empty_html = '<tr><td colspan="7">' + empty_state("search", "No review events match these filters") + '</td></tr>'
 
-    cards_empty = """
-    <div class="ba-empty">
-        <div class="ba-empty-title">No Badges Found</div>
-        <div class="ba-empty-text">No badge submissions match the selected filter criteria.</div>
-    </div>
-    """
+    cards_empty = empty_state("search", "No Badges Found")
 
     history_headers = [
         '<th style="padding:15px 16px;">Badge Title &amp; Code</th>',
@@ -4699,7 +4660,7 @@ def render_badge_activity_log_modal(badge: Badge, events: List[Dict[str, Any]], 
     timeline_html = (
         f'<ol class="al-timeline">{"".join(items)}</ol>'
         if items else
-        '<div class="al-empty">No activity has been recorded for this badge yet.</div>'
+        empty_state('clock', "No activity for this badge yet", small=True)
     )
 
     return f"""
@@ -5031,7 +4992,7 @@ def render_badge_reviewer_manage_modal(
                 </select>
             </div>
             <button type="button" class="btn-metal btn-sm"
-                    onclick="const s=document.getElementById('rv-select-{b_id}'); if(!s.value){{alert('Please select an eligible higher-band reviewer'); return;}} window.StarAppBridge.dispatchAction('send_badge_review_request', JSON.stringify({{badge_id:'{b_id}', reviewer_id:s.value}}));">
+                    onclick="const s=document.getElementById('rv-select-{b_id}'); if(!s.value){{window.StarAppBridge.toast('Please select an eligible higher-band reviewer', 'warning'); return;}} window.StarAppBridge.dispatchAction('send_badge_review_request', JSON.stringify({{badge_id:'{b_id}', reviewer_id:s.value}}));">
                 {btn_label}
             </button>
             {cancel_html}
@@ -5752,12 +5713,12 @@ def render_guardian_cycles_view(
 
     # Scalable Cycle Selector Grid (supports 2..N cycles cleanly)
     cycle_cards_html = []
-    from starapp.band_criteria import cycle_slot, cycle_year_label
-    year_of = lambda c: cycle_year_label(getattr(c, "start_date", "")) or "-"
+    from starapp.band_criteria import cycle_place
+    year_of = lambda c: cycle_place(c)[0] or "-"
     # only ONE performance year is shown at a time (the picked one, else the year of the selected cycle): its H1 and H2
     years = sorted({year_of(c) for c in cycles}, reverse=True)
     shown_year = year_filter if year_filter in years else year_of(selected_cycle)
-    ordered_cycles = sorted((c for c in cycles if year_of(c) == shown_year), key=lambda c: cycle_slot(getattr(c, "start_date", "")))
+    ordered_cycles = sorted((c for c in cycles if year_of(c) == shown_year), key=lambda c: cycle_place(c)[1])
     for cyc in ordered_cycles:
         cyc_status = (getattr(cyc, "status", "closed") or "closed").lower()
         is_sel = (cyc.id == c_id)
@@ -5771,7 +5732,7 @@ def render_guardian_cycles_view(
         else:
             st_pill = '<span class="cy-pill-ended">Ended</span>'
 
-        cyc_window = f"H{cycle_slot(getattr(cyc, 'start_date', ''))} \u00b7 " + _fmt_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
+        cyc_window = f"H{cycle_place(cyc)[1]} \u00b7 " + _fmt_cycle_window(getattr(cyc, "start_date", ""), getattr(cyc, "end_date", ""))
         if cyc_status == "upcoming":
             foot_action = f"""
             <span class="cy-card-actions">
@@ -6204,7 +6165,7 @@ def render_cycle_candidate_detail_modal(
             <div class="cd-id"><h3>{escape(row["name"])}</h3>
                 <div class="cd-chips"><span class="cd-chip is-band">{escape(row["band_code"])}</span><span class="cd-chip">{escape(getattr(cycle, "name", ""))}</span></div></div>
         </div>
-        <div class="cd-three">{metric("Learning", "book", "learning")}{metric("Earning", "dollar", "earning")}{metric("Contribution", "users", "contribution")}</div>
+        <div class="cd-three">{metric("Learning", "book", "learning")}{metric("Earning", "dollar", "earning")}{metric("Contribution", "hand_heart", "contribution")}</div>
         <div class="cd-two">
             {review_card("Badge review points", "award", f"{per_br} points per badge review", int(ex.get("badge_reviews", 0)), "badge review", per_br, "badge_review")}
             {review_card("Project review points", "clipboard", f"{per_pr} points per cosmonaut who earned the badge", int(ex.get("project_reviews", 0)), "project", per_pr, "project_review")}
@@ -6299,7 +6260,7 @@ def render_guardian_contribution_page(rows: List[Dict[str, Any]], band: str = "a
                     <td class="cc-progress">{progress(r['points'], int(targets.get(r['band'], 0) or 0))}</td>
                 </tr>""" for r in shown)
     if not shown:
-        body = '<tr><td colspan="6" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
+        body = '<tr><td colspan="6">' + empty_state("search", "No one matches") + '</td></tr>'
     more = _people_more(len(matches) - len(shown), "show_more_contributors")
     return f"""
     <div class="cc-page">
@@ -6442,7 +6403,7 @@ def render_guardian_earning_page(people: Optional[List[Any]] = None, cycle: Any 
         return (f'<tr><td class="cc-id">emp{r["emp_no"]}</td><td class="cc-person">{escape(r["name"])}</td><td class="cc-mid"><span class="cc-band">{escape(r["band"])}</span></td>'
                 f'{cells}<td class="cc-num">{total} / {ei.earning_weight(r["band"], cycle.id if cycle else "")}</td></tr>')
 
-    body = "".join(row(r) for r in shown) or '<tr><td colspan="7" class="cc-empty">No one matches. Clear the search or choose another band.</td></tr>'
+    body = "".join(row(r) for r in shown) or '<tr><td colspan="7">' + empty_state("search", "No one matches") + '</td></tr>'
     heads = "<th>Revenue Index</th><th>Quality Index</th><th>Time Utilization</th>"
     more = _people_more(len(matches) - len(shown), "show_more_earners")
 

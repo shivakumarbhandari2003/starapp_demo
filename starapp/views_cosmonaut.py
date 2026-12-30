@@ -12,7 +12,7 @@ from starapp.models import (
     AssessmentMarksheet, LearningMaterial, DeadlineExtension,
     Announcement, ActivityEvent
 )
-from starapp.views_common import (
+from starapp.views_common import (empty_state, 
     humanize_internal_ids, is_reviewer_band, render_sidebar_actions_footer,
     get_icon,
     escape, render_liquid_card, render_metal_button, render_liquid_button,
@@ -527,7 +527,7 @@ def render_cosmonaut_dashboard(
 
             <!-- Milestone Performance Columns Container -->
             <div style="display:grid; grid-template-columns:repeat({max(1, len(bargraph_cols))}, minmax(0, 1fr)); gap:18px; min-height:160px; align-items:flex-end; position:relative; z-index:2;">
-                {"".join(bargraph_cols) if bargraph_cols else '<div style="grid-column:1/-1; text-align:center; padding:32px 16px; color:var(--frost-navy-50); font-style:italic;">No milestone deliverables currently evaluated. Complete and submit a project milestone to see performance metrics.</div>'}
+                {"".join(bargraph_cols) if bargraph_cols else empty_state('bar_chart', "No evaluated projects yet")}
             </div>
         </div>
     </div>
@@ -568,7 +568,7 @@ def render_cosmonaut_dashboard(
         </div>
         """)
 
-    marksheets_html = "".join(marksheet_items) if marksheet_items else "<div style='padding:24px; text-align:center; color:var(--frost-navy-50); font-style:italic;'>No certified assessments recorded.</div>"
+    marksheets_html = "".join(marksheet_items) if marksheet_items else empty_state('clipboard', "No assessments yet", small=True)
 
     # --------------------------------------------------------------------------
     # SECTION G: VERIFIED SKILLS INVENTORY (RATING OUT OF 10.0)
@@ -609,7 +609,7 @@ def render_cosmonaut_dashboard(
     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap:14px;">
         {"".join(skill_cards)}
     </div>
-    """ if skill_cards else "<div style='color:var(--frost-navy-50); font-style:italic;'>No skill competencies mapped yet.</div>"
+    """ if skill_cards else empty_state('target', "No skills mapped yet", small=True)
 
     # --------------------------------------------------------------------------
     # SECTION H: OFFICIAL CERTIFICATIONS & VERIFIED CREDENTIALS
@@ -644,7 +644,7 @@ def render_cosmonaut_dashboard(
     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:14px;">
         {"".join(cert_cards)}
     </div>
-    """ if cert_cards else "<div style='color:var(--frost-navy-50); font-style:italic;'>No milestone certifications issued yet.</div>"
+    """ if cert_cards else empty_state('award', "No certifications yet", small=True)
 
     # --------------------------------------------------------------------------
     # SECTION I: PEDAGOGICAL DIAGNOSTICS & MENTORING PATHWAY
@@ -939,13 +939,13 @@ def render_cosmonaut_profile(current_user: User, profile: CosmonautProfile) -> s
     skills = "".join(
         f'<span class="pf-chip">{escape(s)}<button type="button" class="pf-x" title="Remove" aria-label="Remove {escape(s)}" data-skill="{escape(s)}" '
         f'onclick="window.StarAppBridge.dispatchAction(\'remove_skill\', this.dataset.skill)">&times;</button></span>' for s in profile.skills
-    ) or '<span class="pf-empty">No skills yet.</span>'
+    ) or empty_state('target', "No skills yet", small=True)
     certs = "".join(
         f'<div class="pf-cert"><span class="pf-cert-ico">{get_icon("file_text", 18)}</span>'
         f'<div><b>{escape(c.get("name", ""))}</b><span>{escape(c.get("issuer", ""))} &middot; {escape(str(c.get("year", "")))}</span></div>'
         f'<button type="button" class="pf-x" title="Remove" aria-label="Remove {escape(c.get("name", ""))}" onclick="window.StarAppBridge.dispatchAction(\'remove_certification\', \'{idx}\')">&times;</button></div>'
         for idx, c in enumerate(profile.certifications)
-    ) or '<span class="pf-empty">No certificates yet.</span>'
+    ) or empty_state('award', "No certificates yet", small=True)
 
     return f"""
     <div class="pf-page">
@@ -1002,7 +1002,7 @@ def render_gamified_roadmap(
     Order: Left -> Center -> Right -> Middle -> Left.
     """
     if not roadmap_nodes:
-        return "<p style='padding:40px; text-align:center; color:var(--frost-navy-50);'>No roadmap milestones available.</p>"
+        return empty_state('compass', "No roadmap yet")
 
     CW = 1000          # SVG viewBox width (responsive 100% width)
     CARD_W = 270       # Container width
@@ -2489,8 +2489,7 @@ def render_cosmonaut_project_page(badge: Badge, current_user: User, store: Any) 
     if not (proj and getattr(proj, "status", "") in ("released", "sent")):
         return f"""
         <div class="pjp-page" data-live-sync="project">
-            <div class="pjp-empty">{get_icon("lock", 28)}<div class="pjp-empty-title" role="heading" aria-level="2">Project not sent yet</div>
-            <p>Your mapped reviewer has not sent the project for <b>{escape(badge.title)}</b>. This page updates by itself the moment it arrives.</p></div>
+            {empty_state("lock", "Project not sent yet")}</div>
         </div>"""
 
     tl = store.get_timeline(badge.id, current_user.id)
@@ -2542,8 +2541,7 @@ def render_cosmonaut_project_page(badge: Badge, current_user: User, store: Any) 
         sub_body = (f'<div class="pjp-sub-meta">Attempt #{latest.attempt_number}'
                     + (f' &middot; submitted {escape(sub_when)}' if sub_when else "") + f'</div>{_sub_files_html(latest)}')
     else:
-        sub_body = ('<p class="pjp-sub-empty">You have not submitted anything yet. Use <b>Submit Deliverables</b> to upload your PDF report, '
-                    'source code and GitHub link. They go straight to your mapped reviewer, who assesses them and awards your marks.</p>')
+        sub_body = empty_state("upload", "Nothing submitted yet", small=True)
 
     return f"""
     <div class="pjp-page" data-live-sync="project" id="project-page-{bid}" data-badge-id="{bid}">
@@ -2699,19 +2697,7 @@ def render_cosmonaut_submission_workspace(
         </div>
         """
     else:
-        badges_grid_html = """
-        <div class="liquid-glass-card" style="padding:32px 24px; text-align:center; border-radius:var(--radius-lg);corner-shape:var(--corner-shape); border:1.5px dashed var(--icy-steel-30); background:rgba(244, 250, 255, 0.81); margin-bottom:32px;">
-            <div style="width:48px; height:48px; border-radius:50%; background:rgba(6,182,212,0.12); color:#0891B2; display:flex; align-items:center; justify-content:center; margin:0 auto 12px auto;">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                    <circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
-                </svg>
-            </div>
-            <h3 style="font-size:1rem; font-weight:800; color:var(--frost-navy); margin:0 0 6px 0;">No Badges Allocated Yet</h3>
-            <p style="font-size:0.8125rem; color:var(--frost-navy-75); max-width:540px; margin:0 auto 16px auto; line-height:1.5;">
-                Your Guardian has not yet allocated curriculum badges to your profile. Once mapped and published, your assigned badges with learning outcomes and deliverables will appear here.
-            </p>
-        </div>
-        """
+        badges_grid_html = empty_state("award", "No badges allotted yet")
 
     if grid_only:                                   # shown inside the Badges tab of the Badges page (starapp/views_capabilities.py)
         return badges_grid_html
@@ -3264,8 +3250,7 @@ def render_cosmonaut_marksheet_modal(badge: Optional[Badge], asms: List[Assessme
     per evaluation (attempt x reviewer / Guardian); the newest is shown first. `asms` must already be this cosmonaut's own marksheets of this badge."""
     sheets = _marksheet_order(asms)
     if not sheets:
-        return ("<div class=\"msm-wrap\"><div class=\"ms-empty\"><span class=\"ms-empty-ico\">" + get_icon("clipboard", 26) + "</span>"
-                "<div class=\"ms-empty-title\" role=\"heading\" aria-level=\"3\">No marksheet yet</div><p>The marks appear here once your work has been evaluated.</p></div></div>")
+        return "<div class=\"msm-wrap\">" + empty_state("clipboard", "No marksheet yet") + "</div>"
     shown = next((a for a in sheets if a.id == selected_asm_id), sheets[-1])
     return (f'<div class="msm-wrap">{render_standard_marksheet(shown, badge, sheets, tab_action="select_marksheet_modal_tab")}'
             f'<div class="tlv-footer"><button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction(\'close_modal\', \'{{}}\')" style="font-weight:700;">Close</button></div></div>')
@@ -3308,10 +3293,7 @@ def render_cosmonaut_results(
         return f"""
         <div class="ms-page">
             <h2 class="ms-page-title">Official Assessment Marksheets</h2>
-            <div class="ms-empty">
-                <span class="ms-empty-ico">{get_icon("clipboard", 26)}</span>
-                <div class="ms-empty-title" role="heading" aria-level="3">No badges allotted in this cycle</div>
-                <p>You do not have any published milestone badges or evaluation marksheets in the active performance cycle yet.</p>
+            {empty_state("clipboard", "No badges allotted in this cycle")}
             </div>
         </div>
         """
@@ -3431,7 +3413,7 @@ _GOAL_SECTIONS = (
      "e.g. Finish the Signals Foundations learning modules"),
     ("earning", "Earning Goals", "dollar", "What you want to earn: the badges and scores you are working toward.",
      "e.g. Earn B1-SIG-01 with at least 80%"),
-    ("contribution", "Contribution Goals", "users", "How you will give back: reviews, mentoring and sharing what you learn.",
+    ("contribution", "Contribution Goals", "hand_heart", "How you will give back: reviews, mentoring and sharing what you learn.",
      "e.g. Present my project learnings to the cohort"),
 )
 
@@ -3887,12 +3869,7 @@ def render_cosmonaut_goals(goals: List[Dict[str, Any]], active_tab: str = "learn
         rows = [_learning_groups(items, manager_name, _learning_act, due_txt, overdue_all)] if items else []
     else:
         rows = [row_html(g) for g in ordered_items]
-    empty = f"""
-        <div class="gl-empty">
-            <span class="gl-empty-ico">{get_icon(icon, 26)}</span>
-            <div class="gl-empty-title">No {escape(label.lower())} yet</div>
-            <p>{("Click Add contribution to choose from the list. Each one goes to " + escape(manager_name) + " for approval." if key == "contribution" else "Add your first goal above. It goes to " + escape(manager_name) + " for approval.") if editable else "No goals were set in this cycle."}</p>
-        </div>"""
+    empty = empty_state(icon, f"No {escape(label.lower())} yet")
     plan = learning_plan if (key == "learning" and learning_plan and learning_plan.get("total")) else None
     power_select = ('<select class="liquid-glass-control liquid-glass-select gl-in-power" name="power" required aria-label="Power of the badge">'
                     '<option value="" disabled selected>Power</option>' + "".join(f'<option value="{p}">{p}</option>' for p in ("Tech", "Domain", "Leadership")) + '</select>') if plan else ""
@@ -3951,8 +3928,7 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
         return f"""
     <div class="dr-page">
         <h2 class="gl-page-title">Direct Reports</h2>
-        <div class="gl-empty"><span class="gl-empty-ico">{get_icon("users", 26)}</span><div class="gl-empty-title">No one reports to you yet</div>
-        <p>People who report to you appear here, with the goals they set for approval and evaluation.</p></div>
+        {empty_state("users", "No one reports to you yet")}
     </div>"""
     def attn(u) -> int:
         cn = counts.get(u.id, {})
@@ -3988,7 +3964,7 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
     if len(matches) > len(shown):
         more = (f'<button type="button" class="btn-secondary dr-more" onclick="window.StarAppBridge.dispatchAction(\'show_more_reportees\', \'{{}}\')">'
                 f'Show more ({len(matches) - len(shown)} left)</button>')
-    no_match = '<div class="dr-nomatch">No one matches. Clear the search or the filter.</div>' if not matches else ""
+    no_match = empty_state('search', "No one matches") if not matches else ""
 
     def chip(label: str, value: str, n: int) -> str:
         on = (mode == "attention") == (value == "attention")
@@ -4043,7 +4019,7 @@ def render_direct_reports(reports: List[Any], counts: Dict[str, Dict[str, int]],
     key, label, icon, desc, _ph = next(sec for sec in _GOAL_SECTIONS if sec[0] == active_tab)
     order = {"pending": 0, "in_review": 1, "returned": 2, "rejected": 3, "approved": 4, "completed": 5, "accepted": 6}
     rows = _manager_goal_tree(by_cat[key], key, label, editable, _uname(manager_id))
-    empty = f'<div class="gl-empty"><span class="gl-empty-ico">{get_icon(icon, 26)}</span><div class="gl-empty-title">No {escape(label.lower())} set yet</div></div>'
+    empty = empty_state(icon, f"No {escape(label.lower())} set yet")
     try:
         import datetime as _dt
         due_txt = _dt.date.fromisoformat(cycle_end).strftime("%d %b %Y") if cycle_end else ""
@@ -4160,10 +4136,10 @@ def render_contribution_picker_modal(catalog: List[Dict[str, Any]], mine: Dict[s
                     <span class="cp-opt-pts">{o['points']} pts</span>
                 </div>""" for o in items)
         sections.append(f'<section class="cp-group"><div class="cp-group-title" role="heading" aria-level="4">{escape(criteria)}</div><div class="cp-opts">{rows}</div></section>')
-    empty = '<div class="gl-empty"><div class="gl-empty-title">No contribution goals are available yet</div><p>The Guardian has not added any.</p></div>'
+    empty = empty_state('hand_heart', "No contribution goals are available yet")
     return f"""
     <div class="sd-wrap cp-wrap">
-        <div class="sd-head"><span class="sd-head-ico">{get_icon("users", 22)}</span><div class="sd-heading" role="heading" aria-level="3">Choose your contribution goals</div></div>
+        <div class="sd-head"><span class="sd-head-ico">{get_icon("hand_heart", 22)}</span><div class="sd-heading" role="heading" aria-level="3">Choose your contribution goals</div></div>
         <p class="cp-hint">Tick what you want to work on and set how many times you will do it (for example Process Optimization twice). Each one goes to <b>{escape(manager_name)}</b> for approval and pays the points shown every time it is completed and approved.</p>
         <form class="cp-form" onsubmit="event.preventDefault(); var items=Array.prototype.map.call(this.querySelectorAll('.cp-opt'), function(r){{var c=r.querySelector('input[name=opt]'); return c&&c.checked?{{id:c.value, qty:parseInt(r.querySelector('input[name=qty]').value,10)||0}}:null;}}).filter(Boolean); window.StarAppBridge.dispatchAction('add_contribution_goals', JSON.stringify({{items:items}}));">
             <div class="cp-groups">{"".join(sections) if sections else empty}</div>
@@ -4485,7 +4461,7 @@ def render_cosmonaut_announcements(
         </div>
 
         <div>
-            {"".join(cards) if cards else "<p style='padding:30px; text-align:center; color:var(--frost-navy-50);'>No active announcements.</p>"}
+            {"".join(cards) if cards else empty_state('bell', "No announcements")}
         </div>
     </div>
     """
@@ -4534,7 +4510,7 @@ def render_cosmonaut_activity_stream(activities: List[ActivityEvent]) -> str:
                     </tr>
                 </thead>
                 <tbody>
-                    {"".join(rows) if rows else '<tr><td colspan="4" style="text-align:center; padding:24px; color:var(--frost-navy-50);">No recorded activities yet.</td></tr>'}
+                    {"".join(rows) if rows else '<tr><td colspan="4">' + empty_state('clock', "No activity yet") + '</td></tr>'}
                 </tbody>
             </table>
             {activity_pager_html}
@@ -4728,7 +4704,7 @@ def render_cosmonaut_review_requests(
                         </tr>
                     </thead>
                     <tbody>
-                        {"".join(history_rows) if history_rows else '<tr><td colspan="7" style="padding:32px; text-align:center; color:var(--frost-navy-50);">' + ('No history matches your search.' if q else 'No review actions recorded in your history yet.') + '</td></tr>'}
+                        {"".join(history_rows) if history_rows else '<tr><td colspan="7">' + empty_state("search" if q else "clock", "No history matches your search." if q else "No review history yet") + '</td></tr>'}
                     </tbody>
                 </table>
             </div>
@@ -4801,10 +4777,7 @@ def render_cosmonaut_review_requests(
         <div style="width:48px; height:48px; margin:0 auto 12px; border-radius:50%; background:rgba(23,52,92,0.06); display:flex; align-items:center; justify-content:center; color:var(--deep-frozen-midnight);">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         </div>
-        <h3 style="font-size:1rem; font-weight:800; color:var(--frost-navy); margin:0 0 4px 0;">{"No completed badge reviews yet" if mode == "completed" else "No badge review requests right now"}</h3>
-        <p style="font-size:0.8125rem; color:var(--frost-navy-50); margin:0; max-width:440px; margin:0 auto;">
-            {"Reviews you have approved or returned, and those whose window ended, will be listed here." if mode == "completed" else "When Guardians author badges for lower bands and request your oversight, they will appear here for review and authorization."}
-        </p>
+        {empty_state("clipboard", "No completed badge reviews yet" if mode == "completed" else "No badge review requests right now", small=True)}
     </div>
     """
 
@@ -4920,7 +4893,7 @@ def render_cosmonaut_review_requests(
             </span>
         </div>
         <div>
-            {('<div class="lg-allot-grid">' + ''.join(m_req_cards) + '</div>') if m_req_cards else "<div style='text-align:center; padding:32px 20px; color:var(--frost-navy-50); font-size:0.8125rem; background:rgba(255,255,255,0.6); border:1px dashed var(--icy-steel-50); border-radius:var(--radius-sm);'>No pending reviewer mapping requests. When a Guardian selects you in the Mapping Matrix, assignments will appear here.</div>"}
+            {('<div class="lg-allot-grid">' + ''.join(m_req_cards) + '</div>') if m_req_cards else empty_state('mail', "No requests waiting")}
         </div>
     </div>
     """
@@ -5640,7 +5613,7 @@ def render_reviewer_badge_schedule(
                 </div>
             </div>
             <div>
-                {"".join(upcoming_cards_html) if upcoming_cards_html else "<div style='text-align:center; padding:36px 20px; color:var(--frost-navy-50); font-size:0.8125rem; background:rgba(255,255,255,0.6); border:1px dashed var(--icy-steel-50); border-radius:var(--radius-sm);'>No upcoming badge reviews scheduled. When a Guardian allocates badges to cadets and designates you as reviewer, they will appear here.</div>"}
+                {"".join(upcoming_cards_html) if upcoming_cards_html else empty_state('calendar', "No upcoming reviews")}
             </div>
         </div>
 
@@ -5655,7 +5628,7 @@ def render_reviewer_badge_schedule(
                 </div>
             </div>
             <div>
-                {"".join(completed_cards_html) if completed_cards_html else "<div style='text-align:center; padding:30px 20px; color:var(--frost-navy-50); font-size:0.8125rem; background:rgba(255,255,255,0.6); border:1px dashed var(--icy-steel-50); border-radius:var(--radius-sm);'>No completed badge evaluations on record yet.</div>"}
+                {"".join(completed_cards_html) if completed_cards_html else empty_state('check_circle', "No completed reviews yet")}
             </div>
         </div>
     </div>
@@ -6190,8 +6163,7 @@ def render_cosmonaut_reviewer_modal(badge: Optional[Badge], current_user: User, 
     if not rev:
         return f"""
         <div class="rvm-wrap" data-live-sync="reviewer">
-            <div class="rvm-empty">{get_icon("shield", 26)}<div class="rvm-empty-title">No reviewer mapped yet</div>
-            <p>The Guardian has not mapped a reviewer to you for <b>{escape(badge.title)}</b> yet. This page updates by itself as soon as they do.</p></div>
+            {empty_state("shield", "No reviewer mapped yet")}
             <div class="tlv-footer"><button type="button" class="btn-secondary" onclick="window.StarAppBridge.dispatchAction('close_modal', '{{}}')" style="font-weight:700;">Close</button></div>
         </div>"""
     received = bool(store.get_project_prompt_for_cadet(badge.id, current_user.id))
@@ -6337,7 +6309,7 @@ def render_reviewer_project_creator_modal(badge: Optional[Badge], current_user: 
             <span style="margin-left:auto;">{tag}</span>
         </label>
         """)
-    recipients_html = "".join(rows) if rows else '<div class="rp-empty">No cosmonauts are mapped to you for this badge yet.</div>'
+    recipients_html = "".join(rows) if rows else empty_state('users', "No cosmonauts are mapped to you yet", small=True)
     send_disabled = "" if rows else " disabled"
 
     def _section(key: str, icon: str, title: str, hint: str, inner: str, view_html: str, accent: str = "", color: str = "") -> str:

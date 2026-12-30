@@ -18,6 +18,7 @@ from starapp.models import (
     add_six_months_iso,
     current_iso_timestamp,
 )
+from starapp.accounts import is_active
 from starapp.mapping_data import BAND_CODES, get_higher_bands
 from starapp.clock import today_ist_iso
 
@@ -614,7 +615,7 @@ def activate_cycle(cycle_id: str, store: Any, actor_id: str = "guardian_1") -> T
     existing_enr_uids = {e.user_id for e in store.get_cycle_enrollments(target.id)}
     now_iso = current_iso_timestamp()
     for u in store.get_all_users():
-        if u.id not in existing_enr_uids:
+        if u.id not in existing_enr_uids and is_active(store, u.id):
             enr = CycleEnrollment(
                 id=f"enr_{target.id}_{u.id}",
                 cycle_id=target.id,
@@ -668,6 +669,8 @@ def _enroll_members(store: Any, new_cycle: PerformanceCycle, prev_cycle: Optiona
     now_iso = current_iso_timestamp()
     enrolled_count = 0
     for u in store.get_all_users():
+        if not is_active(store, u.id):
+            continue
         prev_enr = prev_enrollments.get(u.id)
         prev_app = prev_appraisals.get(u.id)
 

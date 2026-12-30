@@ -821,10 +821,9 @@ button.nav-link { width: 100%; background: transparent; font-family: inherit; te
 .modal-backdrop > .modal-dialog { animation: modalDialogIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .modal-backdrop.is-closing { animation: modalFadeOut 0.15s ease-in forwards; pointer-events: none; }
 .modal-backdrop.is-closing > .modal-dialog { animation: modalDialogOut 0.15s ease-in forwards; }
-#starapp-flash-slot > div { animation: riseIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .bc-doc { animation: riseIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (prefers-reduced-motion: reduce) {
-  .modal-backdrop, .modal-backdrop > .modal-dialog, #starapp-flash-slot > div, .bc-doc { animation: none !important; }
+  .modal-backdrop, .modal-backdrop > .modal-dialog, .bc-doc { animation: none !important; }
 }
 
 /* ==========================================================================

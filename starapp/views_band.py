@@ -5,7 +5,7 @@ from html import escape
 from typing import Any, Dict, List, Optional
 
 from starapp.band_criteria import (BAND_LABELS, BADGE_SLOTS, CLIENT_OUTCOME_KRAS, CONTRIBUTION_KPIS, EARNING_KPIS, GOAL_PATTERN, POWERS, ROLE_FOCUS, ROLE_NAMES,
-                                   STARS_PER_BADGE, cycle_slot, cycle_slot_label, cycle_year_label, kpi_share, minimum_badges_text, role_order, split_badges)
+                                   STARS_PER_BADGE, cycle_place, cycle_slot_label, kpi_share, minimum_badges_text, role_order, split_badges)
 from starapp.cycles import _nice
 from starapp.ratings import KEYS, LABELS
 from starapp.star_ui import star_cell
@@ -70,16 +70,16 @@ def render_year_cycle_picker(cycles: List[Any], selected_id: str, with_chip: boo
         return ""
     by_year: Dict[str, List[Any]] = {}
     for c in sorted(started, key=lambda c: str(c.start_date)):
-        by_year.setdefault(cycle_year_label(c.start_date) or "-", []).append(c)
+        by_year.setdefault(cycle_place(c)[0] or "-", []).append(c)
 
     def current_of(year: str) -> Any:
         running = [c for c in by_year[year] if getattr(c, "status", "") in ("active", "evaluating")]
         return (running or by_year[year][-1:])[0]
 
     shown = next((c for c in started if c.id == selected_id), None) or max(started, key=lambda c: str(c.start_date))
-    year = cycle_year_label(shown.start_date) or "-"
+    year = cycle_place(shown)[0] or "-"
     year_opts = "".join(f'<option value="{escape(current_of(y).id)}"{" selected" if y == year else ""}>{escape(y)}</option>' for y in sorted(by_year, reverse=True))
-    cycle_opts = "".join(f'<option value="{escape(c.id)}"{" selected" if c.id == shown.id else ""}>{escape(cycle_slot_label(cycle_slot(c.start_date)))} &middot; {escape(c.name)}</option>'
+    cycle_opts = "".join(f'<option value="{escape(c.id)}"{" selected" if c.id == shown.id else ""}>{escape(cycle_slot_label(cycle_place(c)[1]))} &middot; {escape(c.name)}</option>'
                          for c in by_year[year])
 
     def field(cap: str, icon: str, aria: str, opts: str, wrap_cls: str = "") -> str:

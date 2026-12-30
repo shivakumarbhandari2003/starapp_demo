@@ -42,6 +42,7 @@ ICON_SVGS = {
     "analytics": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>',
     "map": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>',
     "user": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>',
+    "hand_heart": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="{st}"><path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/></svg>',
     "users": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>',
     "file_text": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>',
     "video": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>',
@@ -86,6 +87,45 @@ ICON_SVGS = {
     "refresh": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>',
     "x": '<svg width="{s}" height="{s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;{st}"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
 }
+
+# what the result popup is headed, by the action that produced it (anything else is simply "Done")
+_POPUP_TITLES = {
+    "add_cosmonaut_goal": "Goal added", "resubmit_cosmonaut_goal": "Goal sent again", "accept_cosmonaut_goal": "Goal accepted", "approve_cosmonaut_goal": "Goal approved",
+    "reject_cosmonaut_goal": "Goal sent back", "qi_task_save": "Task saved", "qi_task_delete": "Task removed", "qi_task_send": "Task sent",
+    "qi_task_submit": "Work submitted", "qi_task_decide": "Review saved", "submit_evaluation_rubric": "Review saved", "submit_reviewer_assessment": "Review saved",
+    "qi_month_rate": "Rating saved", "submit_cycle_rating": "Rating saved", "pi_rate_month": "Rating saved", "pi_rate_months": "Rating saved",
+    "pi_save_day": "Day saved", "bu_save_ri": "Revenue saved", "save_cycle": "Cycle created", "save_cycle_year": "Cycle created",
+    "create_six_month_cycle": "Cycle created", "update_cycle": "Cycle updated", "activate_cycle": "Cycle started", "finalize_and_close_cycle": "Cycle closed",
+    "update_cycle_appraisal": "Appraisal saved", "calculate_cycle_appraisals": "Appraisal saved", "save_weightages": "Weightages saved", "save_employee": "Employee saved",
+    "toggle_employee_status": "Status changed", "create_badge": "Badge saved", "save_badge_form": "Badge saved", "save_generated_badge": "Badge saved",
+    "save_badge_edits": "Badge saved", "save_reviewed_badge": "Badge saved", "save_reviewer_badge_edits": "Badge saved", "approve_submitted_badge": "Badge approved",
+    "confirm_approve_badge": "Badge approved", "return_submitted_badge": "Badge returned", "confirm_return_badge": "Badge returned", "publish_badge": "Badge published",
+    "publish_and_unlock_badge": "Badge published", "confirm_publish_badge": "Badge published", "unpublish_badge": "Badge unpublished", "revoke_badge": "Badge revoked",
+    "revoke_guardian_decision": "Decision revoked", "send_mapping_requests": "Request sent", "send_badge_review_request": "Request sent", "request_project": "Request sent",
+    "resend_mapping_request": "Request sent again", "accept_mapping_request": "Request accepted", "reject_mapping_request": "Request declined", "delete_mapping_request": "Request removed",
+    "cancel_badge_reviewer": "Request removed", "save_band_mapping": "Mapping saved", "save_staged_mapping": "Mapping saved", "execute_cosmonaut_mapping": "Mapping saved",
+    "delete_band_mapping": "Mapping removed", "clear_band_mappings": "Mapping removed", "save_allotment_timeline": "Timeline saved", "submit_project_deliverables": "Project submitted",
+    "submit_deadline_extension_request": "Extension requested", "submit_extension_decision": "Extension updated", "broadcast_announcement": "Announcement sent", "add_skill": "Skill added",
+    "add_custom_skill": "Skill added", "remove_skill": "Skill removed", "add_certification": "Certificate added", "remove_certification": "Certificate removed",
+    "update_material": "Material saved", "delete_material": "Material removed", "promote_cosmonaut": "Promoted", "login": "Signed in",
+}
+_SENTENCE_END = re.compile(r"(?<![ .][A-Z])(?<=[.!])\s+(?=[A-Z\"'])")
+
+
+def result_popup(action: str, message: str, kind: str) -> Dict[str, str]:
+    """A success says what happened in one sentence; an error or warning keeps its whole explanation."""
+    if message.startswith("Nothing to change"):                                   # saved without edits: do not claim anything was saved
+        return {"title": "No changes", "message": "", "type": "info"}
+    if kind in ("success", "info"):
+        message = _SENTENCE_END.split(message.strip(), 1)[0]
+    return {"title": _POPUP_TITLES.get(action, "Done") if kind == "success" else "", "message": message, "type": kind}
+
+
+def empty_state(icon: str, title: str, action: str = "", small: bool = False) -> str:
+    """What a list, table or page shows when it has nothing: an icon, one line, and at most one button. `title` is HTML (escape user text)."""
+    return (f'<div class="es{" es-sm" if small else ""}"><span class="es-ico">{get_icon(icon, 20 if small else 28)}</span>'
+            f'<div class="es-title">{title}</div>{action}</div>')
+
 
 def get_icon(name: str, size: int = 15, style: str = "") -> str:
     """Returns a clean professional vector SVG icon."""
@@ -757,7 +797,7 @@ def render_topbar(
 TITLE_HOIST_VIEWS = frozenset({
     "g_badge_approval", "g_mapping", "g_reviews", "g_materials", "g_extensions", "g_announcements", "g_activity",
     "c_submission", "c_results", "c_materials", "c_announcements", "c_extensions", "c_activity",
-    "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_reviews", "g_mapping_badge_detail", "c_badge_review", "c_goals", "c_reportees", "c_insights", "c_profile", "g_earning", "g_contribution", "b_ri", "g_contribution_saved",
+    "c_requests", "c_badge_review_history", "c_project_requests", "c_badge_reviews", "g_mapping_badge_detail", "c_badge_review", "c_goals", "c_reportees", "c_insights", "c_profile", "g_earning", "g_contribution", "g_employees", "b_ri", "g_contribution_saved",
 })
 
 _PAGE_HEADING_RE = re.compile(r"<(h1|h2)\b([^>]*)>(.*?)</\1>", re.S | re.I)
@@ -1027,35 +1067,12 @@ def render_learning_materials_view(
     # Empty State Handling
     if not materials:
         if is_guardian:
-            content_body = """
-            <div class="liquid-glass-card" style="padding:48px 24px; text-align:center;">
-                <div style="width:52px; height:52px; border-radius:50%; background:rgba(23,52,92,0.08); display:flex; align-items:center; justify-content:center; margin:0 auto 14px; color:var(--deep-frozen-midnight);">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                </div>
-                <h3 style="font-size:1.3rem; font-weight:800; color:var(--frost-navy); margin-bottom:6px;">No Learning Materials Published Yet</h3>
-                <p style="font-size:0.84375rem; color:var(--frost-navy-50); max-width:480px; margin:0 auto 20px;">Upload curriculum syllabi, engineering whitepapers, and embedded YouTube video lectures for your Cosmonauts.</p>
-                <button type="button" class="btn-metal" style="font-weight:800; font-size:0.8125rem; padding:10px 20px;" onclick="window.StarAppBridge.dispatchAction('open_add_material_modal', '{}')">
-                    + Upload Learning Materials
-                </button>
-            </div>
-            """
+            content_body = empty_state("book", "No Learning Materials Published Yet",
+                                   '<button type="button" class="btn-metal" onclick="window.StarAppBridge.dispatchAction(\'open_add_material_modal\', \'{}\')">Upload materials</button>')
         else:
-            content_body = """
-            <div class="liquid-glass-card" style="padding:48px 24px; text-align:center;">
-                <div style="width:52px; height:52px; border-radius:50%; background:rgba(23,52,92,0.08); display:flex; align-items:center; justify-content:center; margin:0 auto 14px; color:var(--deep-frozen-midnight);">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                </div>
-                <h3 style="font-size:1.3rem; font-weight:800; color:var(--frost-navy); margin-bottom:6px;">No Learning Materials Available</h3>
-                <p style="font-size:0.84375rem; color:var(--frost-navy-50); max-width:480px; margin:0 auto;">Your Training Guardian will publish milestone specifications, PDF handbooks, and video lectures here.</p>
-            </div>
-            """
+            content_body = empty_state("book", "No Learning Materials Available")
     elif not badge_sections:
-        content_body = """
-        <div class="badge-resource-section" style="padding:48px 24px; text-align:center; color:var(--frost-navy-50); background:#FFFFFF; border:1.5px solid var(--icy-steel-50); border-radius:var(--radius-md);">
-            <p style="font-size:0.9375rem; font-weight:700; color:var(--deep-frozen-midnight); margin-bottom:6px;">No learning resources matched your filter criteria.</p>
-            <p style="font-size:0.8125rem; margin:0;">Try selecting "All Milestone Badges" or toggling the format filter to All.</p>
-        </div>
-        """
+        content_body = empty_state("search", "No materials match these filters")
     else:
         content_body = "".join(badge_sections)
 

@@ -13,7 +13,7 @@ from starapp.band_criteria import POWERS
 from starapp.band_progress import band_progress_for
 from starapp.cycle_progress import month_progress, trend_series
 from starapp.star_ui import cycle_progress_summary, star_color
-from starapp.views_common import (
+from starapp.views_common import (empty_state, 
     get_icon,
 )
 
@@ -24,7 +24,7 @@ RED = "#dc2626"
 VIOLET = "#7c3aed"
 GREY = "#94a3b8"
 MAX_BARS = 14                                   # the most columns a bar chart draws (the latest ones), so labels never collide
-GOAL_KINDS = {"learning": ("Learning", "book", BLUE), "earning": ("Earning", "dollar", GREEN), "contribution": ("Contribution", "users", VIOLET)}
+GOAL_KINDS = {"learning": ("Learning", "book", BLUE), "earning": ("Earning", "dollar", GREEN), "contribution": ("Contribution", "hand_heart", VIOLET)}
 SCOPES = (("all", "All", ""), ("learning", "Learning", ""), ("earning", "Earning", ""), ("contribution", "Contribution", ""))
 SCORE_FILTERS = (("all", "All", ""), ("passed", "Passed", ""), ("below", "Below pass", ""), ("provisional", "Provisional", ""))
 DASHBOARD_VIEW_DEFAULT = {"scope": "all", "scores": "all"}
@@ -275,7 +275,7 @@ def _seg(label: str, key: str, options: Tuple[Tuple[str, str, str], ...], curren
 
 
 def _empty(text: str) -> str:
-    return f'<div class="db-empty">{escape(text)}</div>'
+    return empty_state("bar_chart", escape(text), small=True)
 
 
 # ------------------------------------------------------------------------------------------------------------------------------------------

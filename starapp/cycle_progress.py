@@ -11,7 +11,7 @@ import datetime as _dt
 import zlib
 from typing import Any, Dict, List, Optional
 
-from starapp.band_criteria import POWERS, BAND_LABELS, cycle_slot, cycle_slot_label, power_group, split_badges
+from starapp.band_criteria import POWERS, BAND_LABELS, cycle_place, cycle_slot_label, power_group, split_badges
 
 _SPAN_DAYS = 330          # a cycle of the other slot belongs to the same year when it starts within this many days of the shown one
 
@@ -111,14 +111,14 @@ def cycle_progress_for(store: Any, user: Any, cycle_id: Optional[str] = None) ->
     shown = store.get_cycle(cycle_id or store.get_effective_read_cycle_id())
     if shown is None:
         return {"slots": [_slot_progress(store, user, s, None, "none") for s in (1, 2)], "current": 1}
-    mine = cycle_slot(shown.start_date)
+    mine = cycle_place(shown)[1]
     other = 2 if mine == 1 else 1
     origin = _days(shown.start_date)
     best, best_gap = None, None
     for c in store.get_all_cycles():
         d = _days(c.start_date)
         # Cycle 2 follows Cycle 1 and Cycle 1 comes before Cycle 2: look forward from a Cycle 1, backward from a Cycle 2
-        if c.id == shown.id or d is None or origin is None or cycle_slot(c.start_date) != other or not 0 < (d - origin if mine == 1 else origin - d) <= _SPAN_DAYS:
+        if c.id == shown.id or d is None or origin is None or cycle_place(c)[1] != other or not 0 < (d - origin if mine == 1 else origin - d) <= _SPAN_DAYS:
             continue
         if best_gap is None or abs(d - origin) < best_gap:
             best, best_gap = c, abs(d - origin)

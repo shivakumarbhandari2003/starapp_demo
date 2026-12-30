@@ -8,7 +8,7 @@ Single source for what is fixed per band:
 The weightages (Learning / Earning / Contribution) are NOT here: they live in the table `kra_weightages` (seeded from `database.KRA_SEED`).
 Nothing in this module touches the database."""
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 POWERS = ("Tech", "Domain", "Leadership")
 
@@ -233,6 +233,17 @@ def cycle_year_label(start_date: str) -> str:
         return ""
     y = y if m >= 4 else y - 1
     return f"{y} - {y + 1}"
+
+
+def cycle_place(cycle: Any) -> Tuple[str, int]:
+    """(performance year, 1 or 2) of a saved cycle. It was created as H1 or H2 of a year, and stays there when its dates are moved:
+    read from its code or name, from the start date only for cycles named otherwise."""
+    for text in (getattr(cycle, "code", ""), getattr(cycle, "name", "")):
+        m = re.search(r"(\d{4})\s*-\s*(\d{4})\W+H([12])\b", str(text or ""))
+        if m:
+            return f"{m.group(1)} - {m.group(2)}", int(m.group(3))
+    start = getattr(cycle, "start_date", "")
+    return cycle_year_label(start), cycle_slot(start)
 
 
 def year_cycle_dates(label: str) -> Optional[Tuple[Tuple[str, str], Tuple[str, str]]]:

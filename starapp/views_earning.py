@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from starapp import earning_index as ei
 from starapp.star_ui import star_color
-from starapp.views_common import format_ist, get_icon
+from starapp.views_common import empty_state, format_ist, get_icon
 from starapp.views_qi import render_qi_page
 
 D = "window.StarAppBridge.dispatchAction"
@@ -52,7 +52,7 @@ def render_bu_ri_page(bu_head: Any, people: List[Dict[str, Any]], conn: Any, cyc
     by how close the month's RI is to the target (click a cell to calculate / recalculate that month) and the progress on the band's RI share."""
     num = ei.bu_number(bu_head.id)
     if cycle is None:
-        return '<div class="gl-empty"><div class="gl-empty-title">No running cycle</div></div>'
+        return empty_state('calendar', "No running cycle")
     months = ei.cycle_months(cycle.start_date, cycle.end_date)
     t = ei.effective_today(cycle.start_date, cycle.end_date, today)
     with_ri = [p for p in people if ei.weights(p["band"])["RI"]]
@@ -382,7 +382,7 @@ def _pi_sheet(conn: Any, person: Any, sel: _dt.date, t: _dt.date, can_edit: bool
     head = f'<div class="pi-sh"><span class="ei-kpi-ico pi-shico">{get_icon("calendar", 17)}</span><b>{sel.strftime("%a, %d %b %Y")}</b>{pills}</div>'
     if not can_edit:
         if not rows:
-            body = '<p class="pi-empty">No timesheet was filled for this day.</p>'
+            body = empty_state('clock', "No timesheet for this day", small=True)
         else:
             body = "".join(f'<div class="pi-ro"><span>{_cat_chip(r["category"])}</span><b class="pi-h">{ei.fmt_hours(r["minutes"])} h</b><span class="pi-n">{escape(r["note"]) or "&ndash;"}</span></div>' for r in rows)
             body += f'<div class="pi-foot is-ro"><span class="pi-total"><b>{ei.fmt_hours(saved_mins)} h</b> on this day</span></div>'
@@ -553,7 +553,7 @@ def render_earning_panel(conn: Any, person: Any, cycle: Any, today: str, viewer:
     bd = ei.earning_breakdown(conn, person.band, cycle.id, person.id, cycle.start_date, cycle.end_date, today)
     items = bd["items"]
     if not items:
-        return '<div class="gl-empty"><div class="gl-empty-title">No Earning indexes for this band.</div></div>'
+        return empty_state('dollar', "No Earning indexes for this band")
     action = "select_earning_index" if viewer == "self" else "select_reportee_earning_index"
     ro = "" if editable else f'<div class="gl-readonly">{get_icon("lock", 15)}<span>This cycle is not active, so its Earning is view-only.</span></div>'
     keys = [i["key"] for i in items]

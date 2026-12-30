@@ -43,7 +43,6 @@
     sidebarHtml: null,
     topbarHtml: null,
     pageContainerClass: null,
-    flashHtml: null,
     mainHtml: null,
     mainSig: null,        // mainHtml with the ticking countdown values blanked: a repaint happens only when this changes
     modalKind: "",
@@ -156,7 +155,35 @@
     });
   }
 
+  const TOAST_KINDS = {
+    success: { title: "Done", mark: "M7 12.5l3.2 3.2L17 9" },
+    error: { title: "Not completed", mark: "M8.5 8.5l7 7M15.5 8.5l-7 7" },
+    warning: { title: "Please check", mark: "M12 7v6M12 16.6v.1" },
+    info: { title: "Notice", mark: "M12 11v6M12 7.4v.1" },
+  };
+
   window.StarAppBridge = {
+    // Result popup for every action. The timer bar closes it when it runs out; it waits while the pointer is on it and closes at once on click.
+    toast(message, type, title) {
+      const kind = TOAST_KINDS[type] ? type : "info";
+      document.querySelectorAll(".sa-toast").forEach(el => el.remove());
+      const box = document.createElement("div");
+      box.className = `sa-toast is-${kind}`;
+      box.setAttribute("role", kind === "error" || kind === "warning" ? "alert" : "status");
+      box.innerHTML = `<div class="sa-toast-card">
+        <svg class="sa-toast-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10.4" pathLength="100"/><path pathLength="100" d="${TOAST_KINDS[kind].mark}"/></svg>
+        <strong></strong><p></p><i class="sa-toast-bar" aria-hidden="true"></i></div>`;
+      const heading = title || TOAST_KINDS[kind].title;
+      const detail = String(message || "");
+      box.querySelector("strong").textContent = heading;
+      // the line under the heading is left out when it only repeats it
+      if (detail.replace(/[.!]+$/, "").toLowerCase() !== heading.toLowerCase()) box.querySelector("p").textContent = detail;
+      document.body.appendChild(box);
+      const close = () => { box.classList.add("is-closing"); setTimeout(() => box.remove(), 200); };
+      box.querySelector(".sa-toast-bar").addEventListener("animationend", close);
+      box.firstElementChild.addEventListener("click", close);
+    },
+
     // Current window ID for debugging & multi-window telemetry
     getWindowId() {
       return currentWindowId;
@@ -594,9 +621,9 @@
       add("Evaluation", bullets(val("rev_proj_eval")));
       const content = blocks.join("\n\n");
       const cosmonautIds = Array.from(document.querySelectorAll(".rev-proj-recipient:checked")).map((el) => el.value);
-      if (!title) { alert("Please give the project a heading."); return; }
-      if (!content) { alert("Please write the project content."); return; }
-      if (!cosmonautIds.length) { alert("Select at least one mapped cosmonaut to send the project to."); return; }
+      if (!title) { window.StarAppBridge.toast("Please give the project a heading.", "warning"); return; }
+      if (!content) { window.StarAppBridge.toast("Please write the project content.", "warning"); return; }
+      if (!cosmonautIds.length) { window.StarAppBridge.toast("Select at least one mapped cosmonaut to send the project to.", "warning"); return; }
       window.StarAppBridge.dispatchAction("send_reviewer_project", JSON.stringify({
         badge_id: badgeId,
         reviewer_id: reviewerId,
@@ -730,9 +757,9 @@
       const pre = document.getElementById("raw-code-store");
       if (pre) {
         navigator.clipboard.writeText(pre.innerText).then(() => {
-          alert("Source code copied to clipboard!");
+          window.StarAppBridge.toast("Source code copied to clipboard!", "success");
         }).catch(() => {
-          alert("Source code copied.");
+          window.StarAppBridge.toast("Source code copied.", "success");
         });
       }
     },
@@ -932,7 +959,7 @@
       });
 
       if (pdfs.length === 0 && youtubeLinks.length === 0) {
-        alert("Please select at least one PDF file or enter at least one YouTube link.");
+        window.StarAppBridge.toast("Please select at least one PDF file or enter at least one YouTube link.", "warning");
         return;
       }
 
@@ -959,7 +986,7 @@
       const desc = document.getElementById("edit-mat-desc")?.value.trim() || "";
 
       if (!title) {
-        alert("Please enter a title for the material.");
+        window.StarAppBridge.toast("Please enter a title for the material.", "warning");
         return;
       }
 
@@ -1156,7 +1183,7 @@
         const parsed = JSON.parse(editor.value);
         editor.value = JSON.stringify(parsed, null, 2);
       } catch (err) {
-        alert("Cannot format: Invalid JSON syntax (" + err.message + ")");
+        window.StarAppBridge.toast("Cannot format: Invalid JSON syntax (" + err.message + ")", "warning");
       }
     },
 
@@ -1976,6 +2003,7 @@
         return;
       }
       renderState.appliedGeneration = Math.max(renderState.appliedGeneration, Number(payload.generation || 0));
+      if (payload.toast) this.toast(payload.toast.message, payload.toast.type, payload.toast.title);
 
       if (payload.pageTitle) {
         document.title = `StarApp — ${payload.pageTitle}`;
@@ -1994,7 +2022,6 @@
         renderState.sidebarHtml = "";
         renderState.topbarHtml = "";
         renderState.pageContainerClass = "";
-        renderState.flashHtml = "";
         renderState.mainHtml = payload.mainContentHtml;
         renderState.modalKind = "";
         renderState.modalKey = "";
@@ -2007,7 +2034,6 @@
       const existingViewport = document.getElementById("starapp-main-viewport");
       const existingTopbarSlot = document.getElementById("starapp-topbar-slot");
       const existingPageSlot = document.getElementById("starapp-page-slot");
-      const existingFlashSlot = document.getElementById("starapp-flash-slot");
       const existingPageBody = document.getElementById("starapp-page-body");
       const existingModalRoot = document.getElementById("starapp-modal-root");
 
@@ -2016,7 +2042,6 @@
         existingViewport &&
         existingTopbarSlot &&
         existingPageSlot &&
-        existingFlashSlot &&
         existingPageBody &&
         existingModalRoot &&
         renderState.mode === "workspace" &&
@@ -2030,7 +2055,6 @@
           `<div id="starapp-main-viewport" class="app-main">` +
             `<div id="starapp-topbar-slot">${payload.topbarHtml || ""}</div>` +
             `<main id="starapp-page-slot" class="${payload.pageContainerClass}">` +
-              `<div id="starapp-flash-slot">${payload.flashHtml || ""}</div>` +
               `<div id="starapp-page-body">${payload.mainContentHtml}</div>` +
             `</main>` +
           `</div>` +
@@ -2042,7 +2066,6 @@
         renderState.sidebarHtml = this._sidebarSignature(payload.sidebarHtml);
         renderState.topbarHtml = payload.topbarHtml || "";
         renderState.pageContainerClass = payload.pageContainerClass;
-        renderState.flashHtml = payload.flashHtml || "";
         renderState.mainHtml = payload.mainContentHtml;
         renderState.mainSig = this._stableHtml(payload.mainContentHtml);
         renderState.modalKind = payload.activeModal || "";
@@ -2079,14 +2102,9 @@
       }
 
       // Region 2: Main Page Content
-      const nextFlash = payload.flashHtml || "";
       if (renderState.pageContainerClass !== payload.pageContainerClass) {
         existingPageSlot.className = payload.pageContainerClass;
         renderState.pageContainerClass = payload.pageContainerClass;
-      }
-      if (renderState.flashHtml !== nextFlash) {
-        existingFlashSlot.innerHTML = nextFlash;
-        renderState.flashHtml = nextFlash;
       }
 
       const nextMainSig = this._stableHtml(payload.mainContentHtml);
